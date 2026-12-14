@@ -16,6 +16,13 @@
 
 namespace online {
 
+struct IceServerConfig {
+  std::vector<std::string> stunUrls;
+  std::string turnUrl;
+  std::string turnUsername;
+  std::string turnCredential;
+};
+
 class WebRtcTransport {
 public:
   WebRtcTransport();
@@ -43,6 +50,9 @@ public:
 
   bool Send(const void* data, size_t len);
   int Receive(void* buf, size_t maxLen);
+
+  void SetIceConfig(const IceServerConfig& cfg);
+  IceServerConfig GetIceConfig() const;
 
   void Close();
 
@@ -74,6 +84,7 @@ private:
 
  private:
 #endif
+  IceServerConfig iceConfig_;
   std::deque<std::vector<uint8_t>> rxQueue_;
   std::atomic<bool> channelOpen_{false};
   std::atomic<bool> connecting_{false};

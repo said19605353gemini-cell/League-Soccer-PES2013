@@ -7,8 +7,14 @@
     "stb",
     "miniaudio",
     "sokol",
-    "libdatachannel",
-    "curl",
+    {
+      "name": "libdatachannel",
+      "platform": "!wasm32"
+    },
+    {
+      "name": "curl",
+      "platform": "!wasm32"
+    },
     {
       "name": "glad",
       "platform": "!android & !wasm32",

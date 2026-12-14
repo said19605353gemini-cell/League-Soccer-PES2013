@@ -478,6 +478,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       "-sLZ4=1"
       "-sEXPORTED_RUNTIME_METHODS=[\"ccall\",\"cwrap\",\"UTF8ToString\",\"stringToUTF8\",\"lengthBytesUTF8\",\"HEAPU8\"]"
       "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\"]"
+      "-lidbfs.js"
     )
     if(GAMEPLAYFOOTBALL_WEB_ASSETS_DIR AND EXISTS "${GAMEPLAYFOOTBALL_WEB_ASSETS_DIR}")
       target_link_options(gameplayfootball PRIVATE

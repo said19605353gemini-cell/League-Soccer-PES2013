@@ -18,11 +18,18 @@ struct OnlineConfig {
   std::string eosDeploymentId;
   std::string eosClientId;
   std::string eosClientSecret;
+  std::string signalingWorkerUrl;
+  std::string turnUrl;
+  std::string turnUsername;
+  std::string turnCredential;
   int udpPort = 27450;
 
   bool HasFirebaseConfig() const {
     return !firebaseProjectId.empty() && !firebaseApiKey.empty();
   }
+
+  bool HasSignalingWorker() const { return !signalingWorkerUrl.empty(); }
+  bool HasTurnConfig() const { return !turnUrl.empty(); }
 
   bool HasEosCredentials() const {
     return !eosProductId.empty() && !eosSandboxId.empty() && !eosDeploymentId.empty() &&

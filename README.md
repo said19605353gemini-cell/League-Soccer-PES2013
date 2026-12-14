@@ -71,9 +71,10 @@
 | **Windows (`x64`/`x86` `/MT`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `libcurl` + `libdatachannel` | Native OS / OpenSSL |
 | **Linux / macOS** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `libcurl` + `libdatachannel` | System CA bundle |
 | **Android (`arm64-v8a`, `minSdk 24+`)** | `sokol_gfx` (`SOKOL_GLES3` via GLESv3) | `miniaudio` (AAudio/OpenSL) | `libcurl` + `libdatachannel` | Bundled `data/certs/cacert.pem` (`CURLOPT_CAINFO_BLOB`) |
-| **WebAssembly (Browser)** | `sokol_gfx` (`SOKOL_GLES3` / WebGL2) | `miniaudio` (WebAudio) | `emscripten_fetch` + JS `RTCDataChannel` | Browser TLS stack |
+| **WebAssembly (Browser)** | `sokol_gfx` (`SOKOL_GLES3` / WebGL2) | `miniaudio` (WebAudio) | `emscripten_fetch` + JS `RTCDataChannel` + [`cloudflare-worker/`](cloudflare-worker/) | Browser TLS + IDBFS / `localStorage` |
 
 > **Developer Notes:**
+> - **Cloudflare Workers Signaling & Mobile TURN:** [`cloudflare-worker/`](cloudflare-worker/) includes a ready-to-deploy **Cloudflare Worker + Durable Objects** backend (`LobbyDirectory` + `MatchRoom` WebSocket Hibernation) and `/api/ice-servers` endpoint for Cloudflare Realtime TURN relays on 4G/5G CGNAT networks.
 > - **Assets / Textures:** Game images use zlib-supercompressed `.ktx2` RGB8/RGBA8 mipmap chains decoded via `zlib` in [`src/loaders/ktx2loader.cpp`](src/loaders/ktx2loader.cpp). If BasisU/UASTC `.ktx2` files (`zstd` + GPU transcoding) are added in the future, integrate `libktx` / `basisu_transcoder`.
 > - **Apple Metal / Direct3D 11:** Currently desktop uses `SOKOL_GLCORE33` via GLAD (`!android & !wasm32`). Adopting `sokol-shdc` in future allows switching macOS to `SOKOL_METAL` and Windows to `SOKOL_D3D11` seamlessly without changing render logic.
 

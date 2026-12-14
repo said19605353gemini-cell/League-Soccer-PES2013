@@ -7,5 +7,9 @@
   "eos_deployment_id": "YOUR_EOS_DEPLOYMENT_ID",
   "eos_client_id": "YOUR_EOS_CLIENT_ID",
   "eos_client_secret": "YOUR_EOS_CLIENT_SECRET",
+  "signaling_worker_url": "https://league-soccer-signaling.YOUR_SUBDOMAIN.workers.dev",
+  "turn_url": "",
+  "turn_username": "",
+  "turn_credential": "",
   "udp_port": 27450
 }

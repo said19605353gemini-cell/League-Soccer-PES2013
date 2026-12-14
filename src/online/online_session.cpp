@@ -3,8 +3,65 @@
 #include <cstring>
 
 #include "../hid/ihidevice.hpp"
+#include "http_json.hpp"
 
 namespace online {
+
+namespace {
+
+IceServerConfig BuildBaseIceConfig(const OnlineConfig& cfg) {
+  IceServerConfig ice;
+  ice.stunUrls = {"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302",
+                  "stun:stun1.l.google.com:19302"};
+  ice.turnUrl = cfg.turnUrl;
+  ice.turnUsername = cfg.turnUsername;
+  ice.turnCredential = cfg.turnCredential;
+  return ice;
+}
+
+void RefreshWebRtcIceConfig(WebRtcTransport& webrtc, const OnlineConfig& cfg) {
+  IceServerConfig ice = BuildBaseIceConfig(cfg);
+  if (cfg.HasSignalingWorker() && cfg.turnUrl.empty()) {
+    std::string base = cfg.signalingWorkerUrl;
+    while (!base.empty() && base.back() == '/') {
+      base.pop_back();
+    }
+    std::string resp;
+    int status = 0;
+    std::string err;
+    if (HttpRequest("POST", base + "/api/ice-servers", "{}", "", resp, status, err) &&
+        status >= 200 && status < 300) {
+      JsonValue root;
+      if (ParseJson(resp, root) && root.IsObject()) {
+        const JsonValue* arr = root.Get("iceServers");
+        if (arr && arr->type == JsonValue::Type::Array) {
+          for (const auto& entry : arr->arrayVal) {
+            if (!entry.IsObject())
+              continue;
+            std::string url = entry.GetString("urls");
+            if (url.empty()) {
+              const JsonValue* urlsVal = entry.Get("urls");
+              if (urlsVal && urlsVal->type == JsonValue::Type::Array &&
+                  !urlsVal->arrayVal.empty()) {
+                url = urlsVal->arrayVal[0].strVal;
+              }
+            }
+            if (url.rfind("turn:", 0) == 0 || url.rfind("turns:", 0) == 0) {
+              ice.turnUrl = url;
+              ice.turnUsername = entry.GetString("username");
+              ice.turnCredential = entry.GetString("credential");
+            } else if (url.rfind("stun:", 0) == 0) {
+              ice.stunUrls.push_back(url);
+            }
+          }
+        }
+      }
+    }
+  }
+  webrtc.SetIceConfig(ice);
+}
+
+}  // namespace
 
 OnlineSession& OnlineSession::GetInstance() {
   static OnlineSession instance;
@@ -28,6 +85,7 @@ void OnlineSession::EnsureInitialized() {
     return;
   }
   config_.LoadFromFile();
+  webrtc_.SetIceConfig(BuildBaseIceConfig(config_));
   udp_.Initialize(config_.udpPort);
   eos_.Initialize(config_);
   initialized_ = true;
@@ -319,6 +377,7 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
 
     std::string offerSdp;
     std::string rtcErr;
+    RefreshWebRtcIceConfig(webrtc_, cfg);
     webrtc_.CreateOffer(offerSdp, rtcErr);
 
     FirebaseClient fb(cfg);
@@ -364,6 +423,7 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
     }
     FirebaseClient fb(cfg);
     std::string answerSdp;
+    RefreshWebRtcIceConfig(webrtc_, cfg);
     if (!room.hostSdpOffer.empty() && room.hostUid != u.uid) {
       std::string rtcErr;
       webrtc_.AcceptOfferAndCreateAnswer(room.hostSdpOffer, answerSdp, rtcErr);
@@ -454,6 +514,7 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
       }
       if (!joined.hostSdpOffer.empty() && joined.hostUid != u.uid) {
         std::string rtcErr;
+        RefreshWebRtcIceConfig(webrtc_, cfg);
         if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
             !answerSdp.empty()) {
           joined.guestSdpAnswer = answerSdp;

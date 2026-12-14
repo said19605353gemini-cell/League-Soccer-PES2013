@@ -75,6 +75,10 @@ bool OnlineConfig::LoadFromFile(const std::string& explicitPath) {
   eosDeploymentId = root.GetString("eos_deployment_id");
   eosClientId = root.GetString("eos_client_id");
   eosClientSecret = root.GetString("eos_client_secret");
+  signalingWorkerUrl = root.GetString("signaling_worker_url");
+  turnUrl = root.GetString("turn_url");
+  turnUsername = root.GetString("turn_username");
+  turnCredential = root.GetString("turn_credential");
   const int port = static_cast<int>(root.GetInt("udp_port", 27450));
   if (port > 1024 && port < 65535) {
     udpPort = port;
@@ -93,6 +97,18 @@ bool OnlineConfig::SaveToFile(const std::string& explicitPath) const {
   root.objectVal["eos_deployment_id"] = JsonValue::MakeString(eosDeploymentId);
   root.objectVal["eos_client_id"] = JsonValue::MakeString(eosClientId);
   root.objectVal["eos_client_secret"] = JsonValue::MakeString(eosClientSecret);
+  if (!signalingWorkerUrl.empty()) {
+    root.objectVal["signaling_worker_url"] = JsonValue::MakeString(signalingWorkerUrl);
+  }
+  if (!turnUrl.empty()) {
+    root.objectVal["turn_url"] = JsonValue::MakeString(turnUrl);
+  }
+  if (!turnUsername.empty()) {
+    root.objectVal["turn_username"] = JsonValue::MakeString(turnUsername);
+  }
+  if (!turnCredential.empty()) {
+    root.objectVal["turn_credential"] = JsonValue::MakeString(turnCredential);
+  }
   root.objectVal["udp_port"] = JsonValue::MakeInt(udpPort);
   std::ofstream ofs(path, std::ios::trunc);
   if (!ofs.is_open()) {

@@ -162,6 +162,32 @@ TEST(OnlineTest, ConfigLoadsLiveFirebaseAndEosCredentials) {
   EXPECT_EQ(cfg.gameVersion, online::kOnlineGameVersion);
 }
 
+TEST(OnlineTest, ConfigRoundTripsWorkerAndTurnSettings) {
+  online::OnlineConfig tx;
+  tx.firebaseProjectId = "test-proj";
+  tx.firebaseApiKey = "test-key";
+  tx.signalingWorkerUrl = "https://league-soccer-signaling.example.workers.dev";
+  tx.turnUrl = "turns:turn.cloudflare.com:5349?transport=tcp";
+  tx.turnUsername = "cf-user";
+  tx.turnCredential = "cf-secret";
+  tx.udpPort = 27451;
+  EXPECT_TRUE(tx.HasSignalingWorker());
+  EXPECT_TRUE(tx.HasTurnConfig());
+
+  const std::string tmpPath = "online_test_worker_turn_tmp.json";
+  ASSERT_TRUE(tx.SaveToFile(tmpPath));
+
+  online::OnlineConfig rx;
+  ASSERT_TRUE(rx.LoadFromFile(tmpPath));
+  std::remove(tmpPath.c_str());
+
+  EXPECT_EQ(rx.signalingWorkerUrl, tx.signalingWorkerUrl);
+  EXPECT_EQ(rx.turnUrl, tx.turnUrl);
+  EXPECT_EQ(rx.turnUsername, tx.turnUsername);
+  EXPECT_EQ(rx.turnCredential, tx.turnCredential);
+  EXPECT_EQ(rx.udpPort, 27451);
+}
+
 TEST(OnlineTest, EosManagerSafeAcrossMultipleThreads) {
   online::OnlineConfig cfg;
   ASSERT_TRUE(cfg.LoadFromFile("data/online_config.json"));

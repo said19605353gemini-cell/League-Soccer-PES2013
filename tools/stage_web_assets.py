@@ -50,6 +50,10 @@ def write_sanitized_online_config(src_path: Path, dst_path: Path) -> None:
         "game_version": raw.get("game_version") or "0.7.0",
         "firebase_project_id": raw.get("firebase_project_id") or "",
         "firebase_api_key": raw.get("firebase_api_key") or "",
+        "signaling_worker_url": raw.get("signaling_worker_url") or os.environ.get("SIGNALING_WORKER_URL", ""),
+        "turn_url": raw.get("turn_url") or os.environ.get("TURN_URL", ""),
+        "turn_username": raw.get("turn_username") or os.environ.get("TURN_USERNAME", ""),
+        "turn_credential": raw.get("turn_credential") or os.environ.get("TURN_CREDENTIAL", ""),
         "udp_port": raw.get("udp_port") or 27450,
     }
     dst_path.write_text(json.dumps(clean, indent=2) + "\n", encoding="utf-8")

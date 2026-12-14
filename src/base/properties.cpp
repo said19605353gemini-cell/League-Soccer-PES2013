@@ -11,8 +11,14 @@
 
 #include "properties.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <sstream>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "defines.hpp"
 #include "log.hpp"
@@ -142,37 +148,83 @@ const map_Properties* Properties::GetProperties() const {
 }
 
 void Properties::LoadFile(const std::string& filename) {
+  auto parseLines = [&](const std::vector<std::string>& lines) {
+    for (const std::string& line : lines) {
+      int param_start = static_cast<int>(line.find_first_of('"')) + 1;
+      int param_end = static_cast<int>(line.find_first_of('"', param_start));
+      int value_start = static_cast<int>(line.find_first_of('"', param_end + 1)) + 1;
+      int value_end = static_cast<int>(line.find_first_of('"', value_start));
+
+      if (param_start > 0 && param_end > param_start && value_start > param_end &&
+          value_end >= value_start) {
+        std::string param = line.substr(param_start, param_end - param_start);
+        std::string value = line.substr(value_start, value_end - value_start);
+        this->Set(param.c_str(), value);
+      }
+    }
+  };
+
   std::vector<std::string> content;
   file_to_vector(filename, content);
+  parseLines(content);
 
-  int contentSize = static_cast<int>(content.size());
-  for (int i = 0; i < contentSize; i++) {
-    int param_start = static_cast<int>(content.at(i).find_first_of('"')) + 1;
-    int param_end = static_cast<int>(content.at(i).find_first_of('"', param_start));
-    int value_start = static_cast<int>(content.at(i).find_first_of('"', param_end + 1)) + 1;
-    int value_end = static_cast<int>(content.at(i).find_first_of('"', value_start));
-
-    std::string param, value;
-
-    if (param_start < param_end && value_start < value_end && param_end < value_start) {
-      param = content.at(i).substr(param_start, param_end - param_start);
-      value = content.at(i).substr(value_start, value_end - value_start);
-      this->Set(param.c_str(), value);
+#ifdef __EMSCRIPTEN__
+  if (filename.find("football.config") != std::string::npos) {
+    char* persisted = reinterpret_cast<char*>(MAIN_THREAD_EM_ASM_PTR({
+      try {
+        const saved = window.localStorage && window.localStorage.getItem("gf_football_config_v1");
+        if (!saved) return 0;
+        const len = lengthBytesUTF8(saved) + 1;
+        const ptr = _malloc(len);
+        stringToUTF8(saved, ptr, len);
+        return ptr;
+      } catch (_) {
+        return 0;
+      }
+    }));
+    if (persisted) {
+      std::vector<std::string> savedLines;
+      std::istringstream iss(persisted);
+      std::string line;
+      while (std::getline(iss, line)) {
+        savedLines.push_back(line);
+      }
+      std::free(persisted);
+      parseLines(savedLines);
     }
   }
+#endif
 }
 
 void Properties::SaveFile(const std::string& filename) const {
-  ofstream cfile;
-  cfile.open(filename.c_str(), ios::out);
+  std::string serialized;
   map_Properties::const_iterator iter = properties.begin();
   while (iter != properties.end()) {
-    std::string bla = "\"" + iter->first + "\" \"" + iter->second + "\"\n";
-    cfile << bla.c_str();
-
+    serialized += "\"" + iter->first + "\" \"" + iter->second + "\"\n";
     iter++;
   }
+
+  ofstream cfile;
+  cfile.open(filename.c_str(), ios::out);
+  cfile << serialized;
   cfile.close();
+
+#ifdef __EMSCRIPTEN__
+  if (filename.find("football.config") != std::string::npos) {
+    MAIN_THREAD_EM_ASM({
+      try {
+        const text = UTF8ToString($0);
+        if (window.localStorage) {
+          window.localStorage.setItem("gf_football_config_v1", text);
+        }
+        if (typeof FS !== "undefined" && FS.analyzePath && FS.analyzePath("/persist").exists) {
+          FS.writeFile("/persist/football.config", text);
+          FS.syncfs(false, () => {});
+        }
+      } catch (_) {}
+    }, serialized.c_str());
+  }
+#endif
 }
 
 void Properties::Print() const {

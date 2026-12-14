@@ -118,6 +118,21 @@
       window.Module = {
         canvas,
         totalDependencies: 0,
+        preRun: [
+          () => {
+            try {
+              if (typeof FS !== "undefined" && typeof IDBFS !== "undefined") {
+                try { FS.mkdir("/persist"); } catch (_) {}
+                FS.mount(IDBFS, {}, "/persist");
+                FS.syncfs(true, (err) => {
+                  if (err) console.warn("[GF] IDBFS sync read warning:", err);
+                });
+              }
+            } catch (e) {
+              console.warn("[GF] IDBFS mount skipped:", e);
+            }
+          }
+        ],
         print: (txt) => console.log("[GF]", txt),
         printErr: (txt) => console.warn("[GF:err]", txt),
         locateFile: (path) => "./" + path,

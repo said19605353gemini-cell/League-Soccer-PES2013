@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #if defined(__EMSCRIPTEN__) && !defined(GF_USE_WEBRTC)
 #include <emscripten.h>
@@ -51,13 +52,69 @@ std::string WebRtcTransport::GetStatusText() const {
 #endif
 }
 
+void WebRtcTransport::SetIceConfig(const IceServerConfig& cfg) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  iceConfig_ = cfg;
+}
+
+IceServerConfig WebRtcTransport::GetIceConfig() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return iceConfig_;
+}
+
 #ifdef GF_USE_WEBRTC
 namespace {
 
-rtc::Configuration MakeIceConfig() {
+rtc::Configuration MakeIceConfig(const IceServerConfig& customCfg) {
   rtc::Configuration cfg;
-  cfg.iceServers.emplace_back("stun:stun.l.google.com:19302");
-  cfg.iceServers.emplace_back("stun:stun1.l.google.com:19302");
+  if (customCfg.stunUrls.empty()) {
+    cfg.iceServers.emplace_back("stun:stun.cloudflare.com:3478");
+    cfg.iceServers.emplace_back("stun:stun.l.google.com:19302");
+    cfg.iceServers.emplace_back("stun:stun1.l.google.com:19302");
+  } else {
+    for (const auto& s : customCfg.stunUrls) {
+      if (!s.empty()) {
+        cfg.iceServers.emplace_back(s);
+      }
+    }
+  }
+  if (!customCfg.turnUrl.empty()) {
+    std::string raw = customCfg.turnUrl;
+    bool isTls = false;
+    if (raw.rfind("turns:", 0) == 0) {
+      isTls = true;
+      raw = raw.substr(6);
+    } else if (raw.rfind("turn:", 0) == 0) {
+      raw = raw.substr(5);
+    }
+    while (!raw.empty() && raw[0] == '/') {
+      raw.erase(raw.begin());
+    }
+    rtc::IceServer::RelayType relayType =
+        isTls ? rtc::IceServer::RelayType::TurnTls : rtc::IceServer::RelayType::TurnUdp;
+    const size_t qPos = raw.find('?');
+    if (qPos != std::string::npos) {
+      const std::string query = raw.substr(qPos + 1);
+      raw = raw.substr(0, qPos);
+      if (!isTls && query.find("transport=tcp") != std::string::npos) {
+        relayType = rtc::IceServer::RelayType::TurnTcp;
+      }
+    }
+    uint16_t port = isTls ? 5349 : 3478;
+    const size_t colonPos = raw.rfind(':');
+    std::string host = raw;
+    if (colonPos != std::string::npos && colonPos + 1 < raw.size()) {
+      const int parsed = std::atoi(raw.substr(colonPos + 1).c_str());
+      if (parsed > 0 && parsed <= 65535) {
+        port = static_cast<uint16_t>(parsed);
+        host = raw.substr(0, colonPos);
+      }
+    }
+    if (!host.empty()) {
+      cfg.iceServers.emplace_back(host, port, customCfg.turnUsername, customCfg.turnCredential,
+                                  relayType);
+    }
+  }
   return cfg;
 }
 
@@ -220,6 +277,7 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
 #if !defined(GF_USE_WEBRTC) && defined(__EMSCRIPTEN__)
   Close();
   const int peerId = RegisterJsPeer(this);
+  IceServerConfig iceCfgCopy;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     jsPeerId_ = peerId;
@@ -228,10 +286,14 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
     gatherError_.clear();
     connecting_ = true;
     channelOpen_ = false;
+    iceCfgCopy = iceConfig_;
   }
 
   MAIN_THREAD_EM_ASM({
     const id = $0;
+    const turnUrl = UTF8ToString($1);
+    const turnUser = UTF8ToString($2);
+    const turnCred = UTF8ToString($3);
     window._gfWebRtcPeers = window._gfWebRtcPeers || {};
     const RTCPC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
     if (!RTCPC) {
@@ -244,8 +306,22 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
       return;
     }
     const iceServers = [];
-    iceServers.push(({ urls: "stun:stun.l.google.com:19302" }));
-    iceServers.push(({ urls: "stun:stun1.l.google.com:19302" }));
+    const s0 = {};
+    s0.urls = "stun:stun.cloudflare.com:3478";
+    iceServers.push(s0);
+    const s1 = {};
+    s1.urls = "stun:stun.l.google.com:19302";
+    iceServers.push(s1);
+    const s2 = {};
+    s2.urls = "stun:stun1.l.google.com:19302";
+    iceServers.push(s2);
+    if (turnUrl) {
+      const ts = {};
+      ts.urls = turnUrl;
+      if (turnUser) ts.username = turnUser;
+      if (turnCred) ts.credential = turnCred;
+      iceServers.push(ts);
+    }
     const iceConfig = {};
     iceConfig.iceServers = iceServers;
     const pc = new RTCPC(iceConfig);
@@ -318,7 +394,8 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
       _gf_webrtc_on_gather_done(id, 0, ptr);
       _free(ptr);
     });
-  }, peerId);
+  }, peerId, iceCfgCopy.turnUrl.c_str(), iceCfgCopy.turnUsername.c_str(),
+     iceCfgCopy.turnCredential.c_str());
 
   {
     std::unique_lock<std::mutex> lock(mutex_);
@@ -347,7 +424,7 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
     connecting_ = true;
     channelOpen_ = false;
 
-    pc_ = std::make_shared<rtc::PeerConnection>(MakeIceConfig());
+    pc_ = std::make_shared<rtc::PeerConnection>(MakeIceConfig(iceConfig_));
     std::weak_ptr<rtc::PeerConnection> weakPc = pc_;
 
     pc_->onStateChange([this, weakPc](rtc::PeerConnection::State state) {
@@ -419,6 +496,7 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
   }
   Close();
   const int peerId = RegisterJsPeer(this);
+  IceServerConfig iceCfgCopy;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     jsPeerId_ = peerId;
@@ -427,11 +505,15 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
     gatherError_.clear();
     connecting_ = true;
     channelOpen_ = false;
+    iceCfgCopy = iceConfig_;
   }
 
   MAIN_THREAD_EM_ASM({
     const id = $0;
     const remoteSdp = UTF8ToString($1);
+    const turnUrl = UTF8ToString($2);
+    const turnUser = UTF8ToString($3);
+    const turnCred = UTF8ToString($4);
     window._gfWebRtcPeers = window._gfWebRtcPeers || {};
     const RTCPC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
     if (!RTCPC) {
@@ -444,8 +526,22 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
       return;
     }
     const iceServers = [];
-    iceServers.push(({ urls: "stun:stun.l.google.com:19302" }));
-    iceServers.push(({ urls: "stun:stun1.l.google.com:19302" }));
+    const s0 = {};
+    s0.urls = "stun:stun.cloudflare.com:3478";
+    iceServers.push(s0);
+    const s1 = {};
+    s1.urls = "stun:stun.l.google.com:19302";
+    iceServers.push(s1);
+    const s2 = {};
+    s2.urls = "stun:stun1.l.google.com:19302";
+    iceServers.push(s2);
+    if (turnUrl) {
+      const ts = {};
+      ts.urls = turnUrl;
+      if (turnUser) ts.username = turnUser;
+      if (turnCred) ts.credential = turnCred;
+      iceServers.push(ts);
+    }
     const iceConfig = {};
     iceConfig.iceServers = iceServers;
     const pc = new RTCPC(iceConfig);
@@ -525,7 +621,8 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
         _gf_webrtc_on_gather_done(id, 0, ptr);
         _free(ptr);
       });
-  }, peerId, remoteSdpOffer.c_str());
+  }, peerId, remoteSdpOffer.c_str(), iceCfgCopy.turnUrl.c_str(),
+     iceCfgCopy.turnUsername.c_str(), iceCfgCopy.turnCredential.c_str());
 
   {
     std::unique_lock<std::mutex> lock(mutex_);
@@ -559,7 +656,7 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
     connecting_ = true;
     channelOpen_ = false;
 
-    pc_ = std::make_shared<rtc::PeerConnection>(MakeIceConfig());
+    pc_ = std::make_shared<rtc::PeerConnection>(MakeIceConfig(iceConfig_));
     std::weak_ptr<rtc::PeerConnection> weakPc = pc_;
 
     pc_->onStateChange([this, weakPc](rtc::PeerConnection::State state) {
