@@ -13,13 +13,22 @@ set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMakeModules")
 
 project(GameplayFootball VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH} LANGUAGES C CXX)
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
 include(CTest)
 option(GAMEPLAYFOOTBALL_BUILD_GAME "Build the SDL/OpenGL game executable and runtime libraries." ON)
 option(GAMEPLAYFOOTBALL_BUILD_DOCS "Generate API documentation with Doxygen (requires doxygen)." OFF)
 option(GAMEPLAYFOOTBALL_STATIC_CRT "Use static MSVC runtime (/MT, /MTd) on Windows." OFF)
 option(GAMEPLAYFOOTBALL_USE_SOKOL_GFX "Enable cross-platform sokol_gfx renderer backend." ON)
 option(GAMEPLAYFOOTBALL_USE_WEBRTC "Enable cross-platform WebRTC DataChannel P2P (libdatachannel)." ON)
-option(GAMEPLAYFOOTBALL_USE_CURL "Enable cross-platform libcurl HTTPS client for Firebase." ON)
+option(GAMEPLAYFOOTBALL_USE_MBEDTLS "Build libdatachannel with MbedTLS instead of OpenSSL via FetchContent." OFF)
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
+  set(_GF_DEFAULT_CURL ON)
+else()
+  set(_GF_DEFAULT_CURL OFF)
+endif()
+option(GAMEPLAYFOOTBALL_USE_CURL "Enable libcurl HTTPS client (Linux default; Win/Mac/Android/Web use native OS HTTP)." ${_GF_DEFAULT_CURL})
 option(GAMEPLAYFOOTBALL_USE_EOS_SDK "Enable legacy Windows-only Epic Online Services SDK." OFF)
 set(GAMEPLAYFOOTBALL_WEB_ASSETS_DIR "" CACHE PATH "Staged web assets dir for Emscripten preload")
 if(EMSCRIPTEN)
@@ -98,11 +107,6 @@ set(SQLite3_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/third_party/sqlite3")
 
 set(GF_BOOST_INCLUDE_DIRS "")
 set(GF_SDL3_TARGET "")
-set(SDL3_INCLUDE_DIR "")
-set(STB_INCLUDE_DIR "")
-set(MINIAUDIO_INCLUDE_DIR "")
-set(GLAD_INCLUDE_DIR "")
-set(SOKOL_INCLUDE_DIR "")
 
 # Cross-platform online transport (libcurl + WebRTC via libdatachannel)
 set(GF_CURL_TARGET "")
@@ -113,8 +117,52 @@ endif()
 
 set(GF_WEBRTC_TARGET "")
 if(GAMEPLAYFOOTBALL_USE_WEBRTC)
-  find_package(LibDataChannel CONFIG REQUIRED)
-  gf_pick_target(GF_WEBRTC_TARGET LibDataChannel::LibDataChannelStatic LibDataChannel::LibDataChannel)
+  if(GAMEPLAYFOOTBALL_USE_MBEDTLS)
+    include(FetchContent)
+    set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+    set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(_gf_fc_override "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+      set(_gf_fc_override OVERRIDE_FIND_PACKAGE)
+    endif()
+    FetchContent_Declare(
+      mbedtls
+      GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
+      GIT_TAG v3.6.2
+      GIT_SHALLOW TRUE
+      ${_gf_fc_override}
+    )
+    FetchContent_MakeAvailable(mbedtls)
+    if(TARGET mbedtls AND NOT TARGET MbedTLS::mbedtls)
+      add_library(MbedTLS::mbedtls ALIAS mbedtls)
+    endif()
+    if(TARGET mbedcrypto AND NOT TARGET MbedTLS::mbedcrypto)
+      add_library(MbedTLS::mbedcrypto ALIAS mbedcrypto)
+    endif()
+    if(TARGET mbedx509 AND NOT TARGET MbedTLS::mbedx509)
+      add_library(MbedTLS::mbedx509 ALIAS mbedx509)
+    endif()
+
+    set(USE_MBEDTLS ON CACHE BOOL "" FORCE)
+    set(USE_GNUTLS OFF CACHE BOOL "" FORCE)
+    set(NO_MEDIA ON CACHE BOOL "" FORCE)
+    set(NO_EXAMPLES ON CACHE BOOL "" FORCE)
+    set(NO_TESTS ON CACHE BOOL "" FORCE)
+    set(NO_WEBSOCKET OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+      libdatachannel
+      GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel.git
+      GIT_TAG v0.22.4
+      GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(libdatachannel)
+    gf_pick_target(GF_WEBRTC_TARGET datachannel-static datachannel LibDataChannel::LibDataChannelStatic LibDataChannel::LibDataChannel)
+  else()
+    find_package(LibDataChannel CONFIG REQUIRED)
+    gf_pick_target(GF_WEBRTC_TARGET LibDataChannel::LibDataChannelStatic LibDataChannel::LibDataChannel)
+  endif()
 endif()
 
 # Find required modern libraries
@@ -148,7 +196,6 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     endif()
     find_package(SDL3 CONFIG REQUIRED)
     find_package(ZLIB REQUIRED)
-    find_package(Stb MODULE QUIET)
 
     gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
     if(ANDROID)
@@ -166,55 +213,54 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       add_compile_definitions(GF_USE_SOKOL_GFX=1)
     endif()
   else()
-    if(NOT STB_INCLUDE_DIR)
-      unset(STB_INCLUDE_DIR CACHE)
-    endif()
-    if(Stb_INCLUDE_DIR)
-      set(STB_INCLUDE_DIR "${Stb_INCLUDE_DIR}")
+    if(EXISTS "${PROJECT_SOURCE_DIR}/third_party/include/stb_image.h")
+      set(STB_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/third_party/include" CACHE PATH "" FORCE)
     else()
-      find_path(STB_INCLUDE_DIR NAMES stb_image.h stb_truetype.h PATHS "${PROJECT_SOURCE_DIR}/third_party/include" NO_CMAKE_FIND_ROOT_PATH)
       if(NOT STB_INCLUDE_DIR)
-        find_path(STB_INCLUDE_DIR NAMES stb_image.h stb_truetype.h)
+        unset(STB_INCLUDE_DIR CACHE)
       endif()
+      find_path(STB_INCLUDE_DIR NAMES stb_image.h stb_truetype.h)
     endif()
     if(NOT SDL3_INCLUDE_DIR)
       unset(SDL3_INCLUDE_DIR CACHE)
     endif()
-    find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h)
-    if(NOT SDL3_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/SDL3/SDL.h")
-      set(SDL3_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+    find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h
+      PATHS "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" ${ZLIB_INCLUDE_DIRS}
+      NO_CMAKE_FIND_ROOT_PATH
+    )
+    if(NOT SDL3_INCLUDE_DIR)
+      find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h)
     endif()
     if(NOT ANDROID)
       if(NOT GLAD_INCLUDE_DIR)
         unset(GLAD_INCLUDE_DIR CACHE)
       endif()
-      find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h)
-      if(NOT GLAD_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/glad/glad.h")
-        set(GLAD_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+      find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h
+        PATHS "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" ${ZLIB_INCLUDE_DIRS}
+        NO_CMAKE_FIND_ROOT_PATH
+      )
+      if(NOT GLAD_INCLUDE_DIR)
+        find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h)
       endif()
     else()
       set(GLAD_INCLUDE_DIR "")
     endif()
-    if(NOT MINIAUDIO_INCLUDE_DIR)
-      unset(MINIAUDIO_INCLUDE_DIR CACHE)
-    endif()
-    find_path(MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h PATHS "${PROJECT_SOURCE_DIR}/third_party/include" NO_CMAKE_FIND_ROOT_PATH)
-    if(NOT MINIAUDIO_INCLUDE_DIR)
+    if(EXISTS "${PROJECT_SOURCE_DIR}/third_party/include/miniaudio.h")
+      set(MINIAUDIO_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/third_party/include" CACHE PATH "" FORCE)
+    else()
+      if(NOT MINIAUDIO_INCLUDE_DIR)
+        unset(MINIAUDIO_INCLUDE_DIR CACHE)
+      endif()
       find_path(MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h)
     endif()
-    if(NOT MINIAUDIO_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/miniaudio.h")
-      set(MINIAUDIO_INCLUDE_DIR "${STB_INCLUDE_DIR}")
-    endif()
     if(GAMEPLAYFOOTBALL_USE_SOKOL_GFX)
-      if(NOT SOKOL_INCLUDE_DIR)
-        unset(SOKOL_INCLUDE_DIR CACHE)
-      endif()
-      find_path(SOKOL_INCLUDE_DIR NAMES sokol_gfx.h PATHS "${PROJECT_SOURCE_DIR}/third_party/include" NO_CMAKE_FIND_ROOT_PATH)
-      if(NOT SOKOL_INCLUDE_DIR)
+      if(EXISTS "${PROJECT_SOURCE_DIR}/third_party/include/sokol_gfx.h")
+        set(SOKOL_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/third_party/include" CACHE PATH "" FORCE)
+      else()
+        if(NOT SOKOL_INCLUDE_DIR)
+          unset(SOKOL_INCLUDE_DIR CACHE)
+        endif()
         find_path(SOKOL_INCLUDE_DIR NAMES sokol_gfx.h)
-      endif()
-      if(NOT SOKOL_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/sokol_gfx.h")
-        set(SOKOL_INCLUDE_DIR "${STB_INCLUDE_DIR}")
       endif()
       if(NOT SOKOL_INCLUDE_DIR)
         message(FATAL_ERROR "Could not locate sokol_gfx.h.")
@@ -305,11 +351,45 @@ if(GF_HAS_EOS_SDK AND MSVC)
   endif()
 endif()
 
-add_library(onlinelib STATIC ${ONLINE_SOURCES} ${ONLINE_HEADERS})
+add_library(gf_basisu STATIC
+  "${PROJECT_SOURCE_DIR}/third_party/basisu/basisu_transcoder.cpp"
+  "${PROJECT_SOURCE_DIR}/third_party/basisu/basisu_transcoder.h"
+  "${PROJECT_SOURCE_DIR}/third_party/zstd/zstd.c"
+  "${PROJECT_SOURCE_DIR}/third_party/zstd/zstd.h"
+)
+target_include_directories(gf_basisu PUBLIC
+  "${PROJECT_SOURCE_DIR}/third_party/basisu"
+  "${PROJECT_SOURCE_DIR}/third_party/zstd"
+)
+target_compile_definitions(gf_basisu PUBLIC
+  BASISD_SUPPORT_KTX2=1
+  BASISD_SUPPORT_KTX2_ZSTD=1
+  BASISD_SUPPORT_PVRTC1=0
+  BASISD_SUPPORT_PVRTC2=0
+  BASISD_SUPPORT_FXT1=0
+  BASISD_SUPPORT_ATC=0
+)
+if(MSVC)
+  target_compile_options(gf_basisu PRIVATE /W0)
+else()
+  target_compile_options(gf_basisu PRIVATE -w)
+endif()
+
+add_library(onlinelib STATIC
+  ${ONLINE_SOURCES}
+  ${ONLINE_HEADERS}
+  $<$<PLATFORM_ID:Darwin>:src/online/http_apple.mm>
+)
 target_include_directories(onlinelib PUBLIC
   ${PROJECT_SOURCE_DIR}/src
 )
 target_link_libraries(onlinelib PUBLIC gf_mathlib)
+if(APPLE)
+  target_link_libraries(onlinelib PUBLIC "-framework Foundation")
+endif()
+if(ANDROID AND SDL3_INCLUDE_DIR)
+  target_include_directories(onlinelib PRIVATE ${SDL3_INCLUDE_DIR})
+endif()
 if(GF_CURL_TARGET)
   target_compile_definitions(onlinelib PUBLIC GF_USE_CURL=1)
   target_link_libraries(onlinelib PUBLIC ${GF_CURL_TARGET})
@@ -363,6 +443,8 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
 
   add_library(loaderslib OBJECT ${LOADERS_SOURCES} ${LOADERS_HEADERS})
   gf_target_includes(loaderslib)
+  target_compile_definitions(loaderslib PRIVATE GF_USE_BASISU=1)
+  target_include_directories(loaderslib PRIVATE "${PROJECT_SOURCE_DIR}/third_party/basisu")
 
   add_library(typeslib OBJECT ${TYPES_SOURCES} ${TYPES_HEADERS})
   gf_target_includes(typeslib)
@@ -397,6 +479,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   add_library(blunted2 ${BLUNTED_CORE_SOURCES} ${BLUNTED_CORE_HEADERS} ${OWN_LIBRARIES})
   gf_target_includes(blunted2)
   target_link_libraries(blunted2 PUBLIC
+    gf_basisu
     $<$<NOT:$<BOOL:${EMSCRIPTEN}>>:ZLIB::ZLIB>
     ${GF_SDL3_TARGET}
     ${GF_GLAD_TARGET}
@@ -477,7 +560,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       "-sFETCH=1"
       "-sLZ4=1"
       "-sEXPORTED_RUNTIME_METHODS=[\"ccall\",\"cwrap\",\"UTF8ToString\",\"stringToUTF8\",\"lengthBytesUTF8\",\"HEAPU8\"]"
-      "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\"]"
+      "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\",\"_gf_ws_on_open\",\"_gf_ws_on_close\",\"_gf_ws_on_message\"]"
       "-lidbfs.js"
     )
     if(GAMEPLAYFOOTBALL_WEB_ASSETS_DIR AND EXISTS "${GAMEPLAYFOOTBALL_WEB_ASSETS_DIR}")

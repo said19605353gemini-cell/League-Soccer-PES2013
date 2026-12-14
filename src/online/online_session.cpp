@@ -142,6 +142,7 @@ void OnlineSession::Shutdown() {
   currentRoom_ = OnlineRoom{};
   appliedRemoteAnswer_.clear();
   appliedRemoteOffer_.clear();
+  wsSignaling_.Close();
   webrtc_.Close();
   eos_.Shutdown();
   udp_.Shutdown();
@@ -385,6 +386,20 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
     std::string err;
     if (fb.CreateRoom(u, roomName, password, hostTeamId, endpoint, puid, lobbyId, created, err,
                       offerSdp)) {
+      if (cfg.HasSignalingWorker()) {
+        const std::string wsUrl =
+            WsSignalingClient::BuildRoomWebSocketUrl(cfg.signalingWorkerUrl, created.roomKey, true);
+        wsSignaling_.Connect(
+            wsUrl,
+            [this](const std::string& msg) {
+              (void)msg;
+              ++stateVersion_;
+              if (!inOnlineMatch_.load()) {
+                PollCurrentRoomAsync();
+              }
+            },
+            nullptr);
+      }
       std::lock_guard<std::mutex> lock(mutex_);
       currentRoom_ = std::move(created);
       appliedRemoteAnswer_.clear();
@@ -481,6 +496,21 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
       SendP2PControlPacket(currentRoom_.status == "in_match" ? OnlineInputPacket::kTypeLateJoinSync
                                                             : OnlineInputPacket::kTypeHandshake,
                            guestTeamId);
+      if (cfg.HasSignalingWorker() && !joined.roomKey.empty()) {
+        const bool isHostRole = (joined.hostUid == u.uid);
+        const std::string wsUrl = WsSignalingClient::BuildRoomWebSocketUrl(
+            cfg.signalingWorkerUrl, joined.roomKey, isHostRole);
+        wsSignaling_.Connect(
+            wsUrl,
+            [this](const std::string& msg) {
+              (void)msg;
+              ++stateVersion_;
+              if (!inOnlineMatch_.load()) {
+                PollCurrentRoomAsync();
+              }
+            },
+            nullptr);
+      }
     } else {
       std::lock_guard<std::mutex> lock(mutex_);
       errorMessage_ = err;
@@ -560,6 +590,21 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
       SendP2PControlPacket(currentRoom_.status == "in_match" ? OnlineInputPacket::kTypeLateJoinSync
                                                             : OnlineInputPacket::kTypeHandshake,
                            guestTeamId);
+      if (cfg.HasSignalingWorker() && !joined.roomKey.empty()) {
+        const bool isHostRole = (joined.hostUid == u.uid);
+        const std::string wsUrl = WsSignalingClient::BuildRoomWebSocketUrl(
+            cfg.signalingWorkerUrl, joined.roomKey, isHostRole);
+        wsSignaling_.Connect(
+            wsUrl,
+            [this](const std::string& msg) {
+              (void)msg;
+              ++stateVersion_;
+              if (!inOnlineMatch_.load()) {
+                PollCurrentRoomAsync();
+              }
+            },
+            nullptr);
+      }
     } else {
       std::lock_guard<std::mutex> lock(mutex_);
       errorMessage_ = err;
@@ -1129,6 +1174,7 @@ void OnlineSession::LeaveRoomAsync() {
       inOnlineMatch_ = false;
       pendingMatchLaunch_ = false;
     }
+    wsSignaling_.Close();
     webrtc_.Close();
     eos_.LeaveLobby();
 

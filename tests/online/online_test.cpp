@@ -188,6 +188,22 @@ TEST(OnlineTest, ConfigRoundTripsWorkerAndTurnSettings) {
   EXPECT_EQ(rx.udpPort, 27451);
 }
 
+TEST(OnlineTest, WsSignalingUrlNormalizationAndLifecycle) {
+  EXPECT_EQ(online::WsSignalingClient::BuildRoomWebSocketUrl(
+                "https://league-soccer-signaling.example.workers.dev/", "ls-ab12cd", true),
+            "wss://league-soccer-signaling.example.workers.dev/ws/room/LS-AB12CD?role=host");
+  EXPECT_EQ(online::WsSignalingClient::BuildRoomWebSocketUrl(
+                "http://127.0.0.1:8787", "LS-XY98", false),
+            "ws://127.0.0.1:8787/ws/room/LS-XY98?role=guest");
+  EXPECT_TRUE(online::WsSignalingClient::BuildRoomWebSocketUrl("", "LS-AB12", true).empty());
+
+  online::WsSignalingClient ws;
+  EXPECT_TRUE(ws.IsAvailable());
+  EXPECT_FALSE(ws.IsConnected());
+  EXPECT_FALSE(ws.SendJson("{\"type\":\"ping\"}"));
+  ws.Close();
+}
+
 TEST(OnlineTest, EosManagerSafeAcrossMultipleThreads) {
   online::OnlineConfig cfg;
   ASSERT_TRUE(cfg.LoadFromFile("data/online_config.json"));

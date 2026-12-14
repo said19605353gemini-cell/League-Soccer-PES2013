@@ -676,6 +676,7 @@ set(ONLINE_HEADERS
    src/online/eos_manager.hpp
    src/online/udp_p2p_transport.hpp
    src/online/webrtc_transport.hpp
+   src/online/ws_signaling.hpp
    src/online/online_hid.hpp
    src/online/online_session.hpp
 )
@@ -687,6 +688,7 @@ set(ONLINE_SOURCES
    src/online/eos_manager.cpp
    src/online/udp_p2p_transport.cpp
    src/online/webrtc_transport.cpp
+   src/online/ws_signaling.cpp
    src/online/online_hid.cpp
    src/online/online_session.cpp
 )

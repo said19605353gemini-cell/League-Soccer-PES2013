@@ -15,6 +15,7 @@
 #include "online_types.hpp"
 #include "udp_p2p_transport.hpp"
 #include "webrtc_transport.hpp"
+#include "ws_signaling.hpp"
 
 class IHIDevice;
 
@@ -114,6 +115,7 @@ private:
   EosManager eos_;
   UdpP2PTransport udp_;
   WebRtcTransport webrtc_;
+  WsSignalingClient wsSignaling_;
   NetworkHIDevice* remoteHid_ = nullptr;
 
   OnlineUser user_;

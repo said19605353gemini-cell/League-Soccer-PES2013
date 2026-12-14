@@ -1,6 +1,9 @@
 #include "ktx2loader.hpp"
 
 #include <zlib.h>
+#ifdef GF_USE_BASISU
+#include "basisu_transcoder.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -8,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 
 #include "base/log.hpp"
 #include "base/stb_image_sdl.hpp"
@@ -169,6 +173,69 @@ bool LoadKtx2File(const std::string& filename, bool includeMipChain, SDL_Surface
   const uint32_t levelCount = std::max(1u, rawLevelCount);
   if (levelCount > 16)
     return false;
+
+#ifdef GF_USE_BASISU
+  if (vkFormat == 0 || superScheme == 2) {
+    static std::once_flag initOnce;
+    std::call_once(initOnce, []() { basist::basisu_transcoder_init(); });
+
+    basist::ktx2_transcoder transcoder;
+    if (!transcoder.init(bytes.data(), static_cast<uint32_t>(bytes.size())) ||
+        !transcoder.start_transcoding()) {
+      Log(e_Warning, "Ktx2Loader", "LoadKtx2File",
+          "BasisU ktx2_transcoder failed to initialize " + filename);
+      return false;
+    }
+
+    const uint32_t bWidth = transcoder.get_width();
+    const uint32_t bHeight = transcoder.get_height();
+    const uint32_t bLevels = std::max(1u, transcoder.get_levels());
+    const uint32_t totalPx0 = bWidth * bHeight;
+    std::vector<uint8_t> rgba0(static_cast<size_t>(totalPx0) * 4u);
+    if (!transcoder.transcode_image_level(0, 0, 0, rgba0.data(), totalPx0,
+                                          basist::transcoder_texture_format::cTFRGBA32)) {
+      Log(e_Warning, "Ktx2Loader", "LoadKtx2File",
+          "BasisU mip 0 transcoding failed for " + filename);
+      return false;
+    }
+
+    SDL_Surface* surf =
+        SDL_CreateSurface(static_cast<int>(bWidth), static_cast<int>(bHeight), SDL_PIXELFORMAT_RGBA32);
+    if (!surf)
+      return false;
+    SDL_LockSurface(surf);
+    const size_t srcRowBytes = static_cast<size_t>(bWidth) * 4u;
+    for (uint32_t y = 0; y < bHeight; ++y) {
+      std::memcpy(static_cast<uint8_t*>(surf->pixels) + static_cast<size_t>(y) * surf->pitch,
+                  rgba0.data() + static_cast<size_t>(y) * srcRowBytes, srcRowBytes);
+    }
+    SDL_UnlockSurface(surf);
+
+    if (includeMipChain && outMipChain && bLevels > 1) {
+      outMipChain->reserve(bLevels - 1);
+      for (uint32_t lvl = 1; lvl < bLevels; ++lvl) {
+        const uint32_t mw = std::max(1u, bWidth >> lvl);
+        const uint32_t mh = std::max(1u, bHeight >> lvl);
+        const uint32_t totalPx = mw * mh;
+        Surface::MipLevel mip;
+        mip.width = static_cast<int>(mw);
+        mip.height = static_cast<int>(mh);
+        mip.pixels.resize(static_cast<size_t>(totalPx) * 4u);
+        if (!transcoder.transcode_image_level(lvl, 0, 0, mip.pixels.data(), totalPx,
+                                              basist::transcoder_texture_format::cTFRGBA32)) {
+          outMipChain->clear();
+          break;
+        }
+        outMipChain->push_back(std::move(mip));
+      }
+    }
+
+    *outBaseSurface = surf;
+    if (outHasAlpha)
+      *outHasAlpha = (transcoder.get_has_alpha() != 0);
+    return true;
+  }
+#endif
 
   int channels = 0;
   bool hasAlpha = false;

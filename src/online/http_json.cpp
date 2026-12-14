@@ -15,6 +15,15 @@
 #include <curl/curl.h>
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten/fetch.h>
+#elif defined(__APPLE__)
+namespace online {
+bool AppleHttpRequest(const std::string& method, const std::string& url, const std::string& body,
+                      const std::string& bearerToken, std::string& outResponse, int& outStatusCode,
+                      std::string& outError);
+}  // namespace online
+#elif defined(__ANDROID__)
+#include <SDL3/SDL_system.h>
+#include <jni.h>
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -670,6 +679,66 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
     return false;
   }
   return true;
+#elif defined(__APPLE__)
+  return AppleHttpRequest(method, url, body, bearerToken, outResponse, outStatusCode, outError);
+#elif defined(__ANDROID__)
+  auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+  if (!env) {
+    outError = "Android JNIEnv unavailable";
+    return false;
+  }
+  jclass cls = env->FindClass("com/leaguesoccer/game/AndroidHttpClient");
+  if (!cls) {
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    outError = "AndroidHttpClient class not found";
+    return false;
+  }
+  jmethodID mid = env->GetStaticMethodID(
+      cls, "request", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;");
+  if (!mid) {
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    env->DeleteLocalRef(cls);
+    outError = "AndroidHttpClient.request method not found";
+    return false;
+  }
+  jstring jMethod = env->NewStringUTF(method.c_str());
+  jstring jUrl = env->NewStringUTF(url.c_str());
+  jstring jBody = env->NewStringUTF(body.c_str());
+  jstring jToken = env->NewStringUTF(bearerToken.c_str());
+  auto jArr = static_cast<jobjectArray>(
+      env->CallStaticObjectMethod(cls, mid, jMethod, jUrl, jBody, jToken));
+  env->DeleteLocalRef(jMethod);
+  env->DeleteLocalRef(jUrl);
+  env->DeleteLocalRef(jBody);
+  env->DeleteLocalRef(jToken);
+  env->DeleteLocalRef(cls);
+  if (env->ExceptionCheck() || !jArr || env->GetArrayLength(jArr) < 3) {
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    if (jArr)
+      env->DeleteLocalRef(jArr);
+    outError = "AndroidHttpClient.request threw exception";
+    return false;
+  }
+  auto extractStr = [&](jsize idx) -> std::string {
+    auto js = static_cast<jstring>(env->GetObjectArrayElement(jArr, idx));
+    if (!js)
+      return "";
+    const char* utf = env->GetStringUTFChars(js, nullptr);
+    std::string res = utf ? utf : "";
+    if (utf)
+      env->ReleaseStringUTFChars(js, utf);
+    env->DeleteLocalRef(js);
+    return res;
+  };
+  const std::string statusStr = extractStr(0);
+  outResponse = extractStr(1);
+  outError = extractStr(2);
+  env->DeleteLocalRef(jArr);
+  outStatusCode = std::atoi(statusStr.c_str());
+  return outError.empty() && outStatusCode > 0;
 #elif !defined(_WIN32)
   (void)method;
   (void)url;
@@ -703,7 +772,7 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
   }
 
   HINTERNET hSession =
-      WinHttpOpen(L"LeagueSoccer/0.4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+      WinHttpOpen(L"LeagueSoccer/0.7.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                   WINHTTP_NO_PROXY_BYPASS, 0);
   if (!hSession) {
     outError = "WinHttpOpen failed";

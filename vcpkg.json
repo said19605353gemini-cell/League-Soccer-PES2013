@@ -4,16 +4,13 @@
   "description": "League-Soccer / Gameplay Football cross-platform dependencies (vcpkg)",
   "dependencies": [
     "sdl3",
-    "stb",
-    "miniaudio",
-    "sokol",
     {
       "name": "libdatachannel",
-      "platform": "!wasm32"
+      "platform": "!wasm32 & !android"
     },
     {
       "name": "curl",
-      "platform": "!wasm32"
+      "platform": "linux"
     },
     {
       "name": "glad",

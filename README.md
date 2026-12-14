@@ -66,17 +66,18 @@
 
 ## 🧱 Cross-Platform Architecture Notes
 
-| Platform | Renderer Backend | Audio | Networking / HTTP / P2P | SSL / Certs |
+| Platform | Renderer Backend | Audio | Networking / HTTP / P2P | SSL / Persistence |
 |---|---|---|---|---|
-| **Windows (`x64`/`x86` `/MT`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `libcurl` + `libdatachannel` | Native OS / OpenSSL |
-| **Linux / macOS** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `libcurl` + `libdatachannel` | System CA bundle |
-| **Android (`arm64-v8a`, `minSdk 24+`)** | `sokol_gfx` (`SOKOL_GLES3` via GLESv3) | `miniaudio` (AAudio/OpenSL) | `libcurl` + `libdatachannel` | Bundled `data/certs/cacert.pem` (`CURLOPT_CAINFO_BLOB`) |
-| **WebAssembly (Browser)** | `sokol_gfx` (`SOKOL_GLES3` / WebGL2) | `miniaudio` (WebAudio) | `emscripten_fetch` + JS `RTCDataChannel` + [`cloudflare-worker/`](cloudflare-worker/) | Browser TLS + IDBFS / `localStorage` |
+| **Windows (`x64`/`x86` `/MT`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `WinHTTP` + `libdatachannel` (`rtc::WebSocket`) | Native Windows TLS |
+| **macOS (`arm64`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `NSURLSession` + `libdatachannel` | Native Apple TLS |
+| **Linux (`x64`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `libcurl` + `libdatachannel` | System CA bundle |
+| **Android (`arm64-v8a`, `minSdk 24+`)** | `sokol_gfx` (`SOKOL_GLES3` via GLESv3) | `miniaudio` (AAudio/OpenSL) | Android JNI `HttpURLConnection` + `libdatachannel` (**MbedTLS**) | Android System TLS + bundled `cacert.pem` |
+| **WebAssembly (Browser)** | `sokol_gfx` (`SOKOL_GLES3` / WebGL2) | `miniaudio` (WebAudio) | `emscripten_fetch` + JS `RTCDataChannel` + JS `WebSocket` ([`cloudflare-worker/`](cloudflare-worker/)) | Browser TLS + `IDBFS` / `localStorage` |
 
 > **Developer Notes:**
-> - **Cloudflare Workers Signaling & Mobile TURN:** [`cloudflare-worker/`](cloudflare-worker/) includes a ready-to-deploy **Cloudflare Worker + Durable Objects** backend (`LobbyDirectory` + `MatchRoom` WebSocket Hibernation) and `/api/ice-servers` endpoint for Cloudflare Realtime TURN relays on 4G/5G CGNAT networks.
-> - **Assets / Textures:** Game images use zlib-supercompressed `.ktx2` RGB8/RGBA8 mipmap chains decoded via `zlib` in [`src/loaders/ktx2loader.cpp`](src/loaders/ktx2loader.cpp). If BasisU/UASTC `.ktx2` files (`zstd` + GPU transcoding) are added in the future, integrate `libktx` / `basisu_transcoder`.
-> - **Apple Metal / Direct3D 11:** Currently desktop uses `SOKOL_GLCORE33` via GLAD (`!android & !wasm32`). Adopting `sokol-shdc` in future allows switching macOS to `SOKOL_METAL` and Windows to `SOKOL_D3D11` seamlessly without changing render logic.
+> - **Cloudflare Workers WebSocket Signaling & Mobile TURN:** [`cloudflare-worker/`](cloudflare-worker/) + [`WsSignalingClient`](src/online/ws_signaling.hpp) provide low-latency WebSocket room signaling (`LobbyDirectory` + `MatchRoom` Durable Objects) and Cloudflare Realtime TURN relays on 4G/5G CGNAT networks.
+> - **Vendored SDKs & BasisU KTX2:** `sqlite3`, `stb_*`, `miniaudio`, `sokol_gfx`, and `basisu_transcoder` + `zstd` live directly under `third_party/`, so [`vcpkg.json`](vcpkg.json) only pulls platform-native dependencies (`!wasm32` / `curl` on Linux only). [`src/loaders/ktx2loader.cpp`](src/loaders/ktx2loader.cpp) decodes both zlib RGB/RGBA `.ktx2` mip chains and BasisU ETC1S/UASTC/Zstd `.ktx2` textures.
+> - **Apple Metal / Direct3D 11 (`sokol-shdc`):** Unified `@vs`/`@fs`/`@program` shader source lives in [`shaders/sokol_shaders.glsl`](shaders/sokol_shaders.glsl) ready for `sokol-shdc` compilation to `hlsl5` (`SOKOL_D3D11`), `metal_macos` (`SOKOL_METAL`), `glsl330`, and `glsl300es`.
 
 ---
 
@@ -96,7 +97,7 @@ cmake -S . -B build-win-mt `
   -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
   -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
   -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
-  -DGAMEPLAYFOOTBALL_USE_CURL=ON `
+  -DGAMEPLAYFOOTBALL_USE_CURL=OFF `
   -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF
 cmake --build build-win-mt --config Release --parallel 4
 ```
@@ -127,7 +128,7 @@ cmake --build build --parallel
 
 ## 🧪 Testler / Testing
 
-360 birim ve entegrasyon testi (matematik, top fiziği, veritabanı bütünlüğü, çeviri anahtarları, online paket/WebRTC döngüsü, maç simülasyonu):
+362 birim ve entegrasyon testi (matematik, top fiziği, veritabanı bütünlüğü, çeviri anahtarları, KTX2/BasisU yükleyici, online paket/WebRTC/WebSocket döngüsü, maç simülasyonu):
 
 ```powershell
 ctest --test-dir build-win-mt -C Release -E UserDataTest --output-on-failure
