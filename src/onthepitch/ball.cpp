@@ -376,7 +376,8 @@ BallSpatialInfo Ball::CalculatePrediction() {
           nextPos.coords[1] = signY * maxSideY;
         }
         if (momentumPredict.coords[1] * signY > 0.0f) {
-          const float reboundY = std::min(1.25f, fabs(momentumPredict.coords[1]) * 0.14f);
+          const float reboundY =
+              std::min<float>(1.25f, static_cast<float>(std::fabs(momentumPredict.coords[1])) * 0.14f);
           momentumPredict.coords[1] = -signY * reboundY;
           momentumPredict.coords[0] *= 0.56f;
           momentumPredict.coords[2] *= 0.52f;
@@ -395,7 +396,8 @@ BallSpatialInfo Ball::CalculatePrediction() {
           nextPos.coords[0] = signX * maxRearX;
         }
         if (momentumPredict.coords[0] * signX > 0.0f) {
-          const float reboundX = std::min(1.45f, fabs(momentumPredict.coords[0]) * 0.11f);
+          const float reboundX =
+              std::min<float>(1.45f, static_cast<float>(std::fabs(momentumPredict.coords[0])) * 0.11f);
           momentumPredict.coords[0] = -signX * reboundX;
           momentumPredict.coords[1] *= 0.50f;
           momentumPredict.coords[2] *= 0.42f;
