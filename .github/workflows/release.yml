@@ -217,7 +217,7 @@ jobs:
 
   build-macos-arm64:
     name: macOS arm64
-    runs-on: macos-14
+    runs-on: macos-15
     continue-on-error: true
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
@@ -281,7 +281,9 @@ jobs:
 
   build-ios-arm64:
     name: iOS arm64 (Unsigned IPA)
-    runs-on: macos-14
+    needs: build-macos-arm64
+    if: always()
+    runs-on: macos-15
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -325,9 +327,6 @@ jobs:
     name: Android arm64-v8a APK
     runs-on: ubuntu-22.04
     continue-on-error: true
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_ANDROID_TRIPLET: arm64-android
     steps:
       - uses: actions/checkout@v4
 
@@ -360,18 +359,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Bootstrap vcpkg
-        run: |
-          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.VCPKG_ROOT }}/downloads
-          key: rel-vcpkg-android-${{ hashFiles('vcpkg.json') }}
-          restore-keys: rel-vcpkg-android-
 
       - name: Build Android APK
         env:

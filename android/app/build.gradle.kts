@@ -2,9 +2,6 @@ plugins {
     id("com.android.application")
 }
 
-val vcpkgRoot = System.getenv("VCPKG_ROOT") ?: "${rootDir}/../vcpkg"
-val vcpkgTriplet = System.getenv("VCPKG_ANDROID_TRIPLET") ?: "arm64-android"
-
 android {
     namespace = "com.leaguesoccer.game"
     compileSdk = 35
@@ -31,11 +28,7 @@ android {
                     "-DGAMEPLAYFOOTBALL_USE_WEBRTC=ON",
                     "-DGAMEPLAYFOOTBALL_USE_MBEDTLS=ON",
                     "-DGAMEPLAYFOOTBALL_USE_CURL=OFF",
-                    "-DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF",
                     "-DANDROID_PLATFORM=android-24",
-                    "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRoot}/scripts/buildsystems/vcpkg.cmake",
-                    "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${android.ndkDirectory}/build/cmake/android.toolchain.cmake",
-                    "-DVCPKG_TARGET_TRIPLET=${vcpkgTriplet}",
                     "-DANDROID_STL=c++_shared"
                 )
             }

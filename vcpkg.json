@@ -13,10 +13,6 @@
       "platform": "linux"
     },
     {
-      "name": "libiconv",
-      "platform": "android"
-    },
-    {
       "name": "glad",
       "platform": "linux",
       "features": [ "gl-api-33", "extensions" ]
