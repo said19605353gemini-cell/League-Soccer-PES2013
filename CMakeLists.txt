@@ -448,7 +448,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
           $<TARGET_OBJECTS:utilslib> $<TARGET_OBJECTS:gui2lib>)
 
   # Join all created OBJECT libraries into the single blunted2 library.
-  add_library(blunted2 ${BLUNTED_CORE_SOURCES} ${BLUNTED_CORE_HEADERS} ${OWN_LIBRARIES})
+  add_library(blunted2 STATIC ${BLUNTED_CORE_SOURCES} ${BLUNTED_CORE_HEADERS} ${OWN_LIBRARIES})
   gf_target_includes(blunted2)
   target_link_libraries(blunted2 PUBLIC
     gf_basisu
@@ -457,21 +457,21 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     ${GF_GLAD_TARGET}
   )
 
-  add_library(leaguelib ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
+  add_library(leaguelib STATIC ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
   gf_target_includes(leaguelib)
 
-  add_library(gamelib ${GAME_SOURCES} ${GAME_HEADERS})
+  add_library(gamelib STATIC ${GAME_SOURCES} ${GAME_HEADERS})
   gf_target_includes(gamelib)
   target_link_libraries(gamelib PRIVATE gf_ballphysicslib onlinelib)
 
-  add_library(hidlib ${HID_SOURCES} ${HID_HEADERS})
+  add_library(hidlib STATIC ${HID_SOURCES} ${HID_HEADERS})
   gf_target_includes(hidlib)
 
-  add_library(menulib ${MENU_SOURCES} ${MENU_HEADERS})
+  add_library(menulib STATIC ${MENU_SOURCES} ${MENU_HEADERS})
   gf_target_includes(menulib)
   target_link_libraries(menulib PRIVATE SQLite::SQLite3 onlinelib)
 
-  add_library(datalib ${DATA_SOURCES} ${DATA_HEADERS})
+  add_library(datalib STATIC ${DATA_SOURCES} ${DATA_HEADERS})
   gf_target_includes(datalib)
 
   set(LIBRARIES gamelib hidlib menulib datalib leaguelib onlinelib blunted2
