@@ -558,9 +558,10 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   sig_OnCreatedMatch(this);
   if (Verbose())
     printf("set..\n");
-  LoadingMatchPage* loadingMatchPage = static_cast<LoadingMatchPage*>(
-      menuTask->GetWindowManager()->GetPageFactory()->GetMostRecentlyCreatedPage());
-  loadingMatchPage->Close();
+  if (auto* loadingMatchPage = dynamic_cast<LoadingMatchPage*>(
+          menuTask->GetWindowManager()->GetPageFactory()->GetMostRecentlyCreatedPage())) {
+    loadingMatchPage->Close();
+  }
   if (Verbose())
     printf("loadingmatchpage closed\n");
 }

@@ -154,18 +154,27 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       CompactJoystickSlots(slot);
       break;
     }
-    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_DOWN: {
       // OS auto-repeat must not refresh the press time: menus implement their
       // own repeat from the moment the key first went down.
       if (event.key.repeat)
         break;
+      SDL_Keycode keyCode = event.key.key;
+#ifdef __ANDROID__
+      if (keyCode == SDLK_AC_BACK) {
+        keyCode = SDLK_ESCAPE;
+      } else if (keyCode == SDLK_SELECT || keyCode == SDLK_KP_ENTER) {
+        keyCode = SDLK_RETURN;
+      }
+#endif
       keyPressedMutex.lock();
-      keyPressed[event.key.key].pressTime_ms =
+      keyPressed[keyCode].pressTime_ms =
           EnvironmentManager::GetInstance().GetTime_ms();
-      lastKeyTime_ms = keyPressed[event.key.key].pressTime_ms;
-      pendingKeyDowns.push_back(event.key.key);
+      lastKeyTime_ms = keyPressed[keyCode].pressTime_ms;
+      pendingKeyDowns.push_back(keyCode);
       keyPressedMutex.unlock();
       break;
+    }
     case SDL_EVENT_TEXT_INPUT:
       if (event.text.text && event.text.text[0] != '\0') {
         keyPressedMutex.lock();
@@ -178,11 +187,20 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
     case SDL_EVENT_KEYMAP_CHANGED:
       keymapGeneration++;
       break;
-    case SDL_EVENT_KEY_UP:
+    case SDL_EVENT_KEY_UP: {
+      SDL_Keycode keyCode = event.key.key;
+#ifdef __ANDROID__
+      if (keyCode == SDLK_AC_BACK) {
+        keyCode = SDLK_ESCAPE;
+      } else if (keyCode == SDLK_SELECT || keyCode == SDLK_KP_ENTER) {
+        keyCode = SDLK_RETURN;
+      }
+#endif
       keyPressedMutex.lock();
-      keyPressed.erase(event.key.key);
+      keyPressed.erase(keyCode);
       keyPressedMutex.unlock();
       break;
+    }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
       mousePressedMutex.lock();
       if (event.button.button >= 0 && event.button.button < 32)

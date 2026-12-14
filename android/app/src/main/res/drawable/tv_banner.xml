@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep PES 2013 navy stadium backdrop -->
+    <path
+        android:fillColor="#091529"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#112A52"
+        android:pathData="M0,0L220,0L165,180L0,180z" />
+    <!-- Subtle pitch stripe accent -->
+    <path
+        android:fillColor="#125B3A"
+        android:pathData="M0,126h320v54h-320z" />
+    <path
+        android:fillColor="#197349"
+        android:pathData="M0,136h320v44h-320z" />
+    <!-- Gold PES championship diagonal stripe -->
+    <path
+        android:fillColor="#E5B73B"
+        android:pathData="M24,34L296,34L292,40L20,40z" />
+    <!-- Stylized stadium crest & football emblem on right -->
+    <path
+        android:fillColor="#E5B73B"
+        android:pathData="M250,48L282,60L276,96C272,110 262,118 250,122C238,118 228,110 224,96L218,60z" />
+    <path
+        android:fillColor="#0D2245"
+        android:pathData="M250,54L276,64L271,94C268,105 260,112 250,115C240,112 232,105 229,94L224,64z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M250,69a14,14 0 1,0 0.1,0z" />
+    <path
+        android:fillColor="#091529"
+        android:pathData="M250,76L257,81L254,89L246,89L243,81z" />
+    <!-- Bold geometric "LEAGUE SOCCER" / "PES 13" accent bars on left -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M26,56h12v42h24v10h-36z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72,56h36v10h-24v11h20v10h-20v11h24v10h-36z" />
+    <path
+        android:fillColor="#00C6FF"
+        android:pathData="M26,114h156v4h-156z" />
+    <path
+        android:fillColor="#E5B73B"
+        android:pathData="M118,56h54v16h-54z" />
+    <path
+        android:fillColor="#091529"
+        android:pathData="M124,60h42v8h-42z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M118,80h54v28h-54z" />
+</vector>

@@ -1,6 +1,6 @@
 {
   "name": "gameplayfootball",
-  "version-string": "0.8.0",
+  "version-string": "0.8.1",
   "description": "League-Soccer / Gameplay Football cross-platform dependencies (vcpkg)",
   "dependencies": [
     "sdl3",

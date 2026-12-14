@@ -6,6 +6,7 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
+#include <SDL3/SDL_system.h>
 
 #include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
@@ -47,7 +48,7 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   UserEventManager::GetInstance().ReleaseAllInputs();
 
   Gui2Caption* betaSign =
-      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.0");
+      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.1");
   betaSign->SetColor(Vector3(180, 180, 180));
   betaSign->SetTransparency(0.65f);
   this->AddView(betaSign);
@@ -72,7 +73,9 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   this->AddView(touchControls);
   const bool physicalPad = UserEventManager::GetInstance().HasPhysicalGamepadConnected();
   bool isMobileTouchPlatform = false;
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__)
+  isMobileTouchPlatform = !SDL_IsTV();
+#elif defined(__APPLE__) && TARGET_OS_IOS
   isMobileTouchPlatform = true;
 #endif
   const bool showTouch = !physicalPad &&
@@ -217,7 +220,9 @@ void GamePage::Process() {
   if (match) {
     const bool physicalPad = UserEventManager::GetInstance().HasPhysicalGamepadConnected();
     bool isMobileTouchPlatform = false;
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__)
+    isMobileTouchPlatform = !SDL_IsTV();
+#elif defined(__APPLE__) && TARGET_OS_IOS
     isMobileTouchPlatform = true;
 #endif
     const bool wantTouch = !physicalPad &&

@@ -7,6 +7,7 @@
 #include <filesystem>
 
 #include "../../main.hpp"
+#include "gametask.hpp"
 #include "../../online/online_session.hpp"
 #include "../menuscene.hpp"
 #include "../pagefactory.hpp"
@@ -1116,7 +1117,8 @@ void TeamSelectPage::Process() {
       GoBack();
       return;
     }
-    if (rm.status == "match_options" || rm.status == "in_match") {
+    if ((rm.status == "match_options" || rm.status == "in_match") &&
+        !(GetGameTask() && GetGameTask()->GetMatch() != nullptr)) {
       SelectTeamByDbId(0, rm.hostTeamId);
       SelectTeamByDbId(1, rm.guestTeamId);
       GoOptionsMenu();

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.8.0)'
+        description: 'Release tag to publish/update (e.g. v0.8.1)'
         required: true
-        default: 'v0.8.0'
+        default: 'v0.8.1'
 
 permissions:
   contents: write
@@ -19,305 +19,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-windows-x64:
-    name: Windows x64 (Static /MT)
-    runs-on: windows-2022
-    continue-on-error: true
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
-      VCPKG_TARGET_TRIPLET: x64-windows-static
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Bootstrap vcpkg
-        shell: pwsh
-        run: |
-          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
-          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.VCPKG_ROOT }}/downloads
-            ${{ github.workspace }}/build-win64/vcpkg_installed
-          key: rel-vcpkg-win64-${{ hashFiles('vcpkg.json') }}
-          restore-keys: rel-vcpkg-win64-
-
-      - name: Configure & Build Release
-        shell: pwsh
-        env:
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-        run: |
-          python -c "import json,os; json.dump({'game_version':'0.8.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-          cmake -S . -B build-win64 `
-            -G "Visual Studio 17 2022" -A x64 `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
-            -DBUILD_TESTING=OFF `
-            -DGAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL=OFF `
-            -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
-            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
-            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
-            -DGAMEPLAYFOOTBALL_USE_CURL=OFF
-          cmake --build build-win64 --config Release --target gameplayfootball --parallel 4
-
-      - name: Package Windows x64 (.exe bundle)
-        id: pkg
-        shell: pwsh
-        run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.tag }}" }
-          if (-not $tag) { $tag = "v0.8.0" }
-          $name = "League-Soccer-PES2013-$tag-win64-MT"
-          $out = "dist/$name"
-          New-Item -ItemType Directory -Force -Path $out,"$out/data" | Out-Null
-          Copy-Item -Path "build-win64/Release/gameplayfootball.exe","data/football.config","data/online_config.json","LICENSE","README.md" -Destination $out -Force
-          Copy-Item -Path "data/football.config","data/online_config.json" -Destination "$out/data" -Force
-          Copy-Item -Path "data/databases" -Destination "$out/databases" -Recurse -Force
-          Copy-Item -Path "data/locale" -Destination "$out/locale" -Recurse -Force
-          Copy-Item -Path "data/media" -Destination "$out/media" -Recurse -Force
-          Compress-Archive -Path "$out" -DestinationPath "dist/$name.zip" -Force
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-win64
-          path: dist/*.zip
-
-  build-windows-x86:
-    name: Windows x86 (Static /MT)
-    runs-on: windows-2022
-    continue-on-error: true
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
-      VCPKG_TARGET_TRIPLET: x86-windows-static
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Bootstrap vcpkg
-        shell: pwsh
-        run: |
-          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
-          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.VCPKG_ROOT }}/downloads
-            ${{ github.workspace }}/build-win32/vcpkg_installed
-          key: rel-vcpkg-win32-${{ hashFiles('vcpkg.json') }}
-          restore-keys: rel-vcpkg-win32-
-
-      - name: Configure & Build Release
-        shell: pwsh
-        env:
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-        run: |
-          python -c "import json,os; json.dump({'game_version':'0.8.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-          cmake -S . -B build-win32 `
-            -G "Visual Studio 17 2022" -A Win32 `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
-            -DBUILD_TESTING=OFF `
-            -DGAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL=OFF `
-            -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
-            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
-            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
-            -DGAMEPLAYFOOTBALL_USE_CURL=OFF
-          cmake --build build-win32 --config Release --target gameplayfootball --parallel 4
-
-      - name: Package Windows x86 (.exe bundle)
-        shell: pwsh
-        run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.tag }}" }
-          if (-not $tag) { $tag = "v0.8.0" }
-          $name = "League-Soccer-PES2013-$tag-win32-x86-MT"
-          $out = "dist/$name"
-          New-Item -ItemType Directory -Force -Path $out,"$out/data" | Out-Null
-          Copy-Item -Path "build-win32/Release/gameplayfootball.exe","data/football.config","data/online_config.json","LICENSE","README.md" -Destination $out -Force
-          Copy-Item -Path "data/football.config","data/online_config.json" -Destination "$out/data" -Force
-          Copy-Item -Path "data/databases" -Destination "$out/databases" -Recurse -Force
-          Copy-Item -Path "data/locale" -Destination "$out/locale" -Recurse -Force
-          Copy-Item -Path "data/media" -Destination "$out/media" -Recurse -Force
-          Compress-Archive -Path "$out" -DestinationPath "dist/$name.zip" -Force
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-win32
-          path: dist/*.zip
-
-  build-linux-x64:
-    name: Linux x64
+  build-android-phone:
+    name: Android Phone (arm64-v8a APK)
     runs-on: ubuntu-22.04
-    continue-on-error: true
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_TARGET_TRIPLET: x64-linux
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install build & X11/GL dev packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build pkg-config cmake curl zip unzip tar \
-            autoconf automake libtool autoconf-archive m4 python3 \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
-            libxss-dev libxtst-dev libxinerama-dev libxkbcommon-dev libgl1-mesa-dev \
-            libwayland-dev libdbus-1-dev libibus-1.0-dev libudev-dev \
-            libasound2-dev libpulse-dev
-
-      - name: Bootstrap vcpkg
-        run: |
-          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.VCPKG_ROOT }}/downloads
-            ${{ github.workspace }}/build-linux/vcpkg_installed
-          key: rel-vcpkg-linux-${{ hashFiles('vcpkg.json') }}
-          restore-keys: rel-vcpkg-linux-
-
-      - name: Configure & Build Release
-        env:
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-        run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-          cmake -S . -B build-linux -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_TESTING=OFF \
-            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
-            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
-            -DGAMEPLAYFOOTBALL_USE_CURL=ON \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"
-          cmake --build build-linux --target gameplayfootball --parallel 3
-
-      - name: Package Linux tar.gz
-        run: |
-          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
-          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.0}"
-          name="League-Soccer-PES2013-${tag}-linux-x64"
-          mkdir -p "dist/${name}/data"
-          cp build-linux/gameplayfootball "dist/${name}/"
-          cp data/football.config data/online_config.json "dist/${name}/"
-          cp data/football.config data/online_config.json "dist/${name}/data/"
-          cp -r data/databases data/locale data/media "dist/${name}/"
-          cp -r data/locale "dist/${name}/data/"
-          cp LICENSE README.md "dist/${name}/"
-          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-linux
-          path: dist/*.tar.gz
-
-  build-apple-arm64:
-    name: macOS & iOS arm64
-    runs-on: macos-15
-    continue-on-error: true
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_TARGET_TRIPLET: arm64-osx
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install build tools
-        run: |
-          brew update
-          brew install cmake ninja pkg-config autoconf automake libtool
-
-      - name: Bootstrap vcpkg
-        run: |
-          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.VCPKG_ROOT }}/downloads
-            ${{ github.workspace }}/build-macos-rel/vcpkg_installed
-          key: rel-vcpkg-macos-${{ hashFiles('vcpkg.json') }}
-          restore-keys: rel-vcpkg-macos-
-
-      - name: Prepare online config
-        env:
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-        run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-
-      - name: Configure, Build & Package macOS arm64
-        continue-on-error: true
-        run: |
-          cmake -S . -B build-macos-rel -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DBUILD_TESTING=OFF \
-            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
-            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
-            -DGAMEPLAYFOOTBALL_USE_CURL=OFF \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"
-          cmake --build build-macos-rel --target gameplayfootball --parallel 3
-
-          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
-          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.0}"
-          name="League-Soccer-PES2013-${tag}-macos-arm64"
-          mkdir -p "dist/${name}/data"
-          cp build-macos-rel/gameplayfootball "dist/${name}/"
-          cp data/football.config data/online_config.json "dist/${name}/"
-          cp data/football.config data/online_config.json "dist/${name}/data/"
-          cp -r data/databases data/locale data/media "dist/${name}/"
-          cp -r data/locale "dist/${name}/data/"
-          cp LICENSE README.md "dist/${name}/"
-          (cd dist && zip -r "${name}.zip" "${name}")
-
-      - name: Configure, Build & Package iOS arm64 (.ipa)
-        continue-on-error: true
-        run: |
-          cmake -S . -B build-ios -G Xcode \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DBUILD_TESTING=OFF \
-            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
-            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
-            -DGAMEPLAYFOOTBALL_USE_MBEDTLS=ON \
-            -DGAMEPLAYFOOTBALL_USE_CURL=OFF
-          cmake --build build-ios --config Release --target gameplayfootball -- \
-            -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_IDENTITY="" DEVELOPMENT_TEAM=""
-
-          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
-          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.0}"
-          mkdir -p dist ios-ipa/Payload
-          cp -r build-ios/Release-iphoneos/gameplayfootball.app ios-ipa/Payload/
-          (cd ios-ipa && zip -r "../dist/League-Soccer-PES2013-${tag}-ios-arm64-unsigned.ipa" Payload)
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-apple
-          path: |
-            dist/*.zip
-            dist/*.ipa
-          if-no-files-found: ignore
-
-
-
-
-
-
-
-  build-android-arm64:
-    name: Android arm64-v8a APK
-    runs-on: ubuntu-22.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -351,37 +55,106 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Android APK
+      - name: Build Android Phone APK
         env:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
           for attempt in 1 2 3; do
-            if gradle :app:assembleDebug --no-daemon; then
+            if gradle :app:assemblePhoneDebug --no-daemon; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
               exit 1
             fi
-            echo "Gradle build failed (attempt $attempt), retrying in 20s..."
+            echo "Gradle Phone build failed (attempt $attempt), retrying in 20s..."
             sleep 20
           done
 
-      - name: Stage Android APK
+      - name: Stage Android Phone APK
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.0}"
+          tag="${tag:-v0.8.1}"
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/League-Soccer-PES2013-${tag}-android-arm64.apk"
+          cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk "dist/League-Soccer-PES2013-${tag}-android-phone-arm64.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-android
+          name: release-android-phone
+          path: dist/*.apk
+
+  build-android-tv:
+    name: Android TV / Google TV APK
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config cmake curl zip unzip tar autoconf automake libtool autoconf-archive m4 python3
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android NDK 27.2 & build-tools
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMAN="$(command -v sdkmanager || find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMAN" ]; then
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_extract
+            mv /tmp/cmdtools_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            SDKMAN="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDKMAN" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+          "$SDKMAN" --sdk_root="$SDK_DIR" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Android TV / Google TV APK
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+        run: |
+          python3 -c "import json,os; json.dump({'game_version':'0.8.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          cd android
+          for attempt in 1 2 3; do
+            if gradle :app:assembleTvDebug --no-daemon; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Gradle TV build failed (attempt $attempt), retrying in 20s..."
+            sleep 20
+          done
+
+      - name: Stage Android TV APK
+        run: |
+          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
+          tag="${tag:-v0.8.1}"
+          mkdir -p dist
+          cp android/app/build/outputs/apk/tv/debug/app-tv-debug.apk "dist/League-Soccer-PES2013-${tag}-android-tv-google-tv.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-tv
           path: dist/*.apk
 
   build-web:
@@ -405,7 +178,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -415,7 +188,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.0}"
+          tag="${tag:-v0.8.1}"
           mkdir -p dist web-pkg/audio
           cp -r web/* web-pkg/
           cp build-wasm/gameplayfootball.js build-wasm/gameplayfootball.wasm build-wasm/gameplayfootball.data web-pkg/
@@ -431,9 +204,8 @@ jobs:
           path: dist/*.zip
 
   publish-release:
-    name: Publish Cross-Platform Release
-    needs: [build-windows-x64, build-windows-x86, build-linux-x64, build-apple-arm64, build-android-arm64, build-web]
-    if: always()
+    name: Publish Release
+    needs: [build-android-phone, build-android-tv, build-web]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4

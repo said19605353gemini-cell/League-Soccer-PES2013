@@ -11,12 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.8.0"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        versionCode = 4
+        versionName = "0.8.1"
 
         externalNativeBuild {
             cmake {
@@ -37,6 +33,22 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    flavorDimensions += "device"
+    productFlavors {
+        create("phone") {
+            dimension = "device"
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
+        }
+        create("tv") {
+            dimension = "device"
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+        }
     }
 
     buildTypes {

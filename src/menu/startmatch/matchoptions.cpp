@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "../../online/online_session.hpp"
+#include "gametask.hpp"
 #include "../menuscene.hpp"
 #include "../pagefactory.hpp"
 #include "../pes13_ui.hpp"
@@ -760,6 +761,10 @@ void MatchOptionsPage::OpenGamePlan(int teamSlot) {
 void MatchOptionsPage::Process() {
   Gui2Page::Process();
 
+  if (matchLaunching) {
+    return;
+  }
+
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
     const unsigned long pollNow_ms = EnvironmentManager::GetInstance().GetTime_ms();
@@ -778,6 +783,9 @@ void MatchOptionsPage::Process() {
       return;
     }
     if (p2pTriggered || rm.status == "in_match") {
+      if (GetGameTask() && GetGameTask()->GetMatch() != nullptr) {
+        return;
+      }
       if (rm.hostTeamId > 0 && rm.guestTeamId > 0) {
         GetMenuTask()->SetTeamIDs(std::to_string(rm.hostTeamId), std::to_string(rm.guestTeamId));
       }
@@ -1043,6 +1051,13 @@ void MatchOptionsPage::ProcessWindowingEvent(WindowingEvent* event) {
 }
 
 void MatchOptionsPage::GoLoadingMatchPage() {
+  if (matchLaunching) {
+    return;
+  }
+  if (GetGameTask() && GetGameTask()->GetMatch() != nullptr) {
+    return;
+  }
+  matchLaunching = true;
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
     if (sess.GetCurrentRoom().status == "in_match") {
@@ -1052,7 +1067,6 @@ void MatchOptionsPage::GoLoadingMatchPage() {
     }
   }
   SaveOptionsToConfig();
-  this->Exit();
   Properties properties;
   CreatePage((int)e_PageID_LoadingMatch, properties);
 }

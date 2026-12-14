@@ -62,8 +62,8 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
   inGame = pageData.properties->GetBool("isInGame");
-  onlineFlow = pageData.properties->GetBool("isOnline") ||
-               online::OnlineSession::GetInstance().IsInOnlineMatch();
+  onlineFlow = !inGame && (pageData.properties->GetBool("isOnline") ||
+                           online::OnlineSession::GetInstance().IsInOnlineMatch());
 
   // Elegant semi-transparent background frame
   Gui2Frame* ctrlFrame =
@@ -603,7 +603,7 @@ void ControllerSelectPage::Process() {
       sess.PollCurrentRoomAsync();
     }
     const auto rm = sess.GetCurrentRoom();
-    if (rm.status == "team_select" || rm.status == "match_options") {
+    if (!inGame && (rm.status == "team_select" || rm.status == "match_options")) {
       GetMenuTask()->SetControllerSetup(sides);
       AdvanceToTeamSelect();
       return;

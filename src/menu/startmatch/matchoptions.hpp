@@ -72,6 +72,7 @@ protected:
 
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;
+  bool matchLaunching = false;
 };
 
 #endif

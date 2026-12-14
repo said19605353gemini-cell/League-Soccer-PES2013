@@ -1,5 +1,7 @@
 #include "splitgeometry.hpp"
 
+#include <atomic>
+
 #include "base/geometry/trianglemeshutils.hpp"
 #include "base/utils.hpp"
 #include "managers/resourcemanagerpool.hpp"
@@ -16,7 +18,8 @@ struct GeomIndex {
 boost::intrusive_ptr<Resource<GeometryData>> GetGridGeom(const std::string& name,
                                                          std::shared_ptr<Scene3D> scene3D,
                                                          std::vector<GeomIndex>& geomVec,
-                                                         const AABB& aabb, float gridSize) {
+                                                         const AABB& aabb, float gridSize,
+                                                         uint64_t splitGen) {
   // calculate grid position
 
   Vector3 center;
@@ -50,7 +53,9 @@ boost::intrusive_ptr<Resource<GeometryData>> GetGridGeom(const std::string& name
   newIndex.geomData =
       ResourceManagerPool::GetInstance()
           .GetManager<GeometryData>(e_ResourceType_GeometryData)
-          ->Fetch(name + " gridGeomData @ " + int_to_str(x) + ", " + int_to_str(y), false, false);
+          ->Fetch(name + " gridGeomData #" + std::to_string(splitGen) + " @ " + int_to_str(x) +
+                      ", " + int_to_str(y),
+                  false, false);
   geomVec.push_back(newIndex);
 
   return newIndex.geomData;
@@ -58,6 +63,9 @@ boost::intrusive_ptr<Resource<GeometryData>> GetGridGeom(const std::string& name
 
 boost::intrusive_ptr<Node> SplitGeometry(std::shared_ptr<Scene3D> scene3D,
                                          boost::intrusive_ptr<Geometry> source, float gridSize) {
+  static std::atomic<uint64_t> sSplitGeomGeneration{0};
+  const uint64_t splitGen = ++sSplitGeomGeneration;
+
   boost::intrusive_ptr<Node> resultNode(new Node(source->GetName()));
 
   std::vector<GeomIndex> geomVec;
@@ -75,7 +83,7 @@ boost::intrusive_ptr<Node> SplitGeometry(std::shared_ptr<Scene3D> scene3D,
     AABB aabb =
         GetTriangleMeshAABB(tmeshes.at(i).vertices, tmeshes.at(i).verticesDataSize, indices);
     boost::intrusive_ptr<Resource<GeometryData>> subGeomData =
-        GetGridGeom(source->GetName(), scene3D, geomVec, aabb, gridSize);
+        GetGridGeom(source->GetName(), scene3D, geomVec, aabb, gridSize, splitGen);
 
     float* newTMesh = new float[tmeshes.at(i).verticesDataSize];
     memcpy(newTMesh, tmeshes.at(i).vertices, tmeshes.at(i).verticesDataSize * sizeof(float));

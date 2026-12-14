@@ -46,13 +46,29 @@ void GameTask::Action(e_GameTaskMessage message) {
         printf("*gametaskmessage: starting match\n");
 
       GetGraphicsSystem()->getPhaseMutex.lock();
+      matchLifetimeMutex.lock();
+      matchPutBufferMutex.lock();
+      if (match) {
+        Log(e_Warning, "GameTask", "Action",
+            "StartMatch requested while an active match exists; stopping previous match first");
+        match->Exit();
+        delete match;
+        match = 0;
+        ResourceManagerPool::GetInstance().CleanUp();
+      }
+      matchPutBufferMutex.unlock();
+      matchLifetimeMutex.unlock();
+
       MatchData* matchData = GetMenuTask()->GetMatchData();
-      assert(matchData);
+      if (!matchData) {
+        GetGraphicsSystem()->getPhaseMutex.unlock();
+        Log(e_Warning, "GameTask", "Action", "StartMatch skipped: missing MatchData");
+        break;
+      }
       Match* tmpMatch = new Match(matchData, GetControllers());
 
       matchLifetimeMutex.lock();
       matchPutBufferMutex.lock();
-      assert(!match);
       match = tmpMatch;
       GetScheduler()->ResetTaskSequenceTime("game");
       matchPutBufferMutex.unlock();
