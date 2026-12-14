@@ -434,6 +434,12 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
           ${SYSTEMS_GRAPHICS_HEADERS} ${SYSTEMS_GRAPHICS_OBJECTS_HEADERS}
           ${SYSTEMS_GRAPHICS_RESOURCES_HEADERS} ${SYSTEMS_GRAPHICS_RENDERING_HEADERS})
   gf_target_includes(systemsgraphicslib)
+  if(APPLE)
+    set_source_files_properties(
+      "${PROJECT_SOURCE_DIR}/src/systems/graphics/rendering/sokol_metal_bridge.mm"
+      PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+    )
+  endif()
 
   add_library(systemsaudiolib OBJECT ${SYSTEMS_AUDIO_SOURCES}
           ${SYSTEMS_AUDIO_HEADERS} ${SYSTEMS_AUDIO_OBJECTS_HEADERS}

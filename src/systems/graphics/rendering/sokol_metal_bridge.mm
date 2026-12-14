@@ -3,6 +3,8 @@
 #define SOKOL_METAL
 #define SOKOL_IMPL
 #include <sokol_gfx.h>
+#undef SOKOL_IMPL
+#undef SOKOL_GFX_IMPL
 
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
