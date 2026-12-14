@@ -266,6 +266,7 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
       currentRoom_ = std::move(created);
       lastPeerRxMs_ = 0;
       udp_.ClearRemoteEndpoint();
+      localSideSelection_ = -1;
       statusMessage_ = "Oda kuruldu! Paylasim Key: " + currentRoom_.roomKey;
       errorMessage_.clear();
     } else {
@@ -906,6 +907,11 @@ void OnlineSession::ClearMessages() {
 
 void OnlineSession::SetLocalSideSelection(int side) {
   localSideSelection_ = std::clamp(side, -1, 1);
+  ++stateVersion_;
+}
+
+void OnlineSession::SetLocalControllerIndex(int index) {
+  localControllerIndex_ = std::max(0, index);
   ++stateVersion_;
 }
 

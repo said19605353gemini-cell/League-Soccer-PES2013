@@ -70,6 +70,8 @@ public:
   // Side selection & live telemetry
   void SetLocalSideSelection(int side);  // -1: Home, 0: Spectator, 1: Away
   int GetLocalSideSelection() const { return localSideSelection_.load(); }
+  void SetLocalControllerIndex(int index);
+  int GetLocalControllerIndex() const { return localControllerIndex_.load(); }
   bool IsSpectator() const { return localSideSelection_.load() == 0; }
   int GetPingMs() const { return pingMs_.load(); }
   bool IsReconnecting() const { return reconnecting_.load(); }
@@ -102,6 +104,7 @@ private:
   std::atomic<bool> pendingMatchLaunch_{false};
   std::atomic<uint64_t> stateVersion_{1};
   std::atomic<int> localSideSelection_{-1};
+  std::atomic<int> localControllerIndex_{0};
   std::atomic<int> pingMs_{-1};
   std::atomic<bool> reconnecting_{false};
 

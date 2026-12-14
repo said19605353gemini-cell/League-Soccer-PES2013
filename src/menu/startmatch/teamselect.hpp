@@ -55,6 +55,9 @@ protected:
   bool needsRedraw = true;
 
   bool onlineFlow = false;
+  int myOnlineSide = 0;
+  unsigned long lastOnlinePoll_ms = 0;
+  uint64_t lastOnlineStateVer = 0;
 
   unsigned long autoAdvanceTime_ms;
   int autoAdvanceStage;

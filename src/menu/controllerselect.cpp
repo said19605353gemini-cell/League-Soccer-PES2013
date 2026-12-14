@@ -100,18 +100,20 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
   ctrlFrame->AddView(tNeutral);
   tNeutral->Show();
 
-  this->SetFocus();
-
-  // Mouse click on Home / Center (Spectator) / Away lanes
-  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
-  if (mouse.clicked && mouse.y >= 10.0f && mouse.y <= 78.0f) {
-    const int clickedLane = (mouse.x < 37.5f) ? -1 : ((mouse.x > 62.5f) ? 1 : 0);
-    if (!sides.empty()) {
-      sides[0].side = clickedLane;
-      SetImagePositions();
-      windowManager->PlayHoverSound();
-    }
+  if (onlineFlow) {
+    const bool isHost = online::OnlineSession::GetInstance().IsHost();
+    const std::string pcRole = isHost
+                                   ? "ONLINE: BU BILGISAYARIN KONTROLCUSU & TARAFI (Kurucu)"
+                                   : "ONLINE: BU BILGISAYARIN KONTROLCUSU & TARAFI (Misafir)";
+    Gui2Caption* onlineBanner =
+        new Gui2Caption(windowManager, "caption_controllerselect_online", 4, 6.2f, 72, 2.4f, pcRole);
+    onlineBanner->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
+    onlineBanner->SetPosition(40.0f - onlineBanner->GetTextWidthPercent() * 0.5f, 6.2f);
+    ctrlFrame->AddView(onlineBanner);
+    onlineBanner->Show();
   }
+
+  this->SetFocus();
 
   const std::vector<IHIDevice*>& controllers = GetControllers();
   if (controllers.empty()) {
@@ -249,13 +251,16 @@ void ControllerSelectPage::ConfirmSelection() {
     GetMenuTask()->SetControllerSetup(sides);
     if (onlineFlow) {
       int chosenSide = 0;
+      int chosenControllerId = sides.empty() ? 0 : sides[0].controllerID;
       for (const auto& s : sides) {
         if (s.side != 0) {
           chosenSide = s.side;
+          chosenControllerId = s.controllerID;
           break;
         }
       }
       online::OnlineSession::GetInstance().SetLocalSideSelection(chosenSide);
+      online::OnlineSession::GetInstance().SetLocalControllerIndex(chosenControllerId);
       Properties properties;
       properties.SetBool("isOnline", true);
       CreatePage(e_PageID_TeamSelect, properties);
@@ -298,12 +303,14 @@ void ControllerSelectPage::Process() {
   // gamepad in a deadzone generates no joystick events). Polling every device
   // each frame puts the keyboard and every gamepad on equal, focus-independent
   // footing.
-  // Mouse click on Home / Center (Spectator) / Away lanes
+  // Mouse click on Home / Center (Spectator) / Away lanes for the clicked controller row
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
   if (mouse.clicked && mouse.y >= 10.0f && mouse.y <= 78.0f) {
     const int clickedLane = (mouse.x < 37.5f) ? -1 : ((mouse.x > 62.5f) ? 1 : 0);
     if (!sides.empty()) {
-      sides[0].side = clickedLane;
+      const int rowIdx = std::clamp(static_cast<int>((mouse.y - 17.5f) / 15.0f), 0,
+                                    static_cast<int>(sides.size()) - 1);
+      sides[rowIdx].side = clickedLane;
       SetImagePositions();
       windowManager->PlayHoverSound();
     }

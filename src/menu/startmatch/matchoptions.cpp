@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "../../online/online_session.hpp"
 #include "../menuscene.hpp"
 #include "../pagefactory.hpp"
 #include "../pes13_ui.hpp"
@@ -132,6 +133,11 @@ MatchOptionsPage::MatchOptionsPage(Gui2WindowManager* windowManager, const Gui2P
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
   isSelectable = true;
+  onlineFlow = pageData.properties->GetBool("isOnline");
+  if (onlineFlow) {
+    lastOnlineStateVersion = online::OnlineSession::GetInstance().GetStateVersion();
+    lastOnlinePoll_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  }
 
   difficulty = clamp(GetConfiguration()->GetReal("match_difficulty", _default_Difficulty), 0.0f, 1.0f);
   if (GetConfiguration()->Exists("match_duration_minutes")) {
@@ -695,6 +701,31 @@ void MatchOptionsPage::OpenGamePlan(int teamSlot) {
 
 void MatchOptionsPage::Process() {
   Gui2Page::Process();
+
+  if (onlineFlow) {
+    auto& sess = online::OnlineSession::GetInstance();
+    const unsigned long pollNow_ms = EnvironmentManager::GetInstance().GetTime_ms();
+    if (pollNow_ms >= lastOnlinePoll_ms + 1800) {
+      lastOnlinePoll_ms = pollNow_ms;
+      sess.PollCurrentRoomAsync();
+    }
+    const uint64_t ver = sess.GetStateVersion();
+    if (ver != lastOnlineStateVersion) {
+      lastOnlineStateVersion = ver;
+      const auto rm = sess.GetCurrentRoom();
+      const int mySide = (sess.GetLocalSideSelection() == 1) ? 1 : 0;
+      const std::string curH = std::to_string(GetMenuTask()->GetTeamID(0));
+      const std::string curA = std::to_string(GetMenuTask()->GetTeamID(1));
+      const std::string nextH = (mySide == 0 || rm.hostTeamId <= 0) ? curH : std::to_string(rm.hostTeamId);
+      const std::string nextA = (mySide == 1 || rm.guestTeamId <= 0) ? curA : std::to_string(rm.guestTeamId);
+      if (nextH != curH || nextA != curA) {
+        GetMenuTask()->SetTeamIDs(nextH, nextA);
+        homeLeagueName = QueryLeagueNameForTeam(GetMenuTask()->GetTeamID(0));
+        awayLeagueName = QueryLeagueNameForTeam(GetMenuTask()->GetTeamID(1));
+        needsRedraw = true;
+      }
+    }
+  }
 
   if (!autoAdvanceTriggered && MenuSmokeAutoQuickMatchEnabled() &&
       EnvironmentManager::GetInstance().GetTime_ms() >=

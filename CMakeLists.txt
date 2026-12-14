@@ -534,14 +534,17 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     target_include_directories(config PRIVATE
       ${PROJECT_SOURCE_DIR}/src
       ${ZLIB_INCLUDE_DIRS}
+      ${SDL2_INCLUDE_DIR}
     )
     target_compile_definitions(config PRIVATE
       UNICODE
       _UNICODE
+      SDL_MAIN_HANDLED
     )
     target_link_libraries(config PRIVATE
       gf_mathlib
       ZLIB::ZLIB
+      $<IF:$<BOOL:${GF_SDL2_TARGET}>,${GF_SDL2_TARGET},${SDL2_LIBRARIES}>
       comctl32
       msimg32
       shell32

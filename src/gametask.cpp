@@ -120,8 +120,13 @@ void GameTask::GetPhase() {
 }
 
 void GameTask::ProcessPhase() {
-  online::OnlineSession::GetInstance().TickGameLoop(
-      GetControllers().empty() ? nullptr : GetControllers().at(0));
+  const auto& ctrls = GetControllers();
+  const int localCtrlIdx = online::OnlineSession::GetInstance().GetLocalControllerIndex();
+  IHIDevice* localCtrl =
+      (!ctrls.empty() && localCtrlIdx >= 0 && localCtrlIdx < static_cast<int>(ctrls.size()))
+          ? ctrls.at(localCtrlIdx)
+          : (ctrls.empty() ? nullptr : ctrls.at(0));
+  online::OnlineSession::GetInstance().TickGameLoop(localCtrl);
 
   for (unsigned int i = 0; i < GetControllers().size(); i++) {
     GetControllers().at(i)->Process();

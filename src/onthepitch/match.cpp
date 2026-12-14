@@ -983,11 +983,39 @@ void Match::UpdateControllerSetup() {
 
   if (online::OnlineSession::GetInstance().IsInOnlineMatch()) {
     const bool isHost = online::OnlineSession::GetInstance().IsHost();
-    const int localTeam = isHost ? 0 : 1;
-    const int remoteTeam = isHost ? 1 : 0;
-    if (!controllers.empty() && controllers.at(0)) {
-      teams[localTeam]->AddHumanGamer(controllers.at(0), (e_PlayerColor)0);
+    const std::vector<SideSelection> sides = menuTask->GetControllerSetup();
+    bool hasLocalHome = false;
+    bool hasLocalAway = false;
+    for (unsigned int i = 0; i < sides.size(); ++i) {
+      const int cid = sides.at(i).controllerID;
+      if ((sides.at(i).side == -1 || sides.at(i).side == 1) && cid >= 0 &&
+          cid < static_cast<int>(controllers.size()) && controllers.at(cid)) {
+        const int teamIdx = (sides.at(i).side == -1) ? 0 : 1;
+        if (teamIdx == 0)
+          hasLocalHome = true;
+        else
+          hasLocalAway = true;
+        teams[teamIdx]->AddHumanGamer(controllers.at(cid), (e_PlayerColor)i);
+      }
     }
+    if (!hasLocalHome && !hasLocalAway) {
+      const int fallbackTeam = (online::OnlineSession::GetInstance().GetLocalSideSelection() == 1)
+                                   ? 1
+                                   : ((online::OnlineSession::GetInstance().GetLocalSideSelection() == -1)
+                                          ? 0
+                                          : (isHost ? 0 : 1));
+      if (!controllers.empty() && controllers.at(0) &&
+          !online::OnlineSession::GetInstance().IsSpectator()) {
+        teams[fallbackTeam]->AddHumanGamer(controllers.at(0), (e_PlayerColor)0);
+        if (fallbackTeam == 0)
+          hasLocalHome = true;
+        else
+          hasLocalAway = true;
+      }
+    }
+    const int remoteTeam = (hasLocalHome && !hasLocalAway)
+                               ? 1
+                               : ((hasLocalAway && !hasLocalHome) ? 0 : (isHost ? 1 : 0));
     if (IHIDevice* remote = online::OnlineSession::GetInstance().GetRemoteController()) {
       teams[remoteTeam]->AddHumanGamer(remote, (e_PlayerColor)1);
     }

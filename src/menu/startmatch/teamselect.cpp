@@ -79,7 +79,10 @@ TeamSelectPage::TeamSelectPage(Gui2WindowManager* windowManager, const Gui2PageD
     selectTeamByDbId(0, rm.hostTeamId);
     selectTeamByDbId(1, rm.guestTeamId);
     const int localSide = online::OnlineSession::GetInstance().GetLocalSideSelection();
-    stage = (localSide == 1) ? 3 : 1;
+    myOnlineSide = (localSide == 1) ? 1 : 0;
+    stage = (myOnlineSide == 1) ? 2 : 0;
+    lastOnlineStateVer = online::OnlineSession::GetInstance().GetStateVersion();
+    lastOnlinePoll_ms = EnvironmentManager::GetInstance().GetTime_ms();
   }
 
   canvas = new Gui2Image(windowManager, "image_pes13_teamselect", 0, 0, 100, 100);
@@ -168,6 +171,34 @@ void TeamSelectPage::MoveStripSelection(int delta) {
 
 void TeamSelectPage::ConfirmStage() {
   windowManager->PlayClickSound();
+  if (onlineFlow) {
+    if (stage == 0) {
+      LoadTeamsForSide(0);
+      stage = 1;
+      needsRedraw = true;
+      return;
+    }
+    if (stage == 2) {
+      LoadTeamsForSide(1);
+      stage = 3;
+      needsRedraw = true;
+      return;
+    }
+    const int pickedSide = (stage == 3) ? 1 : 0;
+    if (!teams[myOnlineSide].empty() &&
+        teamIdx[myOnlineSide] < static_cast<int>(teams[myOnlineSide].size())) {
+      online::OnlineSession::GetInstance().UpdateMyTeamAsync(
+          std::atoi(teams[myOnlineSide][teamIdx[myOnlineSide]].id.c_str()));
+    }
+    if (pickedSide != myOnlineSide) {
+      stage = (myOnlineSide == 1) ? 3 : 1;
+      needsRedraw = true;
+      return;
+    }
+    GoOptionsMenu();
+    return;
+  }
+
   if (stage == 0) {
     LoadTeamsForSide(0);
     stage = 1;
@@ -472,6 +503,42 @@ void TeamSelectPage::Process() {
   }
 
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  if (onlineFlow) {
+    auto& sess = online::OnlineSession::GetInstance();
+    if (now_ms >= lastOnlinePoll_ms + 1800) {
+      lastOnlinePoll_ms = now_ms;
+      sess.PollCurrentRoomAsync();
+    }
+    const uint64_t ver = sess.GetStateVersion();
+    if (ver != lastOnlineStateVer) {
+      lastOnlineStateVer = ver;
+      const int oppSide = 1 - myOnlineSide;
+      const auto rm = sess.GetCurrentRoom();
+      const int oppTeamDbId = (oppSide == 0) ? rm.hostTeamId : rm.guestTeamId;
+      if (oppTeamDbId > 0) {
+        auto res = GetDB()->Query(
+            "SELECT league_id FROM teams WHERE id = " + std::to_string(oppTeamDbId) + " LIMIT 1");
+        if (!res->data.empty()) {
+          const std::string wantLeague = res->data[0][0];
+          for (int li = 0; li < static_cast<int>(leagues.size()); ++li) {
+            if (leagues[li].id == wantLeague) {
+              leagueIdx[oppSide] = li;
+              LoadTeamsForSide(oppSide);
+              break;
+            }
+          }
+        }
+        const std::string target = std::to_string(oppTeamDbId);
+        for (int ti = 0; ti < static_cast<int>(teams[oppSide].size()); ++ti) {
+          if (teams[oppSide][ti].id == target) {
+            teamIdx[oppSide] = ti;
+            break;
+          }
+        }
+        needsRedraw = true;
+      }
+    }
+  }
   if (needsRedraw || now_ms >= lastEqTick_ms + 150) {
     RenderCanvas();
   }
@@ -501,15 +568,11 @@ void TeamSelectPage::GoOptionsMenu() {
     } else if (localSide == 1) {
       online::OnlineSession::GetInstance().UpdateMyTeamAsync(std::atoi(id2.c_str()));
     }
-    this->Exit();
-    Properties properties;
-    windowManager->GetPageFactory()->CreatePage((int)e_PageID_LoadingMatch, properties, 0);
-    delete this;
-    return;
   }
 
   this->Exit();
   Properties properties;
+  properties.SetBool("isOnline", onlineFlow);
   windowManager->GetPageFactory()->CreatePage((int)e_PageID_MatchOptions, properties, 0);
   delete this;
 }

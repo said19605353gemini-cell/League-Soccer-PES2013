@@ -64,6 +64,9 @@ protected:
   SDL_Rect musicPillHitPx{0, 0, 0, 0};
   unsigned long lastEqTick_ms = 0;
   bool needsRedraw = true;
+  bool onlineFlow = false;
+  uint64_t lastOnlineStateVersion = 0;
+  unsigned long lastOnlinePoll_ms = 0;
 
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;

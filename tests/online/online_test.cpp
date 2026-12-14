@@ -10,6 +10,7 @@
 #include "online/eos_manager.hpp"
 #include "online/http_json.hpp"
 #include "online/online_hid.hpp"
+#include "online/online_session.hpp"
 #include "online/online_types.hpp"
 
 TEST(OnlineTest, Sha256MatchesNistVectors) {
@@ -191,4 +192,21 @@ TEST(OnlineTest, EosManagerSafeAcrossMultipleThreads) {
 
   eos.Shutdown();
   eos.Shutdown();  // Idempotent double shutdown check.
+}
+
+TEST(OnlineTest, LocalSideAndControllerIndexArePerInstanceAndClamped) {
+  auto& sess = online::OnlineSession::GetInstance();
+  sess.SetLocalSideSelection(-1);
+  sess.SetLocalControllerIndex(2);
+  EXPECT_EQ(sess.GetLocalSideSelection(), -1);
+  EXPECT_EQ(sess.GetLocalControllerIndex(), 2);
+  EXPECT_FALSE(sess.IsSpectator());
+
+  sess.SetLocalSideSelection(0);
+  EXPECT_TRUE(sess.IsSpectator());
+
+  sess.SetLocalSideSelection(9);
+  sess.SetLocalControllerIndex(-5);
+  EXPECT_EQ(sess.GetLocalSideSelection(), 1);
+  EXPECT_EQ(sess.GetLocalControllerIndex(), 0);
 }

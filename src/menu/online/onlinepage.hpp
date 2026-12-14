@@ -73,6 +73,8 @@ private:
                         SDL_Color borderCol, SDL_Color textCol, int fontSizePx = 0);
 
   void HandleAction(const std::string& action, int param);
+  void MoveSelection(int dx, int dy);
+  void ActivateSelectedTarget();
   void AppendCharToFocused(char ch);
   void BackspaceFocused();
   void CycleFocus();
@@ -91,6 +93,8 @@ private:
   int selectedCreateTeamIdx = 0;
   int roomScroll = 0;
   int hoveredTargetIdx = -1;
+  int selectedTargetIdx = 0;
+  std::string lastViewKey;
   bool hoveredMusicPill = false;
   bool prevMouseDown = false;
   SDL_Rect musicPillHitPx{0, 0, 0, 0};
