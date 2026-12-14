@@ -24,6 +24,8 @@ void DefaultOffenseStrategy::RequestInput(const MentalImage* mentalImage, Vector
   float staticPositionBias = curve(
       0.8f * actionDistance,
       1.0f);  // lower values = swap position with other players' formation positions more easily
+  if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P14_FreeRoaming))
+    staticPositionBias *= 0.55f;
   Vector3 desiredPosition = desiredPosition_static * staticPositionBias +
                             desiredPosition_dynamic * (1.0f - staticPositionBias);
 
@@ -40,23 +42,49 @@ void DefaultOffenseStrategy::RequestInput(const MentalImage* mentalImage, Vector
     // support position
     float attackBias =
         NormalizedClamp((controller->GetFadingTeamPossessionAmount() - 0.5f) * 1.0f, 0.1f, 0.6f);
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P01_ClassicNo10))
+      attackBias *= 0.72f;
     bool makeRun = false;
-    if (attackBias > 0.7f) {
+    if (attackBias > 0.36f) {
       if (team->GetController()->GetEndApplyAttackingRun_ms() > match->GetActualTime_ms() &&
           team->GetController()->GetAttackingRunPlayer() == player) {
+        makeRun = true;
+      }
+      if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P04_DartingRun) ||
+          CastPlayer()->HasPlayingStyle(PlayingStyleCard::P12_GoalPoacher)) {
         makeRun = true;
       }
     }
     Vector3 supportPosition =
         controller->GetSupportPosition_ForceField(mentalImage, desiredPosition, makeRun);
     desiredPosition = desiredPosition * (1.0f - attackBias) + supportPosition * attackBias;
+
+    const float offsideLine = AI_GetOffsideLine(match, mentalImage, abs(team->GetID() - 1), 240);
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P12_GoalPoacher)) {
+      const float targetX = offsideLine - (-team->GetSide()) * 0.9f;
+      desiredPosition.coords[0] = desiredPosition.coords[0] * 0.65f + targetX * 0.35f;
+    }
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P16_FoxInTheBox)) {
+      const float boxX = -team->GetSide() * (pitchHalfW - 11.5f);
+      desiredPosition.coords[0] = desiredPosition.coords[0] * 0.70f + boxX * 0.30f;
+      desiredPosition.coords[1] = clamp(desiredPosition.coords[1], -11.0f, 11.0f);
+    }
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P13_DummyRunner)) {
+      desiredPosition.coords[1] += signSide(desiredPosition.coords[1]) * 5.0f;
+    }
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P09_IncisiveRun)) {
+      desiredPosition.coords[1] *= 0.75f;
+    }
   }
 
   if (defensiveComponents) {
     float mindset = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
-    controller->AddDefensiveComponent(
-        desiredPosition,
-        pow(clamp(1.3f - mindset - controller->GetFadingTeamPossessionAmount(), 0.0f, 1.0f), 0.7f));
+    float defWeight =
+        pow(clamp(1.3f - mindset - controller->GetFadingTeamPossessionAmount(), 0.0f, 1.0f), 0.7f);
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P18_TrackBack)) {
+      defWeight = clamp(defWeight * 1.45f + 0.18f, 0.0f, 1.0f);
+    }
+    controller->AddDefensiveComponent(desiredPosition, defWeight);
   }
 
   if (GetDebugMode() == e_DebugMode_AI && GetDebugOverlay()) {

@@ -221,6 +221,12 @@ void GetDifficultyFactors(Match* match, Player* player, const Vector3& positionO
 
   float skillPenaltyMultiplier =
       (1.0f - player->GetStat("technical_ballcontrol") * 0.5f) * random(0.5f, 1.0f);
+  if (player->HasSkillCard(SkillCard::S10_StepOnSkills))
+    skillPenaltyMultiplier *= 0.80f;
+  if (player->HasSkillCard(SkillCard::S11_DeftTouch))
+    skillPenaltyMultiplier *= 0.76f;
+  if (player->HasSkillCard(SkillCard::S09_FlickingSkills) && ball->Predict(0).coords[2] > 0.25f)
+    skillPenaltyMultiplier *= 0.72f;
   distanceFactor *= skillPenaltyMultiplier;
   heightFactor *= skillPenaltyMultiplier;
   ballMovementFactor *= skillPenaltyMultiplier;
@@ -256,6 +262,11 @@ Vector3 GetBallControlVector(Ball* ball, Player* player, const Vector3& nextStar
     physicsBias = 1.0f;
 
   float explosivenessFactor = 0.6f;
+  if (player->HasSkillCard(SkillCard::S06_ShoulderFeint) ||
+      player->HasSkillCard(SkillCard::S08_FlipFlap) ||
+      player->HasSkillCard(SkillCard::S12_SideStepping)) {
+    explosivenessFactor += 0.16f;
+  }
   float maximumOverdrive_mps = 1.0f * explosivenessFactor;
   if (currentAnim->originatingCommand.desiredVelocityFloat < dribbleWalkSwitch)
     maximumOverdrive_mps = 0.0f;
@@ -361,6 +372,10 @@ Vector3 GetBallControlVector(Ball* ball, Player* player, const Vector3& nextStar
 
   float divisor =
       timeToGo * (0.38f + 0.02f * player->GetStat("technical_dribble"));  // higher == closer
+  if (player->HasSkillCard(SkillCard::S10_StepOnSkills) ||
+      player->HasSkillCard(SkillCard::S11_DeftTouch)) {
+    divisor *= 1.12f;
+  }
   divisor *= 1.1f;
 
   // to get the ball to the planned position in timeToGo seconds, we need to do some pow() magic,
@@ -496,8 +511,8 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
     printf("(power) RESULTING powerFactor: %f\n", powerFactor);
 
   float adaptedDesiredPower =
-      45.0f *
-      (0.7f + std::pow(currentAnim->originatingCommand.touchInfo.desiredPower, 0.5f) * 0.3f);
+      46.5f *
+      (0.74f + std::pow(currentAnim->originatingCommand.touchInfo.desiredPower, 0.45f) * 0.26f);
   if (Verbose())
     printf("(power) adaptedDesiredPower: %f\n", adaptedDesiredPower);
 
@@ -509,7 +524,7 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
 
   float power = clamp(
       powerFactor * adaptedDesiredPower, 0.0f,
-      (32.0f + player->GetStat("physical_shotpower") * 13.0f) * (0.2f + animMaxPowerFactor * 0.8f));
+      (34.0f + player->GetStat("physical_shotpower") * 14.0f) * (0.25f + animMaxPowerFactor * 0.75f));
 
   // add this after previous stat-clamp, because using the current ball movement is like an added
   // (power) bonus that everybody profits from, even sucky players
@@ -565,19 +580,53 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
 
   // best case result
 
-  float desiredHeight = 0.05f;
-  if (shotStyle == ShotStyle::Chip) {
-    desiredHeight = 0.42f;  // PES 5/6 scoop chip trajectory
-    power = clamp(power * 0.62f, 10.0f, 26.0f);
-  } else if (shotStyle == ShotStyle::Finesse) {
-    desiredHeight = 0.08f;
-    power = power * 0.88f;
+  const float distToGoal =
+      (Vector3(-player->GetTeam()->GetSide() * pitchHalfW, 0.0f, 0.0f) - player->GetPosition())
+          .GetLength();
+  const float ballHeightZ = ball->Predict(0).coords[2];
+  const bool isOneTouch = !player->HasPossession();
+
+  if (player->HasSkillCard(SkillCard::S05_LongRangeDrive) && distToGoal >= 19.0f) {
+    power = clamp(power * 1.11f, 0.0f, 54.0f);
+    difficultyFactor *= 0.74f;
+  }
+  if (isOneTouch && player->HasSkillCard(SkillCard::S01_OneTouchPlay)) {
+    difficultyFactor *= 0.62f;
+  }
+  if (ballHeightZ > 0.45f && player->HasSkillCard(SkillCard::S14_JumpingVolley)) {
+    power *= 1.07f;
+    difficultyFactor *= 0.64f;
+  }
+  if (ballHeightZ > 0.72f && player->HasSkillCard(SkillCard::S15_ScissorKick)) {
+    power *= 1.08f;
+    difficultyFactor *= 0.56f;
   }
 
-  Vector3 desiredShot = (currentAnim->originatingCommand.touchInfo.desiredDirection.Get2D() +
-                         Vector3(0, 0, desiredHeight))
-                            .GetNormalized() *
-                        power;
+  float desiredHeight = ComputePes13ShotElevation(
+      currentAnim->originatingCommand.touchInfo.desiredPower, distToGoal, ballHeightZ,
+      power, shotStyle, player->GetStat("technical_shot"), random(0.0f, 1.0f));
+  if (ballHeightZ > 0.72f && player->HasSkillCard(SkillCard::S15_ScissorKick)) {
+    desiredHeight = std::min(desiredHeight, 0.22f);
+  }
+  Vector3 desiredShotDir = currentAnim->originatingCommand.touchInfo.desiredDirection.Get2D();
+  const int attackTeamSide = player->GetTeam()->GetSide();
+  if (shotStyle == ShotStyle::Finesse) {
+    power = clamp(power * 0.86f, 16.0f, 36.0f);
+    // Bias R2 plaseli shot gently toward the far top corner when shooting forward.
+    const float targetX = -attackTeamSide * pitchHalfW;
+    const float playerY = player->GetPosition().coords[1];
+    const float farCornerY = (fabs(playerY) > 1.5f)
+                                 ? (-signSide(playerY) * goalHalfWidth * 0.82f)
+                                 : desiredShotDir.coords[1] * goalHalfWidth * 0.80f;
+    const Vector3 farPostDir =
+        (Vector3(targetX, farCornerY, 0.0f) - player->GetPosition().Get2D())
+            .GetNormalized(desiredShotDir);
+    if (desiredShotDir.GetDotProduct(farPostDir) > 0.35f) {
+      desiredShotDir = (desiredShotDir * 0.55f + farPostDir * 0.45f).GetNormalized(desiredShotDir);
+    }
+  }
+
+  Vector3 desiredShot = (desiredShotDir + Vector3(0, 0, desiredHeight)).GetNormalized() * power;
   if (Verbose()) {
     desiredShot.Print();
     printf("^ shot: desired\n");
@@ -593,17 +642,21 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
       (touchDirection * laggyDirectionBias + worstCaseDirection * (1.0f - laggyDirectionBias))
           .GetNormalized(0);
 
-  // random dir
+  // random dir (tightened when assisted so aimed shots stay toward goal frame)
+  const float assistCalm = clamp(1.0f - autoDirectionBias * 0.68f, 0.28f, 1.0f);
   worstCaseDirection = worstCaseDirection + (Vector3(random(-1, 1), random(-1, 1), random(-1, 1)) *
-                                             0.5f * difficultyFactor);
+                                             0.5f * difficultyFactor * assistCalm);
   worstCaseDirection.Normalize();
 
-  float worstCaseHeight = curve(std::pow(difficultyFactor, 0.7f), 0.7f) * 0.7f;
+  const float heightSpread =
+      (0.06f + curve(std::pow(difficultyFactor, 0.7f), 0.7f) * 0.14f) * assistCalm;
+  float worstCaseHeight =
+      clamp(desiredHeight + random(-0.35f, 0.65f) * heightSpread, 0.06f, 0.52f);
   if (shotStyle == ShotStyle::Chip) {
     worstCaseHeight = std::max(worstCaseHeight, 0.35f);
   }
 
-  float worstCasePower = power * (1.0f - std::pow(difficultyFactor, 0.7f) * 0.5f);
+  float worstCasePower = power * (1.0f - std::pow(difficultyFactor, 0.7f) * 0.42f);
 
   Vector3 worstCaseShot =
       (worstCaseDirection + Vector3(0, 0, worstCaseHeight)).GetNormalized() * worstCasePower;
@@ -615,41 +668,76 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
   // actual result
 
   float worstCaseFactor = random(0.0f, 1.0f);
-  worstCaseFactor = std::pow(worstCaseFactor, player->GetStat("technical_shot") * 0.7f);
+  worstCaseFactor =
+      std::pow(worstCaseFactor, 0.75f + player->GetStat("technical_shot") * 0.95f);
   if (shotStyle == ShotStyle::Finesse) {
-    worstCaseFactor *= 0.5f;  // PES controlled shot has higher placement precision
+    worstCaseFactor *= 0.28f;  // R2 plaseli sut: high placement accuracy
+  }
+  if (isOneTouch && player->HasSkillCard(SkillCard::S01_OneTouchPlay)) {
+    worstCaseFactor *= 0.65f;
+  }
+  if (player->HasSkillCard(SkillCard::S05_LongRangeDrive) && distToGoal >= 19.0f) {
+    worstCaseFactor *= 0.65f;
+  }
+  if (ballHeightZ > 0.45f && player->HasSkillCard(SkillCard::S14_JumpingVolley)) {
+    worstCaseFactor *= 0.68f;
+  }
+  if (ballHeightZ > 0.72f && player->HasSkillCard(SkillCard::S15_ScissorKick)) {
+    worstCaseFactor *= 0.58f;
   }
 
   Vector3 shot = desiredShot * (1.0f - worstCaseFactor) + worstCaseShot * worstCaseFactor;
 
   // add a little curve
 
-  float randomCurveFactor = 0.3f + worstCaseFactor * 0.7f;
+  float randomCurveFactor = 0.25f + worstCaseFactor * 0.65f;
   float plannedCurveFactor = 0.7f;  // todo: use curve as actual planned thing, not random :p
 
-  // forward/backward 'curve' (chips get heavy backspin)
-  float backspinMult = (shotStyle == ShotStyle::Chip) ? 2.5f : 1.0f;
+  // forward/backward spin: chips & finesse get smooth backspin so shots dip inside corners
+  float backspinMult = (shotStyle == ShotStyle::Chip)
+                           ? 2.5f
+                           : (shotStyle == ShotStyle::Finesse
+                                  ? 0.58f
+                                  : (desiredHeight > 0.14f ? 0.22f : 0.65f));
+  if (player->HasSkillCard(SkillCard::S05_LongRangeDrive) && distToGoal >= 19.0f &&
+      shotStyle == ShotStyle::Normal) {
+    backspinMult = -0.10f;  // subtle late dip without crashing into turf
+  }
   xRot = (-currentAnim->originatingCommand.touchInfo.desiredDirection.coords[1] * 20.0f *
           backspinMult) +
-         (random(-20, 20) * randomCurveFactor);
+         (random(-16, 16) * randomCurveFactor);
   yRot = (-currentAnim->originatingCommand.touchInfo.desiredDirection.coords[0] * 20.0f *
           backspinMult) +
-         (random(-20, 20) * randomCurveFactor);
+         (random(-16, 16) * randomCurveFactor);
 
-  // lateral curve
+  // lateral curve (inward curl around goalkeeper for R2 Finesse / Plaseli Sut)
   radian bodyTouchAngle = spatialState.bodyDirectionVec.GetAngle2D(shot) / pi;
   if (fabs(bodyTouchAngle) > 0.5f)
     bodyTouchAngle = (1.0f - fabs(bodyTouchAngle)) * signSide(bodyTouchAngle);
   bodyTouchAngle *= 2.0f;
-  // printf("bodyTouchAngle: %f\n", bodyTouchAngle);
   radian amount = bodyTouchAngle * 0.25f;
   if (shotStyle == ShotStyle::Finesse) {
-    amount = (fabs(amount) < 0.05f)
-                 ? (0.12f * (signSide(bodyTouchAngle) == 0 ? 1 : signSide(bodyTouchAngle)))
-                 : (amount * 1.7f);
+    // Curve inward toward the far post (outside -> inside whip)
+    const Vector3 goalCenterDir =
+        (Vector3(-attackTeamSide * pitchHalfW, 0.0f, 0.0f) - player->GetPosition().Get2D())
+            .GetNormalized(shot.Get2D());
+    const float aimSide = goalCenterDir.GetAngle2D(shot.Get2D());
+    const float curlSign = (fabs(player->GetPosition().coords[1]) > 0.5f)
+                               ? (attackTeamSide * signSide(player->GetPosition().coords[1]) * -1.0f)
+                               : (aimSide >= 0.0f ? -1.0f : 1.0f);
+    amount = curlSign * 0.20f;
   }
-  shot.Rotate2D(amount * (0.4f + 0.6f * NormalizedClamp(shot.GetLength(), 0.0f, 70.0f)));
-  float finesseCurveGain = (shotStyle == ShotStyle::Finesse) ? 1.6f : 1.0f;
+  if (player->HasSkillCard(SkillCard::S02_OutsideCurve) && fabs(bodyTouchAngle) > 0.12f) {
+    amount *= 1.38f;
+  }
+  const float curveAimScale =
+      (shotStyle == ShotStyle::Finesse) ? 0.85f : (1.0f - autoDirectionBias * 0.50f);
+  shot.Rotate2D(amount * curveAimScale *
+                (0.4f + 0.6f * NormalizedClamp(shot.GetLength(), 0.0f, 70.0f)));
+  float finesseCurveGain = (shotStyle == ShotStyle::Finesse) ? 2.45f : 1.0f;
+  if (player->HasSkillCard(SkillCard::S02_OutsideCurve)) {
+    finesseCurveGain *= 1.45f;
+  }
   zRot = (amount * -420 * finesseCurveGain) + (random(-20, 20) * plannedCurveFactor);
 
   // SetRedDebugPilon(match->GetBall()->Predict(0).Get2D() + touchVec.Get2D() * 0.4f);

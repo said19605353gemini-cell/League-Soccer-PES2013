@@ -1,6 +1,7 @@
 #ifndef _HPP_MENU_CONTROLLERSELECT
 #define _HPP_MENU_CONTROLLERSELECT
 
+#include "../online/online_session.hpp"
 #include "../onthepitch/match.hpp"
 #include "utils/gui2/widgets/button.hpp"
 #include "utils/gui2/widgets/frame.hpp"
@@ -29,7 +30,9 @@ protected:
   std::vector<SideSelection> sides;
   std::vector<unsigned long> delay;
   bool inGame;
+  bool onlineFlow = false;
   bool autoAssignedPlayerOne = false;
+  bool prevMouseDown = false;
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;
 };

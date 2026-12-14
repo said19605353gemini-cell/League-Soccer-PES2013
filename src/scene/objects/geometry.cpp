@@ -81,6 +81,20 @@ void Geometry::OnUpdateGeometryData(bool updateMaterials) {
   InvalidateBoundingVolume();
 }
 
+void Geometry::SetSkinMatrices(const std::vector<Matrix4>& matrices) {
+  subjectMutex.lock();
+  skinMatrices = matrices;
+
+  int observersSize = observers.size();
+  for (int i = 0; i < observersSize; i++) {
+    IGeometryInterpreter* geometryInterpreter =
+        static_cast<IGeometryInterpreter*>(observers.at(i).get());
+    geometryInterpreter->OnUpdateSkinMatrices(skinMatrices);
+  }
+
+  subjectMutex.unlock();
+}
+
 boost::intrusive_ptr<Resource<GeometryData>> Geometry::GetGeometryData() {
   return geometryData;
 }

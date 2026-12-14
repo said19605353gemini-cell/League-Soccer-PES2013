@@ -1,0 +1,980 @@
+#include "onlinepage.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+
+#include "../../main.hpp"
+#include "../../online/online_session.hpp"
+#include "../menuscene.hpp"
+#include "../pagefactory.hpp"
+#include "../pes13_ui.hpp"
+#include "utils/database.hpp"
+#include "utils/localization.hpp"
+
+using namespace blunted;
+
+namespace {
+
+SDL_Rect PctToPx(SDL_Surface* dst, float xPct, float yPct, float wPct, float hPct) {
+  return {static_cast<int>(dst->w * xPct / 100.0f), static_cast<int>(dst->h * yPct / 100.0f),
+          std::max(2, static_cast<int>(dst->w * wPct / 100.0f)),
+          std::max(2, static_cast<int>(dst->h * hPct / 100.0f))};
+}
+
+char TranslateKeyToAscii(SDL_Keycode key, bool shift) {
+  if (key >= SDLK_a && key <= SDLK_z) {
+    char base = static_cast<char>('a' + (key - SDLK_a));
+    return shift ? static_cast<char>(base - 'a' + 'A') : base;
+  }
+  if (key >= SDLK_0 && key <= SDLK_9) {
+    if (!shift) {
+      return static_cast<char>('0' + (key - SDLK_0));
+    }
+    static constexpr const char kShiftDigits[] = ")!@#$%^&*(";
+    return kShiftDigits[key - SDLK_0];
+  }
+  if (key >= SDLK_KP_0 && key <= SDLK_KP_9) {
+    return static_cast<char>('0' + (key - SDLK_KP_0));
+  }
+  switch (key) {
+    case SDLK_SPACE: return ' ';
+    case SDLK_MINUS:
+    case SDLK_KP_MINUS: return shift ? '_' : '-';
+    case SDLK_PERIOD:
+    case SDLK_KP_PERIOD: return '.';
+    case SDLK_UNDERSCORE: return '_';
+    case SDLK_AT: return '@';
+    default: return 0;
+  }
+}
+
+}  // namespace
+
+OnlinePage::OnlinePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
+    : Gui2Page(windowManager, pageData) {
+  isSelectable = true;
+  online::OnlineSession::GetInstance().EnsureInitialized();
+  online::OnlineSession::GetInstance().ClearMessages();
+
+  LoadTeamOptions();
+  createRoomName = "Super Lig Arena";
+
+  canvas = new Gui2Image(windowManager, "image_pes13_online", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+
+  this->SetFocus();
+  this->Show();
+  RenderCanvas();
+}
+
+OnlinePage::~OnlinePage() {}
+
+void OnlinePage::LoadTeamOptions() {
+  teamOptions.clear();
+  auto res = GetDB()->Query("SELECT id, name, logo_url FROM teams ORDER BY id");
+  for (unsigned int r = 0; r < res->data.size(); ++r) {
+    TeamOption opt;
+    opt.id = std::atoi(res->data[r][0].c_str());
+    opt.name = res->data[r][1];
+    opt.logoPath = pes13::ResolveDbImage(res->data[r][2]);
+    teamOptions.push_back(std::move(opt));
+  }
+  if (teamOptions.empty()) {
+    teamOptions.push_back({1, "League FC", "media/menu/league.png"});
+  }
+  selectedCreateTeamIdx = 0;
+  for (int i = 0; i < static_cast<int>(teamOptions.size()); ++i) {
+    if (teamOptions[i].name.find("Fenerb") != std::string::npos) {
+      selectedCreateTeamIdx = i;
+      break;
+    }
+  }
+}
+
+std::string OnlinePage::FindTeamName(int teamId) const {
+  for (const auto& t : teamOptions) {
+    if (t.id == teamId)
+      return t.name;
+  }
+  return teamOptions.empty() ? "Takim" : teamOptions[0].name;
+}
+
+std::string OnlinePage::FindTeamLogo(int teamId) const {
+  for (const auto& t : teamOptions) {
+    if (t.id == teamId)
+      return t.logoPath;
+  }
+  return "media/menu/league.png";
+}
+
+int OnlinePage::FindTeamIndex(int teamId) const {
+  for (int i = 0; i < static_cast<int>(teamOptions.size()); ++i) {
+    if (teamOptions[i].id == teamId)
+      return i;
+  }
+  return 0;
+}
+
+std::string* OnlinePage::ActiveBuffer(FocusField f) {
+  switch (f) {
+    case kFieldAuthUser: return &authUsername;
+    case kFieldAuthPass: return &authPassword;
+    case kFieldGuestName: return &guestNickname;
+    case kFieldCreateName: return &createRoomName;
+    case kFieldCreatePass: return &createRoomPass;
+    case kFieldJoinKey: return &joinKeyInput;
+    case kFieldJoinPass: return &joinPassInput;
+    case kFieldPromptPass: return &promptPasswordInput;
+    default: return nullptr;
+  }
+}
+
+size_t OnlinePage::MaxLenForField(FocusField f) const {
+  switch (f) {
+    case kFieldAuthUser: return 24;
+    case kFieldAuthPass: return 32;
+    case kFieldGuestName: return 24;
+    case kFieldCreateName: return 36;
+    case kFieldCreatePass: return 24;
+    case kFieldJoinKey: return 12;
+    case kFieldJoinPass: return 24;
+    case kFieldPromptPass: return 24;
+    default: return 24;
+  }
+}
+
+void OnlinePage::AppendCharToFocused(char ch) {
+  if (ch == 0)
+    return;
+  std::string* buf = ActiveBuffer(focusedField);
+  if (!buf || buf->size() >= MaxLenForField(focusedField))
+    return;
+  if (focusedField == kFieldJoinKey) {
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  }
+  buf->push_back(ch);
+  needsRedraw = true;
+}
+
+void OnlinePage::BackspaceFocused() {
+  std::string* buf = ActiveBuffer(focusedField);
+  if (buf && !buf->empty()) {
+    buf->pop_back();
+    needsRedraw = true;
+  }
+}
+
+void OnlinePage::CycleFocus() {
+  auto& sess = online::OnlineSession::GetInstance();
+  if (!sess.IsSignedIn()) {
+    if (authTab == 2) {
+      focusedField = kFieldGuestName;
+    } else {
+      focusedField = (focusedField == kFieldAuthUser) ? kFieldAuthPass : kFieldAuthUser;
+    }
+  } else if (!sess.IsInRoom()) {
+    if (showPasswordPrompt) {
+      focusedField = kFieldPromptPass;
+    } else {
+      static constexpr FocusField kLobbyFields[] = {kFieldCreateName, kFieldCreatePass,
+                                                    kFieldJoinKey, kFieldJoinPass};
+      int cur = 0;
+      for (int i = 0; i < 4; ++i) {
+        if (kLobbyFields[i] == focusedField) {
+          cur = (i + 1) % 4;
+          break;
+        }
+      }
+      focusedField = kLobbyFields[cur];
+    }
+  }
+  needsRedraw = true;
+}
+
+void OnlinePage::SubmitFocused() {
+  auto& sess = online::OnlineSession::GetInstance();
+  if (!sess.IsSignedIn()) {
+    if (authTab == 0)
+      HandleAction("auth_login", 0);
+    else if (authTab == 1)
+      HandleAction("auth_register", 0);
+    else
+      HandleAction("auth_guest", 0);
+  } else if (!sess.IsInRoom()) {
+    if (showPasswordPrompt) {
+      HandleAction("prompt_confirm", 0);
+    } else if (focusedField == kFieldJoinKey || focusedField == kFieldJoinPass) {
+      HandleAction("join_by_key", 0);
+    } else {
+      HandleAction("create_room", 0);
+    }
+  }
+}
+
+void OnlinePage::DrawInputBox(SDL_Surface* dst, TTF_Font* font, const RectPct& r,
+                              const std::string& label, const std::string& value, bool password,
+                              FocusField fieldId, const std::string& placeholder) {
+  const int H = dst->h;
+  const SDL_Rect lblPx = PctToPx(dst, r.x, r.y, r.w, 3.0f);
+  pes13::DrawTextUTF8(dst, font, label, lblPx.x + 2, lblPx.y,
+                      std::max(11, static_cast<int>(H * 0.022f)), {175, 212, 245, 240},
+                      lblPx.w, false, true);
+
+  const SDL_Rect boxPx = PctToPx(dst, r.x, r.y + 2.8f, r.w, r.h);
+  const bool active = (focusedField == fieldId);
+  pes13::DrawBevelPill(
+      dst, boxPx, active ? SDL_Color{18, 46, 86, 242} : SDL_Color{10, 22, 42, 232},
+      active ? SDL_Color{8, 28, 56, 245} : SDL_Color{6, 14, 28, 240},
+      active ? SDL_Color{255, 212, 52, 255} : SDL_Color{62, 130, 198, 210}, active ? 2 : 1);
+
+  std::string display;
+  if (value.empty()) {
+    display = placeholder;
+  } else if (password) {
+    display.assign(value.size(), '*');
+  } else {
+    display = value;
+  }
+
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  if (active && ((now_ms / 500) % 2 == 0)) {
+    if (value.empty()) {
+      display = "|";
+    } else {
+      display.push_back('|');
+    }
+  }
+
+  const SDL_Color txtCol =
+      value.empty() && !active ? SDL_Color{130, 152, 178, 200} : SDL_Color{245, 252, 255, 255};
+  pes13::DrawTextUTF8(dst, font, display, boxPx.x + 10,
+                      boxPx.y + std::max(2, (boxPx.h - static_cast<int>(H * 0.028f)) / 2),
+                      std::max(12, static_cast<int>(H * 0.026f)), txtCol, boxPx.w - 18, false, true);
+
+  clickTargets.push_back({{r.x, r.y + 2.8f, r.w, r.h}, "focus", static_cast<int>(fieldId)});
+}
+
+void OnlinePage::DrawActionButton(SDL_Surface* dst, TTF_Font* font, const RectPct& r,
+                                  const std::string& text, const std::string& action, int param,
+                                  SDL_Color topCol, SDL_Color botCol, SDL_Color borderCol,
+                                  SDL_Color textCol, int fontSizePx) {
+  const int idx = static_cast<int>(clickTargets.size());
+  const bool hovered = (idx == hoveredTargetIdx);
+  const SDL_Rect px = PctToPx(dst, r.x, r.y, r.w, r.h);
+
+  SDL_Color t = topCol;
+  SDL_Color b = botCol;
+  SDL_Color br = borderCol;
+  if (hovered) {
+    t.r = static_cast<Uint8>(std::min(255, t.r + 22));
+    t.g = static_cast<Uint8>(std::min(255, t.g + 22));
+    t.b = static_cast<Uint8>(std::min(255, t.b + 22));
+    br = {255, 218, 72, 255};
+  }
+  pes13::DrawBevelPill(dst, px, t, b, br, hovered ? 2 : 1);
+  const int fSz = fontSizePx > 0 ? fontSizePx : std::max(12, static_cast<int>(px.h * 0.48f));
+  pes13::DrawTextUTF8(dst, font, text, px.x + px.w / 2,
+                      px.y + std::max(2, (px.h - fSz) / 2), fSz, textCol, px.w - 12, true, true);
+  clickTargets.push_back({r, action, param});
+}
+
+void OnlinePage::RenderAuthView(SDL_Surface* dst, TTF_Font* font, int W, int H) {
+  auto& sess = online::OnlineSession::GetInstance();
+  const SDL_Rect panel = PctToPx(dst, 24.0f, 16.5f, 52.0f, 70.0f);
+  pes13::DrawBevelPill(dst, panel, {14, 34, 68, 232}, {8, 18, 38, 240}, {0, 198, 255, 225}, 2);
+  pes13::DrawDotPattern(dst, {panel.x + 4, panel.y + 4, panel.w - 8, panel.h - 8}, 16, 1, 20, 75,
+                        145, 48);
+
+  pes13::DrawTextUTF8(dst, font, TR("online_auth_heading"), W / 2, panel.y + 14,
+                      std::max(18, static_cast<int>(H * 0.036f)), {255, 226, 110, 255},
+                      panel.w - 30, true, true);
+
+  // Tabs: Login / Register / Guest
+  const std::string tabLabels[3] = {TR("online_tab_login"), TR("online_tab_register"),
+                                    TR("online_tab_guest")};
+  for (int i = 0; i < 3; ++i) {
+    const bool active = (authTab == i);
+    DrawActionButton(dst, font, {26.5f + i * 16.0f, 24.5f, 15.0f, 5.2f}, tabLabels[i], "auth_tab",
+                     i, active ? SDL_Color{24, 126, 222, 242} : SDL_Color{18, 42, 78, 220},
+                     active ? SDL_Color{10, 62, 134, 245} : SDL_Color{10, 22, 46, 228},
+                     active ? SDL_Color{255, 212, 52, 255} : SDL_Color{60, 135, 205, 190},
+                     active ? SDL_Color{255, 245, 190, 255} : SDL_Color{215, 232, 250, 230});
+  }
+
+  if (authTab == 0 || authTab == 1) {
+    DrawInputBox(dst, font, {29.0f, 33.5f, 42.0f, 5.4f}, TR("online_username"), authUsername, false,
+                 kFieldAuthUser, "oyuncu_adi");
+    DrawInputBox(dst, font, {29.0f, 45.0f, 42.0f, 5.4f}, TR("online_password"), authPassword, true,
+                 kFieldAuthPass, "******");
+
+    const std::string btnText =
+        (authTab == 0) ? TR("online_btn_login") : TR("online_btn_register");
+    const std::string action = (authTab == 0) ? "auth_login" : "auth_register";
+    DrawActionButton(dst, font, {32.0f, 57.5f, 36.0f, 6.4f}, btnText, action, 0,
+                     {235, 182, 42, 250}, {165, 112, 16, 252}, {255, 235, 140, 255},
+                     {20, 16, 8, 255});
+
+    pes13::DrawTextUTF8(dst, font, TR("online_firebase_member_hint"), W / 2,
+                        static_cast<int>(H * 0.675f), std::max(11, static_cast<int>(H * 0.022f)),
+                        {180, 212, 245, 225}, panel.w - 40, true, true);
+  } else {
+    DrawInputBox(dst, font, {29.0f, 36.5f, 42.0f, 5.4f}, TR("online_guest_nick"), guestNickname,
+                 false, kFieldGuestName, "Misafir oyuncu adi (opsiyonel)");
+    DrawActionButton(dst, font, {32.0f, 50.5f, 36.0f, 6.6f}, TR("online_btn_guest"), "auth_guest",
+                     0, {26, 134, 228, 245}, {12, 68, 146, 248}, {120, 228, 255, 255},
+                     {255, 255, 255, 255});
+    pes13::DrawTextUTF8(dst, font, TR("online_guest_hint"), W / 2,
+                        static_cast<int>(H * 0.625f), std::max(11, static_cast<int>(H * 0.022f)),
+                        {180, 218, 248, 225}, panel.w - 40, true, true);
+  }
+
+  // Connection & Version footer inside card
+  const std::string cfgInfo = std::string("Firebase: ") +
+                              (sess.GetConfig().HasFirebaseConfig()
+                                   ? sess.GetConfig().firebaseProjectId
+                                   : std::string("Yapilandirilmadi")) +
+                              "  |  " + sess.GetEosStatusText();
+  pes13::DrawTextUTF8(dst, font, cfgInfo, W / 2, panel.y + panel.h - 32,
+                      std::max(11, static_cast<int>(H * 0.020f)), {135, 215, 255, 230},
+                      panel.w - 30, true, true);
+}
+
+void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H) {
+  auto& sess = online::OnlineSession::GetInstance();
+  const auto user = sess.GetUser();
+  const auto rooms = sess.GetRooms();
+
+  // Top User & Controls strip
+  const SDL_Rect bar = PctToPx(dst, 3.5f, 12.0f, 93.0f, 6.0f);
+  pes13::DrawBevelPill(dst, bar, {14, 34, 68, 228}, {8, 18, 38, 236}, {0, 198, 255, 215}, 1);
+  const std::string typeTag =
+      (user.accountType == "guest") ? TR("online_badge_guest") : TR("online_badge_member");
+  const std::string userStr =
+      user.username + "  [" + typeTag + "]   |   " + sess.GetEosStatusText();
+  pes13::DrawTextUTF8(dst, font, userStr, bar.x + 14, bar.y + 10,
+                      std::max(12, static_cast<int>(H * 0.024f)), {245, 230, 145, 255},
+                      static_cast<int>(W * 0.56f), false, true);
+
+  DrawActionButton(dst, font, {67.5f, 12.7f, 13.0f, 4.6f}, TR("online_btn_refresh"), "refresh_rooms",
+                   0, {22, 98, 178, 238}, {10, 52, 108, 242}, {0, 210, 255, 235},
+                   {255, 255, 255, 255});
+  DrawActionButton(dst, font, {81.5f, 12.7f, 13.5f, 4.6f}, TR("online_btn_logout"), "sign_out", 0,
+                   {125, 36, 46, 235}, {78, 18, 26, 242}, {255, 110, 110, 225},
+                   {255, 230, 230, 255});
+
+  // Left Panel: Public Room List
+  const SDL_Rect leftPanel = PctToPx(dst, 3.5f, 19.5f, 54.0f, 70.5f);
+  pes13::DrawBevelPill(dst, leftPanel, {12, 28, 56, 228}, {7, 15, 32, 238}, {0, 198, 255, 220}, 2);
+  pes13::DrawTextUTF8(dst, font,
+                      TR("online_room_list_title") + " (" + std::to_string(rooms.size()) + ")",
+                      leftPanel.x + 14, leftPanel.y + 10,
+                      std::max(15, static_cast<int>(H * 0.028f)), {255, 224, 105, 255},
+                      leftPanel.w - 140, false, true);
+
+  constexpr int kRowsPerPage = 6;
+  const int maxScroll = std::max(0, static_cast<int>(rooms.size()) - kRowsPerPage);
+  roomScroll = std::clamp(roomScroll, 0, maxScroll);
+  if (rooms.size() > kRowsPerPage) {
+    DrawActionButton(dst, font, {48.5f, 20.5f, 4.0f, 3.6f}, "^", "scroll_rooms", -1,
+                     {26, 76, 145, 230}, {12, 38, 82, 235}, {0, 200, 255, 220}, {255, 255, 255, 255});
+    DrawActionButton(dst, font, {52.8f, 20.5f, 4.0f, 3.6f}, "v", "scroll_rooms", 1,
+                     {26, 76, 145, 230}, {12, 38, 82, 235}, {0, 200, 255, 220}, {255, 255, 255, 255});
+  }
+
+  if (rooms.empty()) {
+    pes13::DrawTextUTF8(dst, font, TR("online_no_rooms"), leftPanel.x + leftPanel.w / 2,
+                        leftPanel.y + leftPanel.h / 2 - 14,
+                        std::max(13, static_cast<int>(H * 0.025f)), {185, 210, 238, 215},
+                        leftPanel.w - 40, true, true);
+  } else {
+    for (int i = 0; i < kRowsPerPage && (roomScroll + i) < static_cast<int>(rooms.size()); ++i) {
+      const int idx = roomScroll + i;
+      const auto& rm = rooms[idx];
+      const float rowY = 25.5f + i * 8.6f;
+      const SDL_Rect rowPx = PctToPx(dst, 4.6f, rowY, 51.8f, 7.6f);
+      const bool verOk = online::IsVersionCompatible(rm.version);
+
+      pes13::DrawBevelPill(dst, rowPx, {18, 44, 84, 225}, {10, 24, 50, 234},
+                           verOk ? SDL_Color{55, 155, 225, 200} : SDL_Color{225, 72, 72, 220}, 1);
+
+      // Room Name & Host
+      pes13::DrawTextUTF8(dst, font, rm.roomName, rowPx.x + 10, rowPx.y + 4,
+                          std::max(13, static_cast<int>(H * 0.025f)), {245, 252, 255, 255},
+                          static_cast<int>(rowPx.w * 0.42f), false, true);
+      const std::string sub = rm.hostName + "  |  Key: " + rm.roomKey;
+      pes13::DrawTextUTF8(dst, font, sub, rowPx.x + 10, rowPx.y + rowPx.h / 2 + 2,
+                          std::max(10, static_cast<int>(H * 0.019f)), {145, 218, 255, 235},
+                          static_cast<int>(rowPx.w * 0.48f), false, true);
+
+      // Version + Lock + Players badges
+      const std::string verTag = "v" + rm.version;
+      pes13::DrawTextUTF8(dst, font, verTag, rowPx.x + static_cast<int>(rowPx.w * 0.52f),
+                          rowPx.y + 6, std::max(11, static_cast<int>(H * 0.021f)),
+                          verOk ? SDL_Color{105, 245, 145, 255} : SDL_Color{255, 105, 105, 255},
+                          85, false, true);
+
+      const std::string lockStr =
+          rm.hasPassword ? TR("online_locked") : TR("online_open");
+      pes13::DrawTextUTF8(dst, font, lockStr, rowPx.x + static_cast<int>(rowPx.w * 0.52f),
+                          rowPx.y + rowPx.h / 2 + 2, std::max(10, static_cast<int>(H * 0.019f)),
+                          rm.hasPassword ? SDL_Color{255, 205, 75, 255} : SDL_Color{135, 235, 185, 240},
+                          95, false, true);
+
+      const std::string countStr = std::to_string(rm.PlayerCount()) + "/2";
+      pes13::DrawTextUTF8(dst, font, countStr, rowPx.x + static_cast<int>(rowPx.w * 0.72f),
+                          rowPx.y + rowPx.h / 3, std::max(13, static_cast<int>(H * 0.024f)),
+                          {255, 235, 160, 255}, 50, false, true);
+
+      const bool isLiveMatch = (rm.status == "in_match");
+      const bool canJoin = verOk && ((rm.status == "waiting" && rm.guestUid.empty()) || isLiveMatch);
+      const std::string btnText = isLiveMatch ? "KATIL (MAC)" : TR("online_btn_join");
+      DrawActionButton(dst, font, {45.6f, rowY + 1.2f, 9.8f, 5.2f}, btnText,
+                       "join_list_room", idx,
+                       canJoin ? (isLiveMatch ? SDL_Color{208, 138, 22, 244} : SDL_Color{28, 138, 224, 242})
+                               : SDL_Color{48, 56, 70, 210},
+                       canJoin ? (isLiveMatch ? SDL_Color{132, 74, 10, 248} : SDL_Color{12, 72, 142, 245})
+                               : SDL_Color{32, 36, 46, 210},
+                       canJoin ? SDL_Color{120, 228, 255, 245} : SDL_Color{95, 105, 120, 180},
+                       {255, 255, 255, 255});
+    }
+  }
+
+  // Inline password modal at bottom of left panel if joining a locked room
+  if (showPasswordPrompt) {
+    const SDL_Rect modal = PctToPx(dst, 4.6f, 76.2f, 51.8f, 12.5f);
+    pes13::DrawBevelPill(dst, modal, {20, 48, 92, 246}, {10, 24, 52, 250},
+                         {255, 210, 52, 255}, 2);
+    DrawInputBox(dst, font, {6.0f, 77.2f, 26.0f, 5.2f},
+                 TR("online_enter_room_pass") + ": " + pendingPromptRoom.roomName,
+                 promptPasswordInput, true, kFieldPromptPass, "Sifre");
+    DrawActionButton(dst, font, {33.5f, 80.2f, 10.5f, 5.2f}, TR("online_btn_join"),
+                     "prompt_confirm", 0, {235, 182, 42, 250}, {165, 112, 16, 252},
+                     {255, 235, 140, 255}, {20, 16, 8, 255});
+    DrawActionButton(dst, font, {44.8f, 80.2f, 10.2f, 5.2f}, TR("action_cancel"), "prompt_cancel",
+                     0, {118, 36, 44, 235}, {76, 18, 24, 242}, {255, 120, 120, 225},
+                     {255, 235, 235, 255});
+  }
+
+  // Right Top Panel: Create Room
+  const SDL_Rect createPanel = PctToPx(dst, 59.0f, 19.5f, 37.5f, 43.0f);
+  pes13::DrawBevelPill(dst, createPanel, {12, 32, 64, 230}, {7, 16, 36, 238}, {0, 198, 255, 220}, 2);
+  pes13::DrawTextUTF8(dst, font, TR("online_create_room_title"), createPanel.x + 14,
+                      createPanel.y + 8, std::max(15, static_cast<int>(H * 0.028f)),
+                      {255, 224, 105, 255}, createPanel.w - 28, false, true);
+
+  DrawInputBox(dst, font, {60.8f, 24.5f, 33.8f, 4.8f}, TR("online_room_name"), createRoomName,
+               false, kFieldCreateName, "Oda adi");
+  DrawInputBox(dst, font, {60.8f, 34.0f, 33.8f, 4.8f}, TR("online_room_pass_opt"), createRoomPass,
+               true, kFieldCreatePass, "Bos birak = sifresiz");
+
+  // Team Picker row
+  const auto& team = teamOptions[std::clamp(selectedCreateTeamIdx, 0,
+                                            static_cast<int>(teamOptions.size()) - 1)];
+  DrawActionButton(dst, font, {60.8f, 44.5f, 5.0f, 5.2f}, "<", "create_team_prev", 0,
+                   {22, 74, 142, 235}, {10, 36, 78, 240}, {0, 200, 255, 225}, {255, 255, 255, 255});
+  const SDL_Rect tmBox = PctToPx(dst, 66.5f, 44.5f, 22.4f, 5.2f);
+  pes13::DrawBevelPill(dst, tmBox, {14, 34, 66, 225}, {8, 18, 38, 235}, {72, 162, 228, 210}, 1);
+  pes13::BlitImage(dst, team.logoPath, {tmBox.x + 6, tmBox.y + 4, tmBox.h - 8, tmBox.h - 8}, true,
+                   255);
+  pes13::DrawTextUTF8(dst, font, team.name, tmBox.x + tmBox.h + 4, tmBox.y + 6,
+                      std::max(12, static_cast<int>(H * 0.024f)), {240, 248, 255, 255},
+                      tmBox.w - tmBox.h - 10, false, true);
+  DrawActionButton(dst, font, {89.6f, 44.5f, 5.0f, 5.2f}, ">", "create_team_next", 0,
+                   {22, 74, 142, 235}, {10, 36, 78, 240}, {0, 200, 255, 225}, {255, 255, 255, 255});
+
+  DrawActionButton(dst, font, {60.8f, 52.0f, 33.8f, 6.2f},
+                   TR("online_btn_create_room") + "  (v" + std::string(online::kOnlineGameVersion) +
+                       ")",
+                   "create_room", 0, {235, 182, 42, 250}, {165, 112, 16, 252},
+                   {255, 235, 140, 255}, {20, 16, 8, 255});
+
+  // Right Bottom Panel: Join by Key
+  const SDL_Rect keyPanel = PctToPx(dst, 59.0f, 64.0f, 37.5f, 26.0f);
+  pes13::DrawBevelPill(dst, keyPanel, {12, 32, 64, 230}, {7, 16, 36, 238}, {0, 198, 255, 220}, 2);
+  pes13::DrawTextUTF8(dst, font, TR("online_join_by_key_title"), keyPanel.x + 14, keyPanel.y + 7,
+                      std::max(14, static_cast<int>(H * 0.025f)), {125, 228, 255, 255},
+                      keyPanel.w - 28, false, true);
+
+  DrawInputBox(dst, font, {60.8f, 68.5f, 16.5f, 4.6f}, TR("online_room_key"), joinKeyInput, false,
+               kFieldJoinKey, "LS-XXXXXX");
+  DrawInputBox(dst, font, {78.1f, 68.5f, 16.5f, 4.6f}, TR("online_password"), joinPassInput, true,
+               kFieldJoinPass, "Varsa sifre");
+  DrawActionButton(dst, font, {60.8f, 79.0f, 33.8f, 5.6f}, TR("online_btn_join_key"),
+                   "join_by_key", 0, {26, 134, 228, 245}, {12, 68, 146, 248},
+                   {120, 228, 255, 255}, {255, 255, 255, 255});
+}
+
+void OnlinePage::RenderLoungeView(SDL_Surface* dst, TTF_Font* font, int W, int H) {
+  auto& sess = online::OnlineSession::GetInstance();
+  const auto room = sess.GetCurrentRoom();
+  const bool isHost = sess.IsHost();
+
+  // Prominent Room Header Banner with Shareable Key & Version
+  const SDL_Rect banner = PctToPx(dst, 8.0f, 12.5f, 84.0f, 13.5f);
+  pes13::DrawBevelPill(dst, banner, {14, 38, 76, 235}, {8, 18, 40, 242}, {0, 198, 255, 230}, 2);
+
+  pes13::DrawTextUTF8(dst, font, room.roomName, banner.x + 18, banner.y + 10,
+                      std::max(18, static_cast<int>(H * 0.036f)), {255, 255, 255, 255},
+                      static_cast<int>(banner.w * 0.45f), false, true);
+
+  const std::string meta =
+      TR("online_version_label") + ": v" + room.version + "   |   " +
+      (room.hasPassword ? TR("online_locked") : TR("online_open")) + "   |   " +
+      (sess.IsPeerConnected() ? TR("online_p2p_connected") : sess.GetEosStatusText());
+  pes13::DrawTextUTF8(dst, font, meta, banner.x + 18, banner.y + banner.h - 32,
+                      std::max(11, static_cast<int>(H * 0.022f)), {145, 228, 255, 240},
+                      static_cast<int>(banner.w * 0.56f), false, true);
+
+  // Shareable Key Pill + Copy Button
+  const SDL_Rect keyBox = PctToPx(dst, 57.5f, 14.5f, 20.5f, 9.2f);
+  pes13::DrawBevelPill(dst, keyBox, {26, 76, 142, 238}, {12, 38, 82, 244}, {255, 212, 52, 255}, 2);
+  pes13::DrawTextUTF8(dst, font, TR("online_share_key_label"), keyBox.x + keyBox.w / 2,
+                      keyBox.y + 6, std::max(10, static_cast<int>(H * 0.019f)),
+                      {185, 225, 255, 235}, keyBox.w - 10, true, true);
+  pes13::DrawTextUTF8(dst, font, room.roomKey, keyBox.x + keyBox.w / 2, keyBox.y + 24,
+                      std::max(18, static_cast<int>(H * 0.036f)), {255, 226, 95, 255},
+                      keyBox.w - 10, true, true);
+
+  DrawActionButton(dst, font, {79.0f, 15.8f, 11.2f, 6.6f}, TR("online_btn_copy_key"), "copy_key",
+                   0, {26, 126, 212, 242}, {12, 62, 132, 245}, {120, 228, 255, 255},
+                   {255, 255, 255, 255});
+
+  // Home (Host) vs Away (Guest) Team Cards
+  for (int side = 0; side < 2; ++side) {
+    const float cx = (side == 0) ? 8.0f : 52.0f;
+    const SDL_Rect card = PctToPx(dst, cx, 29.0f, 40.0f, 46.0f);
+    pes13::DrawBevelPill(dst, card, {14, 30, 58, 230}, {8, 16, 34, 240},
+                         side == 0 ? SDL_Color{255, 204, 42, 240} : SDL_Color{0, 198, 255, 235}, 2);
+
+    const std::string sideHeader =
+        (side == 0) ? TR("online_host_slot") : TR("online_guest_slot");
+    pes13::DrawTextUTF8(dst, font, sideHeader, card.x + card.w / 2, card.y + 12,
+                        std::max(14, static_cast<int>(H * 0.026f)),
+                        side == 0 ? SDL_Color{255, 218, 86, 255} : SDL_Color{120, 228, 255, 255},
+                        card.w - 20, true, true);
+
+    const bool occupied = (side == 0) ? !room.hostUid.empty() : !room.guestUid.empty();
+    const std::string playerName =
+        (side == 0) ? room.hostName
+                    : (occupied ? room.guestName : TR("online_waiting_opponent"));
+    pes13::DrawTextUTF8(dst, font, playerName, card.x + card.w / 2, card.y + 46,
+                        std::max(16, static_cast<int>(H * 0.032f)),
+                        occupied ? SDL_Color{255, 255, 255, 255} : SDL_Color{165, 185, 210, 210},
+                        card.w - 24, true, true);
+
+    const int teamId = (side == 0) ? room.hostTeamId : room.guestTeamId;
+    const int logoSz = std::min(120, static_cast<int>(card.h * 0.36f));
+    pes13::BlitImage(dst, FindTeamLogo(teamId),
+                     {card.x + (card.w - logoSz) / 2, card.y + 92, logoSz, logoSz}, true,
+                     occupied ? 255 : 110);
+    pes13::DrawTextUTF8(dst, font, FindTeamName(teamId), card.x + card.w / 2,
+                        card.y + card.h - 84, std::max(15, static_cast<int>(H * 0.030f)),
+                        {245, 248, 255, 255}, card.w - 30, true, true);
+
+    const bool canEditTeam = (side == 0 && isHost) || (side == 1 && !isHost && occupied);
+    if (canEditTeam) {
+      DrawActionButton(dst, font, {cx + 4.0f, 67.0f, 6.0f, 5.2f}, "<", "lounge_team_prev", side,
+                       {24, 82, 152, 238}, {12, 42, 88, 242}, {0, 210, 255, 235},
+                       {255, 255, 255, 255});
+      DrawActionButton(dst, font, {cx + 30.0f, 67.0f, 6.0f, 5.2f}, ">", "lounge_team_next", side,
+                       {24, 82, 152, 238}, {12, 42, 88, 242}, {0, 210, 255, 235},
+                       {255, 255, 255, 255});
+    }
+  }
+
+  // Bottom Start / Leave actions
+  if (isHost) {
+    const bool ready = !room.guestUid.empty();
+    DrawActionButton(dst, font, {28.0f, 79.0f, 26.0f, 7.2f}, TR("online_btn_start_match"),
+                     "start_match", 0,
+                     ready ? SDL_Color{235, 182, 42, 252} : SDL_Color{62, 68, 82, 220},
+                     ready ? SDL_Color{165, 112, 16, 255} : SDL_Color{38, 42, 54, 225},
+                     ready ? SDL_Color{255, 238, 145, 255} : SDL_Color{110, 120, 140, 200},
+                     ready ? SDL_Color{18, 14, 8, 255} : SDL_Color{185, 195, 210, 220});
+  } else {
+    const SDL_Rect waitPill = PctToPx(dst, 24.0f, 79.0f, 34.0f, 7.2f);
+    pes13::DrawBevelPill(dst, waitPill, {16, 44, 84, 230}, {10, 24, 52, 238},
+                         {0, 198, 255, 220}, 1);
+    pes13::DrawTextUTF8(dst, font, TR("online_waiting_host_start"), waitPill.x + waitPill.w / 2,
+                        waitPill.y + 14, std::max(13, static_cast<int>(H * 0.025f)),
+                        {195, 232, 255, 250}, waitPill.w - 20, true, true);
+  }
+
+  DrawActionButton(dst, font, {58.0f, 79.0f, 18.0f, 7.2f}, TR("online_btn_leave_room"),
+                   "leave_room", 0, {132, 36, 46, 238}, {80, 18, 26, 244},
+                   {255, 115, 115, 235}, {255, 238, 238, 255});
+}
+
+void OnlinePage::RenderCanvas() {
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastCaretBlink_ms = now_ms;
+  needsRedraw = false;
+  clickTargets.clear();
+
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  auto& sess = online::OnlineSession::GetInstance();
+  lastSeenStateVersion = sess.GetStateVersion();
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    const int W = dst->w;
+    const int H = dst->h;
+    pes13::ClearSurface(dst, 6, 12, 24, 255);
+    pes13::BlitImage(dst, "media/menu/backgrounds/stadium01.png", {0, 0, W, H}, false, 255);
+    pes13::FillRectAlpha(dst, {0, 0, W, H}, 4, 12, 28, 125);
+
+    pes13::DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx);
+
+    // Top Header Title & Version Pill & Back Button
+    pes13::DrawBevelPill(dst, PctToPx(dst, 31.0f, 3.0f, 32.0f, 5.4f), {18, 62, 124, 230},
+                         {10, 28, 62, 238}, {0, 198, 255, 230}, 1);
+    pes13::DrawTextUTF8(dst, font, TR("pes13_title_online"), static_cast<int>(W * 0.47f),
+                        static_cast<int>(H * 0.036f), std::max(16, static_cast<int>(H * 0.032f)),
+                        {255, 236, 150, 255}, static_cast<int>(W * 0.28f), true, true);
+
+    pes13::DrawBevelPill(dst, PctToPx(dst, 64.5f, 3.0f, 12.5f, 5.4f), {16, 78, 56, 228},
+                         {10, 44, 34, 236}, {95, 235, 165, 230}, 1);
+    pes13::DrawTextUTF8(dst, font, std::string("v") + online::kOnlineGameVersion,
+                        static_cast<int>(W * 0.707f), static_cast<int>(H * 0.038f),
+                        std::max(13, static_cast<int>(H * 0.026f)), {175, 255, 205, 255},
+                        static_cast<int>(W * 0.11f), true, true);
+
+    DrawActionButton(dst, font, {78.5f, 3.0f, 18.0f, 5.4f}, TR("pes13_back_short"), "back", 0,
+                     {34, 52, 82, 232}, {16, 24, 42, 238}, {0, 198, 255, 225},
+                     {235, 245, 255, 255});
+
+    if (!sess.IsSignedIn()) {
+      RenderAuthView(dst, font, W, H);
+    } else if (!sess.IsInRoom()) {
+      RenderLobbyView(dst, font, W, H);
+    } else {
+      RenderLoungeView(dst, font, W, H);
+    }
+
+    // Bottom status / error banner
+    const std::string err = sess.GetErrorMessage();
+    const std::string status = sess.GetStatusMessage();
+    const SDL_Rect footer = PctToPx(dst, 3.5f, 91.5f, 93.0f, 5.2f);
+    pes13::DrawBevelPill(dst, footer,
+                         err.empty() ? SDL_Color{10, 26, 52, 228} : SDL_Color{88, 22, 28, 238},
+                         err.empty() ? SDL_Color{6, 14, 30, 236} : SDL_Color{52, 12, 16, 244},
+                         err.empty() ? SDL_Color{0, 185, 240, 205} : SDL_Color{255, 95, 95, 240},
+                         1);
+    const std::string msg = !err.empty() ? err : (!status.empty() ? status : TR("online_hint_footer"));
+    pes13::DrawTextUTF8(dst, font, msg, footer.x + 14, footer.y + 8,
+                        std::max(12, static_cast<int>(H * 0.023f)),
+                        err.empty() ? SDL_Color{215, 238, 255, 245} : SDL_Color{255, 200, 200, 255},
+                        footer.w - 28, false, true);
+  });
+}
+
+void OnlinePage::HandleAction(const std::string& action, int param) {
+  auto& sess = online::OnlineSession::GetInstance();
+  windowManager->PlayClickSound();
+
+  if (action == "back") {
+    GoBackToMainMenu();
+    return;
+  }
+  if (action == "focus") {
+    focusedField = static_cast<FocusField>(param);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "auth_tab") {
+    authTab = std::clamp(param, 0, 2);
+    focusedField = (authTab == 2) ? kFieldGuestName : kFieldAuthUser;
+    sess.ClearMessages();
+    needsRedraw = true;
+    return;
+  }
+  if (action == "auth_login") {
+    sess.LoginMemberAsync(authUsername, authPassword);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "auth_register") {
+    sess.RegisterMemberAsync(authUsername, authPassword);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "auth_guest") {
+    sess.SignInGuestAsync(guestNickname);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "sign_out") {
+    sess.SignOut();
+    focusedField = kFieldAuthUser;
+    needsRedraw = true;
+    return;
+  }
+  if (action == "refresh_rooms") {
+    sess.RefreshRoomsAsync();
+    needsRedraw = true;
+    return;
+  }
+  if (action == "scroll_rooms") {
+    roomScroll = std::max(0, roomScroll + param);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "create_team_prev" && !teamOptions.empty()) {
+    const int n = static_cast<int>(teamOptions.size());
+    selectedCreateTeamIdx = ((selectedCreateTeamIdx - 1) % n + n) % n;
+    needsRedraw = true;
+    return;
+  }
+  if (action == "create_team_next" && !teamOptions.empty()) {
+    const int n = static_cast<int>(teamOptions.size());
+    selectedCreateTeamIdx = (selectedCreateTeamIdx + 1) % n;
+    needsRedraw = true;
+    return;
+  }
+  if (action == "create_room") {
+    const int teamId =
+        teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
+    sess.CreateRoomAsync(createRoomName, createRoomPass, teamId);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "join_by_key") {
+    const int teamId =
+        teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
+    sess.JoinRoomByKeyAsync(joinKeyInput, joinPassInput, teamId);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "join_list_room") {
+    const auto rooms = sess.GetRooms();
+    if (param < 0 || param >= static_cast<int>(rooms.size()))
+      return;
+    const auto& rm = rooms[param];
+    const bool isLiveMatch = (rm.status == "in_match");
+    if (!online::IsVersionCompatible(rm.version) ||
+        (!isLiveMatch && (rm.status != "waiting" || !rm.guestUid.empty()))) {
+      return;
+    }
+    if (rm.hasPassword) {
+      pendingPromptRoom = rm;
+      promptPasswordInput.clear();
+      showPasswordPrompt = true;
+      focusedField = kFieldPromptPass;
+      needsRedraw = true;
+    } else {
+      const int teamId =
+          teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
+      sess.JoinRoomAsync(rm, "", teamId);
+      needsRedraw = true;
+    }
+    return;
+  }
+  if (action == "prompt_confirm") {
+    showPasswordPrompt = false;
+    const int teamId =
+        teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
+    sess.JoinRoomAsync(pendingPromptRoom, promptPasswordInput, teamId);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "prompt_cancel") {
+    showPasswordPrompt = false;
+    focusedField = kFieldJoinKey;
+    needsRedraw = true;
+    return;
+  }
+  if (action == "copy_key") {
+    const std::string key = sess.GetCurrentRoom().roomKey;
+    if (!key.empty()) {
+      SDL_SetClipboardText(key.c_str());
+    }
+    needsRedraw = true;
+    return;
+  }
+  if (action == "lounge_team_prev" || action == "lounge_team_next") {
+    if (teamOptions.empty())
+      return;
+    const auto rm = sess.GetCurrentRoom();
+    const int curTeamId = (param == 0) ? rm.hostTeamId : rm.guestTeamId;
+    const int n = static_cast<int>(teamOptions.size());
+    const int curIdx = FindTeamIndex(curTeamId);
+    const int delta = (action == "lounge_team_next") ? 1 : -1;
+    const int nextIdx = ((curIdx + delta) % n + n) % n;
+    sess.UpdateMyTeamAsync(teamOptions[nextIdx].id);
+    needsRedraw = true;
+    return;
+  }
+  if (action == "start_match") {
+    sess.StartMatchAsync();
+    needsRedraw = true;
+    return;
+  }
+  if (action == "leave_room") {
+    sess.LeaveRoomAsync();
+    needsRedraw = true;
+    return;
+  }
+}
+
+void OnlinePage::LaunchOnlineMatch(int team1Id, int team2Id, bool isHost) {
+  auto menuTask = GetMenuTask();
+  menuTask->SetTeamIDs(std::to_string(team1Id), std::to_string(team2Id));
+  menuTask->SetTeamKitNum(0, 1);
+  menuTask->SetTeamKitNum(1, 0);
+  (void)isHost;
+
+  this->Exit();
+  Properties properties;
+  properties.SetBool("isInGame", false);
+  properties.SetBool("isOnline", true);
+  windowManager->GetPageFactory()->CreatePage((int)e_PageID_ControllerSelect, properties, 0);
+  delete this;
+}
+
+void OnlinePage::GoBackToMainMenu() {
+  auto& sess = online::OnlineSession::GetInstance();
+  if (sess.IsInRoom()) {
+    sess.LeaveRoomAsync();
+    return;
+  }
+  windowManager->PlayClickSound();
+  this->Exit();
+  Properties properties;
+  properties.SetInt("selectedButtonID", 1);
+  windowManager->GetPageFactory()->CreatePage((int)e_PageID_MainMenu, properties, 0);
+  delete this;
+}
+
+void OnlinePage::Process() {
+  Gui2Page::Process();
+
+  auto& sess = online::OnlineSession::GetInstance();
+  int team1 = 0;
+  int team2 = 0;
+  bool isHost = true;
+  if (sess.ConsumePendingMatchLaunch(team1, team2, isHost)) {
+    LaunchOnlineMatch(team1, team2, isHost);
+    return;
+  }
+
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+    if (nowHoverMusic)
+      windowManager->PlayHoverSound();
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (int i = static_cast<int>(clickTargets.size()) - 1; i >= 0; --i) {
+      const auto& r = clickTargets[i].rect;
+      if (pes13::HitRect(mouse, r.x, r.y, r.w, r.h)) {
+        nowHover = i;
+        break;
+      }
+    }
+  }
+  if (nowHover != hoveredTargetIdx) {
+    hoveredTargetIdx = nowHover;
+    needsRedraw = true;
+    if (nowHover >= 0)
+      windowManager->PlayHoverSound();
+  }
+  if (mouse.clicked && nowHover >= 0 && nowHover < static_cast<int>(clickTargets.size())) {
+    const auto target = clickTargets[nowHover];
+    HandleAction(target.action, target.param);
+    return;
+  }
+
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  if (sess.GetStateVersion() != lastSeenStateVersion || (now_ms - lastCaretBlink_ms) >= 450) {
+    needsRedraw = true;
+  }
+  if (needsRedraw) {
+    RenderCanvas();
+  }
+}
+
+void OnlinePage::ProcessWindowingEvent(WindowingEvent* event) {
+  if (event->IsTabNext() || event->IsTabPrev()) {
+    CycleFocus();
+    windowManager->PlayHoverSound();
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    if (showPasswordPrompt) {
+      showPasswordPrompt = false;
+      needsRedraw = true;
+    } else {
+      GoBackToMainMenu();
+    }
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
+
+void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  const SDL_Keymod mod = SDL_GetModState();
+  const bool shift = (mod & KMOD_SHIFT) != 0;
+  const bool ctrl = (mod & KMOD_CTRL) != 0;
+
+  bool handled = false;
+  for (auto key : event->GetKeysymRepeated()) {
+    if (!event->GetKeyRepeated(key))
+      continue;
+
+    if (ctrl && key == SDLK_v) {
+      char* clip = SDL_GetClipboardText();
+      if (clip) {
+        for (const char* p = clip; *p; ++p) {
+          if (static_cast<unsigned char>(*p) >= 0x20 && static_cast<unsigned char>(*p) < 0x7F) {
+            AppendCharToFocused(*p);
+          }
+        }
+        SDL_free(clip);
+      }
+      handled = true;
+      continue;
+    }
+
+    if (key == SDLK_TAB) {
+      CycleFocus();
+      handled = true;
+    } else if (key == SDLK_BACKSPACE) {
+      BackspaceFocused();
+      handled = true;
+    } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+      SubmitFocused();
+      handled = true;
+    } else {
+      const char ch = TranslateKeyToAscii(key, shift);
+      if (ch != 0) {
+        AppendCharToFocused(ch);
+        handled = true;
+      }
+    }
+  }
+
+  if (handled) {
+    event->Accept();
+  } else {
+    event->Ignore();
+  }
+}

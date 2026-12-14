@@ -22,25 +22,34 @@ struct ViewBuffer {
 
 class Renderer3DMessage_CreateContext : public Command {
 public:
-  Renderer3DMessage_CreateContext(int width, int height, int bpp, bool fullscreen)
+  Renderer3DMessage_CreateContext(int width, int height, int bpp, bool fullscreen,
+                                  bool vsync = true, int textureFiltering = 2,
+                                  float maxAnisotropy = 8.0f)
       : Command("r3dmsg_CreateContext"),
         width(width),
         height(height),
         bpp(bpp),
-        fullscreen(fullscreen){};
+        fullscreen(fullscreen),
+        vsync(vsync),
+        textureFiltering(textureFiltering),
+        maxAnisotropy(maxAnisotropy){};
 
   // return values
   bool success;
 
 protected:
   virtual bool Execute(void* caller = nullptr) {
-    success = static_cast<Renderer3D*>(caller)->CreateContext(width, height, bpp, fullscreen);
+    success = static_cast<Renderer3D*>(caller)->CreateContext(
+        width, height, bpp, fullscreen, vsync, textureFiltering, maxAnisotropy);
     return true;
   }
 
   // parameters
   int width, height, bpp;
   bool fullscreen;
+  bool vsync;
+  int textureFiltering;
+  float maxAnisotropy;
 };
 
 class Renderer3DMessage_SwapBuffers : public Command {
@@ -135,12 +144,22 @@ public:
     // assert(source->pixels != this->source->pixels);
   }
 
+  virtual ~Renderer3DMessage_ResizeTexture() {
+    if (source) {
+      SDL_FreeSurface(source);
+      source = nullptr;
+    }
+  }
+
 protected:
   virtual bool Execute(void* caller = nullptr) {
-    static_cast<Renderer3D*>(caller)->ResizeTexture(textureID, source, internalPixelFormat,
-                                                    pixelFormat, alpha, mipmaps);
+    if (source) {
+      static_cast<Renderer3D*>(caller)->ResizeTexture(textureID, source, internalPixelFormat,
+                                                      pixelFormat, alpha, mipmaps);
 
-    SDL_FreeSurface(source);
+      SDL_FreeSurface(source);
+      source = nullptr;
+    }
 
     return true;
   }
@@ -167,11 +186,21 @@ public:
     // assert(source->pixels != this->source->pixels);
   }
 
+  virtual ~Renderer3DMessage_UpdateTexture() {
+    if (source) {
+      SDL_FreeSurface(source);
+      source = nullptr;
+    }
+  }
+
 protected:
   virtual bool Execute(void* caller = nullptr) {
-    static_cast<Renderer3D*>(caller)->UpdateTexture(textureID, source, alpha, mipmaps);
+    if (source) {
+      static_cast<Renderer3D*>(caller)->UpdateTexture(textureID, source, alpha, mipmaps);
 
-    SDL_FreeSurface(this->source);
+      SDL_FreeSurface(this->source);
+      this->source = nullptr;
+    }
 
     return true;
   }
@@ -179,6 +208,65 @@ protected:
   int textureID;
   SDL_Surface* source;
   bool alpha, mipmaps;
+};
+
+class Renderer3DMessage_UploadTextureWithMips : public Command {
+public:
+  Renderer3DMessage_UploadTextureWithMips(int textureID, SDL_Surface* baseImage,
+                                          std::vector<Surface::MipLevel> mips,
+                                          e_InternalPixelFormat internalPixelFormat,
+                                          e_PixelFormat pixelFormat, bool alpha)
+      : Command("r3dmsg_UploadTextureWithMips"),
+        textureID(textureID),
+        source(baseImage && baseImage->format
+                   ? SDL_ConvertSurface(baseImage, baseImage->format, 0)
+                   : nullptr),
+        mips(std::move(mips)),
+        internalPixelFormat(internalPixelFormat),
+        pixelFormat(pixelFormat),
+        alpha(alpha) {}
+  virtual ~Renderer3DMessage_UploadTextureWithMips() {
+    if (source) {
+      SDL_FreeSurface(source);
+      source = nullptr;
+    }
+  }
+
+protected:
+  virtual bool Execute(void* caller = nullptr) {
+    if (source) {
+      static_cast<Renderer3D*>(caller)->UploadTextureWithMips(textureID, source, mips,
+                                                              internalPixelFormat, pixelFormat,
+                                                              alpha);
+      SDL_FreeSurface(source);
+      source = nullptr;
+    }
+    return true;
+  }
+
+  int textureID;
+  SDL_Surface* source;
+  std::vector<Surface::MipLevel> mips;
+  e_InternalPixelFormat internalPixelFormat;
+  e_PixelFormat pixelFormat;
+  bool alpha;
+};
+
+class Renderer3DMessage_SetTextureFiltering : public Command {
+public:
+  Renderer3DMessage_SetTextureFiltering(int textureFiltering, float maxAnisotropy)
+      : Command("r3dmsg_SetTextureFiltering"),
+        textureFiltering(textureFiltering),
+        maxAnisotropy(maxAnisotropy) {}
+
+protected:
+  virtual bool Execute(void* caller = nullptr) {
+    static_cast<Renderer3D*>(caller)->SetTextureFiltering(textureFiltering, maxAnisotropy);
+    return true;
+  }
+
+  int textureFiltering;
+  float maxAnisotropy;
 };
 
 class Renderer3DMessage_CreateVertexBuffer : public Command {
@@ -234,6 +322,27 @@ protected:
 
   float* vertices;
   int verticesDataSize;
+};
+
+class Renderer3DMessage_SetVertexBufferSkinning : public Command {
+public:
+  Renderer3DMessage_SetVertexBufferSkinning(VertexBufferID vertexBufferID,
+                                            std::vector<float> joints,
+                                            std::vector<float> weights)
+      : Command("r3dmsg_SetVertexBufferSkinning"),
+        vertexBufferID(vertexBufferID),
+        joints(std::move(joints)),
+        weights(std::move(weights)) {}
+
+protected:
+  virtual bool Execute(void* caller = nullptr) {
+    static_cast<Renderer3D*>(caller)->SetVertexBufferSkinning(vertexBufferID, joints, weights);
+    return true;
+  }
+
+  VertexBufferID vertexBufferID;
+  std::vector<float> joints;
+  std::vector<float> weights;
 };
 
 class Renderer3DMessage_DeleteVertexBuffer : public Command {

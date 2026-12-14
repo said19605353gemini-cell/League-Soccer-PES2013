@@ -14,6 +14,9 @@
 #ifndef SDL_PROC
 #define SDL_PROC(ret,func,params)
 #endif
+#ifndef SDL_PROC_OPTIONAL
+#define SDL_PROC_OPTIONAL(ret,func,params)
+#endif
 #define SDL_PROC_UNUSED(ret,func,params)
 SDL_PROC_UNUSED(void,glAccum,(GLenum,GLfloat))
 SDL_PROC_UNUSED(void,glAlphaFunc,(GLenum,GLclampf))
@@ -155,6 +158,8 @@ SDL_PROC_UNUSED(void,glDepthRange,(GLclampd zNear, GLclampd zFar))
 SDL_PROC(void,glDisable,(GLenum cap))
 SDL_PROC_UNUSED(void,glDisableClientState,(GLenum array))
 SDL_PROC(void,glDrawArrays,(GLenum mode, GLint first, GLsizei count))
+SDL_PROC_OPTIONAL(void,glDrawArraysInstanced,(GLenum mode, GLint first, GLsizei count, GLsizei instancecount))
+SDL_PROC_OPTIONAL(void,glVertexAttribDivisor,(GLuint index, GLuint divisor))
 SDL_PROC_UNUSED(void,glDrawBuffer,(GLenum mode))
 SDL_PROC_UNUSED(void,glDrawElements,(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices))
 SDL_PROC_UNUSED(void,glDrawPixels,(GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels))

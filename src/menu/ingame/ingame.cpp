@@ -1,12 +1,16 @@
 #include "ingame.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "../../league/leaguecode.hpp"
 #include "../career/career_database.hpp"
 #include "../controllerselect.hpp"
 #include "../gameplan.hpp"
+#include "../menuscene.hpp"
 #include "../pagefactory.hpp"
+#include "../pes13_ui.hpp"
 #include "../settings.hpp"
 #include "main.hpp"
 #include "onthepitch/match.hpp"
@@ -16,195 +20,257 @@
 
 using namespace blunted;
 
+namespace {
+
+constexpr int kPauseItemCount = 9;
+
+void DrawDottedSep(SDL_Surface* dst, int x0, int x1, int y, SDL_Color col, int stepPx = 10,
+                   int dotSz = 3) {
+  for (int x = x0; x <= x1; x += stepPx) {
+    pes13::FillRectAlpha(dst, {x, y, dotSz, dotSz}, col.r, col.g, col.b, col.a);
+  }
+}
+
+void DrawPauseGlowBar(SDL_Surface* dst, int x0, int w, int y, int h) {
+  for (int dy = 0; dy < h; ++dy) {
+    const float yd = std::fabs((static_cast<float>(dy) / std::max(1, h - 1)) * 2.0f - 1.0f);
+    const float yAlpha = std::clamp(1.0f - std::pow(yd, 1.5f), 0.0f, 1.0f);
+    for (int dx = 0; dx < w; dx += 2) {
+      const float xd = std::fabs((static_cast<float>(dx) / std::max(1, w - 1)) * 2.0f - 1.0f);
+      const float xAlpha = std::clamp(1.0f - std::pow(xd, 2.0f), 0.0f, 1.0f);
+      const Uint8 a = static_cast<Uint8>(155.0f * yAlpha * xAlpha);
+      if (a > 4) {
+        pes13::FillRectAlpha(dst, {x0 + dx, y + dy, 2, 1}, 45, 195, 255, a);
+      }
+    }
+  }
+  DrawDottedSep(dst, x0 + 18, x0 + w - 18, y + h - 4, {165, 245, 255, 245}, 12, 4);
+}
+
+void DrawPauseTriangle(SDL_Surface* dst, int tipRightX, int centerY, int halfH) {
+  for (int dx = 0; dx <= halfH * 2; ++dx) {
+    const int x = tipRightX - dx;
+    const int span = (dx * halfH) / std::max(1, halfH * 2);
+    pes13::FillRectAlpha(dst, {x, centerY - span, 1, std::max(1, span * 2)}, 248, 252, 255, 245);
+  }
+}
+
+}  // namespace
+
 IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
+  isSelectable = true;
   teamID = pageData.properties->GetInt("teamID", 0);
 
   GetGameTask()->GetMatch()->Pause(true);
 
-  Match* match = GetGameTask()->GetMatch();
-  int score0 = match->GetScore(0);
-  int score1 = match->GetScore(1);
-  std::string team0Name = match->GetTeam(0)->GetTeamData()->GetName();
-  std::string team1Name = match->GetTeam(1)->GetTeamData()->GetName();
-
-  // Stoppage time shows as "45+2'" rather than clamping or overrunning the period.
-  const std::string minuteText =
-      MatchMinuteText(match->GetMatchTime_ms(), match->PeriodEndMinute());
-
-  char scoreBuf[256];
-  snprintf(scoreBuf, sizeof(scoreBuf), "%s  %d - %d  %s  (%s)", team0Name.c_str(), score0, score1,
-           team1Name.c_str(), minuteText.c_str());
-
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_ingame", 10, 8, 80, 84, true);
-  this->AddView(frame);
-  frame->Show();
-
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_ingame_title", 2, 2, 76, 3,
-                                       Localization::GetInstance().Translate("ingame_pause"));
-  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  frame->AddView(title);
-  title->Show();
-
-  Gui2Caption* scoreLine =
-      new Gui2Caption(windowManager, "caption_ingame_score", 2, 6, 76, 3, scoreBuf);
-  scoreLine->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright1));
-  frame->AddView(scoreLine);
-  scoreLine->Show();
-
-  // STATS GRID (Right side)
-  MatchData* md = match->GetMatchData();
-  Gui2Grid* statsGrid = new Gui2Grid(windowManager, "stats_grid", 40, 12, 38, 35);
-  frame->AddView(statsGrid);
-  Gui2Caption* h0 =
-      new Gui2Caption(windowManager, "s_t1", 0, 0, 12, 3, md->GetTeamData(0)->GetShortName());
-  Gui2Caption* h1 = new Gui2Caption(windowManager, "s_l1", 0, 0, 14, 3,
-                                    Localization::GetInstance().Translate("ingame_match_stats"));
-  Gui2Caption* h2 =
-      new Gui2Caption(windowManager, "s_t2", 0, 0, 12, 3, md->GetTeamData(1)->GetShortName());
-  h0->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  h1->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  h2->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  statsGrid->AddView(h0, 0, 0);
-  statsGrid->AddView(h1, 0, 1);
-  statsGrid->AddView(h2, 0, 2);
-  statsGrid->AddView(
-      new Gui2Caption(windowManager, "s_v1", 0, 0, 12, 3, int_to_str(md->GetGoalCount(0))), 1, 0);
-  statsGrid->AddView(new Gui2Caption(windowManager, "s_l2", 0, 0, 14, 3,
-                                     Localization::GetInstance().Translate("ingame_score")),
-                     1, 1);
-  statsGrid->AddView(
-      new Gui2Caption(windowManager, "s_v2", 0, 0, 12, 3, int_to_str(md->GetGoalCount(1))), 1, 2);
-  unsigned long p0 = md->GetPossessionTime_ms(0);
-  unsigned long p1 = md->GetPossessionTime_ms(1);
-  int p0_pct = (p0 + p1 > 0) ? (p0 * 100) / (p0 + p1) : 50;
-  statsGrid->AddView(new Gui2Caption(windowManager, "s_p1", 0, 0, 12, 3, int_to_str(p0_pct) + "%"),
-                     2, 0);
-  statsGrid->AddView(new Gui2Caption(windowManager, "s_l3", 0, 0, 14, 3,
-                                     Localization::GetInstance().Translate("ingame_possession")),
-                     2, 1);
-  statsGrid->AddView(
-      new Gui2Caption(windowManager, "s_p2", 0, 0, 12, 3, int_to_str(100 - p0_pct) + "%"), 2, 2);
-  statsGrid->AddView(
-      new Gui2Caption(windowManager, "s_s1", 0, 0, 12, 3, int_to_str(md->GetShots(0))), 3, 0);
-  statsGrid->AddView(new Gui2Caption(windowManager, "s_l4", 0, 0, 14, 3,
-                                     Localization::GetInstance().Translate("ingame_shots")),
-                     3, 1);
-  statsGrid->AddView(
-      new Gui2Caption(windowManager, "s_s2", 0, 0, 12, 3, int_to_str(md->GetShots(1))), 3, 2);
-  statsGrid->UpdateLayout(0.5);
-  statsGrid->Show();
-
-  // Navigation Grid (Left side)
-  Gui2Grid* grid = new Gui2Grid(windowManager, "grid_ingame", 2, 12, 36, 80);
-  int row = 0;
-
-  Gui2Caption* tacticsLabel =
-      new Gui2Caption(windowManager, "caption_ingame_section_tactics", 0, 0, 36, 2,
-                      Localization::GetInstance().Translate("ingame_section_tactics"));
-  tacticsLabel->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  grid->AddView(tacticsLabel, row++, 0);
-
-  Gui2Button* buttonGamePlan =
-      new Gui2Button(windowManager, "button_gameplan", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_game_plan"));
-  Gui2Button* buttonSetPieces =
-      new Gui2Button(windowManager, "button_setpieces", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_set_pieces"));
-  buttonGamePlan->sig_OnClick.connect([this](...) { GoGamePlan(); });
-  buttonSetPieces->sig_OnClick.connect([this](...) { GoSetPieceEditor(); });
-  grid->AddView(buttonGamePlan, row++, 0);
-  grid->AddView(buttonSetPieces, row++, 0);
-
-  Gui2Caption* settingsLabel =
-      new Gui2Caption(windowManager, "caption_ingame_section_settings", 0, 0, 36, 2,
-                      Localization::GetInstance().Translate("ingame_section_settings"));
-  settingsLabel->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  grid->AddView(settingsLabel, row++, 0);
-
-  Gui2Button* buttonControllerSelect =
-      new Gui2Button(windowManager, "button_controllerselect", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_controller_select"));
-  Gui2Button* buttonCameraSettings =
-      new Gui2Button(windowManager, "button_camerasettings", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_camera_settings"));
-  Gui2Button* buttonVisualOptions =
-      new Gui2Button(windowManager, "button_visualoptions", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_visual_options"));
-  Gui2Button* buttonSystemSettings =
-      new Gui2Button(windowManager, "button_systemsettings", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_system_settings"));
-  buttonControllerSelect->sig_OnClick.connect([this](...) { GoControllerSelect(); });
-  buttonCameraSettings->sig_OnClick.connect([this](...) { GoCameraSettings(); });
-  buttonVisualOptions->sig_OnClick.connect([this](...) { GoVisualOptions(); });
-  buttonSystemSettings->sig_OnClick.connect([this](...) { GoSystemSettings(); });
-  grid->AddView(buttonControllerSelect, row++, 0);
-  grid->AddView(buttonCameraSettings, row++, 0);
-  grid->AddView(buttonVisualOptions, row++, 0);
-  grid->AddView(buttonSystemSettings, row++, 0);
-
-  Gui2Caption* mediaLabel =
-      new Gui2Caption(windowManager, "caption_ingame_section_media", 0, 0, 36, 2,
-                      Localization::GetInstance().Translate("ingame_section_media"));
-  grid->AddView(mediaLabel, row++, 0);
-
-  Gui2Button* buttonReplay = new Gui2Button(windowManager, "button_replay", 0, 0, 36, 3,
-                                            Localization::GetInstance().Translate("ingame_replay"));
-  buttonReplay->sig_OnClick.connect([this](...) { GoReplay(); });
-  grid->AddView(buttonReplay, row++, 0);
-
-  Gui2Caption* exitLabel =
-      new Gui2Caption(windowManager, "caption_ingame_section_exit", 0, 0, 36, 2,
-                      Localization::GetInstance().Translate("ingame_section_match"));
-  grid->AddView(exitLabel, row++, 0);
-
-  Gui2Button* buttonResume =
-      new Gui2Button(windowManager, "button_resume", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_resume_match"));
-  Gui2Button* buttonPreQuit =
-      new Gui2Button(windowManager, "button_quit", 0, 0, 36, 3,
-                     Localization::GetInstance().Translate("ingame_forfeit_match"));
-  buttonResume->sig_OnClick.connect([this](...) {
-    ResumeMatch();
-    GoBack();  // reconstructs the GamePage, which restores GUI focus
-  });
-  buttonPreQuit->sig_OnClick.connect([this](...) { GoPreQuit(); });
-  grid->AddView(buttonResume, row++, 0);
-  grid->AddView(buttonPreQuit, row++, 0);
-
-  grid->UpdateLayout(0.5);
-  frame->AddView(grid);
-  grid->Show();
-
-  Gui2Caption* hintCaption = new Gui2Caption(windowManager, "caption_ingame_hint", 2, 79, 36, 2,
-                                             Localization::GetInstance().Translate("ingame_hint"));
-  frame->AddView(hintCaption);
-  hintCaption->Show();
-
-  // Opened because a playing gamepad was unplugged: explain, and start on
-  // Controllers so the player can reassign straight away.
   if (pageData.properties->GetBool("controllerDisconnected", false)) {
-    Gui2Caption* disconnectCaption =
-        new Gui2Caption(windowManager, "caption_ingame_controller_disconnected", 2, 9, 76, 3,
-                        Localization::GetInstance().Translate("ingame_controller_disconnected"));
-    disconnectCaption->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-    frame->AddView(disconnectCaption);
-    disconnectCaption->Show();
-    buttonControllerSelect->SetFocus();
+    disconnectNotice = true;
+    selectedRow = 3;  // Controller Select
     if (GetConfiguration()->GetBool("menu_smoke_test_controller_disconnect", false)) {
-      printf("[menu-smoke] Controller disconnect prompt shown, focus on %s, text width %.1f%%\n",
-             windowManager->GetFocus() ? windowManager->GetFocus()->GetName().c_str() : "none",
-             disconnectCaption->GetTextWidthPercent());
+      printf("[menu-smoke] Controller disconnect prompt shown\n");
       EnvironmentManager::GetInstance().SignalQuit();
     }
   } else {
-    buttonResume->SetFocus();
+    selectedRow = 0;  // Resume Match
   }
 
+  canvas = new Gui2Image(windowManager, "image_pes13_pause", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+
+  this->SetFocus();
   this->Show();
+  RenderCanvas();
 }
 
 IngamePage::~IngamePage() {}
+
+void IngamePage::RenderCanvas() {
+  needsRedraw = false;
+  rowHits.clear();
+
+  Match* match = GetGameTask()->GetMatch();
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    const int W = dst->w;
+    const int H = dst->h;
+    // Translucent dark cinematic blur tint over paused pitch (matches Screenshot 2)
+    pes13::ClearSurface(dst, 10, 14, 22, 165);
+    pes13::DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx);
+
+    const int leftX = static_cast<int>(W * 0.21f);
+    const int titleY = static_cast<int>(H * 0.145f);
+    pes13::DrawTextUTF8(dst, font, TR("ingame_pause"), leftX, titleY,
+                        std::max(18, static_cast<int>(H * 0.036f)), {245, 250, 255, 255},
+                        static_cast<int>(W * 0.40f), false, true);
+    DrawDottedSep(dst, static_cast<int>(W * 0.08f), static_cast<int>(W * 0.72f),
+                  titleY + static_cast<int>(H * 0.045f), {215, 232, 248, 215}, 10, 3);
+
+    if (disconnectNotice) {
+      pes13::DrawTextUTF8(dst, font, TR("ingame_controller_disconnected"), leftX,
+                          titleY - static_cast<int>(H * 0.040f),
+                          std::max(14, static_cast<int>(H * 0.026f)), {255, 210, 80, 255},
+                          static_cast<int>(W * 0.72f), false, true);
+    }
+
+    const std::string items[kPauseItemCount] = {
+        TR("ingame_resume_match"),
+        TR("ingame_game_plan"),
+        TR("ingame_set_pieces"),
+        TR("ingame_controller_select"),
+        TR("ingame_replay"),
+        TR("ingame_system_settings"),
+        TR("ingame_camera_settings"),
+        TR("ingame_return_teamselect"),
+        TR("ingame_forfeit_match"),
+    };
+
+    const float startYPct = 25.0f;
+    const float stepYPct = 6.2f;
+    const int fontPx = std::max(16, static_cast<int>(H * 0.031f));
+    for (int i = 0; i < kPauseItemCount; ++i) {
+      const float ryPct = startYPct + i * stepYPct;
+      const int ry = static_cast<int>(H * ryPct / 100.0f);
+      const int rh = static_cast<int>(H * 0.054f);
+      const bool active = (i == selectedRow);
+      const bool hovered = (i == hoveredRow);
+
+      if (active) {
+        DrawPauseGlowBar(dst, leftX - 24, static_cast<int>(W * 0.50f), ry - 2, rh);
+        DrawPauseTriangle(dst, leftX - 4, ry + rh / 2 - 2, std::max(6, rh / 4));
+      } else if (hovered) {
+        pes13::FillRectAlpha(dst, {leftX - 8, ry, static_cast<int>(W * 0.44f), rh - 4}, 25, 95,
+                             165, 90);
+      }
+
+      const SDL_Color col =
+          active ? SDL_Color{255, 255, 255, 255} : SDL_Color{225, 234, 244, 232};
+      pes13::DrawTextUTF8(dst, font, items[i], leftX + 8, ry + 4, fontPx, col,
+                          static_cast<int>(W * 0.45f), false, true);
+
+      rowHits.push_back({18.0f, ryPct, 48.0f, 5.6f, i});
+    }
+
+    // Compact right-side live match summary card
+    if (match && match->GetMatchData()) {
+      MatchData* md = match->GetMatchData();
+      const int sx = static_cast<int>(W * 0.69f);
+      const int sy = static_cast<int>(H * 0.25f);
+      const int sw = static_cast<int>(W * 0.26f);
+      const int sh = static_cast<int>(H * 0.30f);
+      pes13::DrawBevelPill(dst, {sx, sy, sw, sh}, {14, 26, 48, 190}, {8, 14, 28, 210},
+                           {0, 185, 240, 180}, 1);
+      const std::string minuteText =
+          MatchMinuteText(match->GetMatchTime_ms(), match->PeriodEndMinute());
+      char scoreBuf[128];
+      snprintf(scoreBuf, sizeof(scoreBuf), "%s  %d - %d  %s (%s)",
+               md->GetTeamData(0)->GetShortName().c_str(), match->GetScore(0), match->GetScore(1),
+               md->GetTeamData(1)->GetShortName().c_str(), minuteText.c_str());
+      pes13::DrawTextUTF8(dst, font, scoreBuf, sx + sw / 2, sy + 14,
+                          std::max(14, static_cast<int>(H * 0.026f)), {255, 224, 110, 255},
+                          sw - 20, true, true);
+      unsigned long p0 = md->GetPossessionTime_ms(0);
+      unsigned long p1 = md->GetPossessionTime_ms(1);
+      int p0Pct = (p0 + p1 > 0) ? static_cast<int>((p0 * 100) / (p0 + p1)) : 50;
+      pes13::DrawTextUTF8(dst, font,
+                          TR("ingame_possession") + ": " + std::to_string(p0Pct) + "% - " +
+                              std::to_string(100 - p0Pct) + "%",
+                          sx + sw / 2, sy + 64, std::max(12, static_cast<int>(H * 0.022f)),
+                          {220, 238, 255, 240}, sw - 20, true, true);
+      pes13::DrawTextUTF8(dst, font,
+                          TR("ingame_shots") + ": " + std::to_string(md->GetShots(0)) + " - " +
+                              std::to_string(md->GetShots(1)),
+                          sx + sw / 2, sy + 102, std::max(12, static_cast<int>(H * 0.022f)),
+                          {220, 238, 255, 240}, sw - 20, true, true);
+    }
+  });
+}
+
+void IngamePage::ActivateItem(int idx) {
+  windowManager->PlayClickSound();
+  switch (idx) {
+    case 0:
+      ResumeMatch();
+      GoBack();
+      break;
+    case 1:
+      GoGamePlan();
+      break;
+    case 2:
+      GoSetPieceEditor();
+      break;
+    case 3:
+      GoControllerSelect();
+      break;
+    case 4:
+      GoReplay();
+      break;
+    case 5:
+      GoSystemSettings();
+      break;
+    case 6:
+      GoCameraSettings();
+      break;
+    case 7:
+    case 8:
+      GoPreQuit();
+      break;
+    default:
+      break;
+  }
+}
+
+void IngamePage::Process() {
+  Gui2Page::Process();
+
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (const auto& rh : rowHits) {
+      if (pes13::HitRect(mouse, rh.x, rh.y, rh.w, rh.h)) {
+        nowHover = rh.idx;
+        break;
+      }
+    }
+  }
+  if (nowHover != hoveredRow) {
+    hoveredRow = nowHover;
+    if (nowHover >= 0 && nowHover != selectedRow) {
+      selectedRow = nowHover;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHover >= 0) {
+    selectedRow = nowHover;
+    ActivateItem(selectedRow);
+    return;
+  }
+
+  if (needsRedraw) {
+    RenderCanvas();
+  }
+}
 
 void IngamePage::GoControllerRemap() {
   CreatePage(e_PageID_Controller);
@@ -252,48 +318,88 @@ void IngamePage::GoSetPieceEditor() {
 void IngamePage::ResumeMatch() {
   GetMenuTask()->ReleaseAllButtons();
   Match* match = GetGameTask()->GetMatch();
-  // Done while still paused: the unplugged pad's team becomes CPU-controlled
-  // unless the player reassigned a controller.
   if (GetMenuTask()->ConsumeControllerSetupChanged())
     match->UpdateControllerSetup();
   match->Pause(false);
 }
 
 void IngamePage::ProcessWindowingEvent(WindowingEvent* event) {
-  if (event->IsEscape())
+  if (event->IsTabNext() || event->IsTabPrev()) {
+    const int delta = event->IsTabNext() ? 1 : -1;
+    selectedRow = ((selectedRow + delta) % kPauseItemCount + kPauseItemCount) % kPauseItemCount;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[1]) > 0.5f) {
+    const int delta = (dir.coords[1] > 0.0f) ? 1 : -1;
+    selectedRow = ((selectedRow + delta) % kPauseItemCount + kPauseItemCount) % kPauseItemCount;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    ActivateItem(selectedRow);
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
     ResumeMatch();
-  Gui2Page::ProcessWindowingEvent(event);
+    Gui2Page::ProcessWindowingEvent(event);
+    return;
+  }
+  event->Ignore();
+}
+
+void IngamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  if (event->GetKeyOnce(SDLK_UP)) {
+    selectedRow = ((selectedRow - 1) % kPauseItemCount + kPauseItemCount) % kPauseItemCount;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_DOWN)) {
+    selectedRow = (selectedRow + 1) % kPauseItemCount;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RETURN) || event->GetKeyOnce(SDLK_KP_ENTER)) {
+    ActivateItem(selectedRow);
+    event->Accept();
+    return;
+  }
+  event->Ignore();
 }
 
 PreQuitPage::PreQuitPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_prequit", 25, 40, 50, 20, true);
+  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_prequit", 25, 35, 50, 30, true);
   this->AddView(frame);
   frame->Show();
 
-  Gui2Caption* restartCaption =
-      new Gui2Caption(windowManager, "caption_prequit_info", 0, 0, 44, 3,
-                      Localization::GetInstance().Translate("ingame_forfeit_confirm"));
-  Gui2Button* okButton = new Gui2Button(windowManager, "button_prequit_ok", 0, 0, 44, 3,
-                                        Localization::GetInstance().Translate("ingame_forfeit"));
-  Gui2Button* cancelButton =
-      new Gui2Button(windowManager, "button_prequit_cancel", 0, 0, 44, 3,
-                     Localization::GetInstance().Translate("ingame_continue_match"));
-  okButton->sig_OnClick.connect([this](...) { GoMenu(); });
-  cancelButton->sig_OnClick.connect([this](...) { GoBack(); });
+  Gui2Caption* title =
+      new Gui2Caption(windowManager, "caption_prequit", 4, 4, 42, 4, TR("prequit_confirm"));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
+  frame->AddView(title);
+  title->Show();
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "grid_prequit", 2, 2, 46, 16);
+  Gui2Button* buttonQuit = new Gui2Button(windowManager, "button_yes", 4, 15, 18, 4, TR("action_yes"));
+  Gui2Button* buttonCancel =
+      new Gui2Button(windowManager, "button_no", 28, 15, 18, 4, TR("action_no"));
+  buttonQuit->sig_OnClick.connect([this](...) { GoMenu(); });
+  buttonCancel->sig_OnClick.connect([this](...) { GoBack(); });
 
-  grid->AddView(restartCaption, 0, 0);
-  grid->AddView(okButton, 1, 0);
-  grid->AddView(cancelButton, 2, 0);
-
-  grid->UpdateLayout(0.5);
-
-  frame->AddView(grid);
-  grid->Show();
-
-  cancelButton->SetFocus();
+  frame->AddView(buttonQuit);
+  frame->AddView(buttonCancel);
+  buttonQuit->Show();
+  buttonCancel->Show();
+  buttonCancel->SetFocus();
 
   this->Show();
 }
@@ -301,11 +407,8 @@ PreQuitPage::PreQuitPage(Gui2WindowManager* windowManager, const Gui2PageData& p
 PreQuitPage::~PreQuitPage() {}
 
 void PreQuitPage::GoMenu() {
-  // Forfeiting a league match must not leave a stale fixture armed for the
-  // next 3D game's result flow-back.
-  LeagueClearPendingFixture();
   CareerDatabase::GetInstance().ClearPendingFixture();
-  this->Exit();
+  LeagueClearPendingFixture();
+  GetGameTask()->Action(e_GameTaskMessage_StopMatch);
   GetMenuTask()->SetMenuAction(e_MenuAction_Menu);
-  delete this;
 }

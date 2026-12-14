@@ -31,7 +31,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_01.png"
+			*BITMAP "media/textures/pitch/pitch_01.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -51,7 +51,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_specular_01.png"
+			*BITMAP "media/textures/pitch/pitch_specular_01.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -71,7 +71,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 8
 			*MAP_AMOUNT 0.300
-			*BITMAP "media/textures/pitch/pitch_normal_01.png"
+			*BITMAP "media/textures/pitch/pitch_normal_01.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -107,7 +107,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_02.png"
+			*BITMAP "media/textures/pitch/pitch_02.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -127,7 +127,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_specular_02.png"
+			*BITMAP "media/textures/pitch/pitch_specular_02.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -147,7 +147,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 8
 			*MAP_AMOUNT 0.300
-			*BITMAP "media/textures/pitch/pitch_normal_02.png"
+			*BITMAP "media/textures/pitch/pitch_normal_02.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -183,7 +183,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_03.png"
+			*BITMAP "media/textures/pitch/pitch_03.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -203,7 +203,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_specular_03.png"
+			*BITMAP "media/textures/pitch/pitch_specular_03.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -223,7 +223,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 8
 			*MAP_AMOUNT 0.300
-			*BITMAP "media/textures/pitch/pitch_normal_03.png"
+			*BITMAP "media/textures/pitch/pitch_normal_03.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -259,7 +259,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_04.png"
+			*BITMAP "media/textures/pitch/pitch_04.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -279,7 +279,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/pitch/pitch_specular_04.png"
+			*BITMAP "media/textures/pitch/pitch_specular_04.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -299,7 +299,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 8
 			*MAP_AMOUNT 0.300
-			*BITMAP "media/textures/pitch/pitch_normal_04.png"
+			*BITMAP "media/textures/pitch/pitch_normal_04.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000

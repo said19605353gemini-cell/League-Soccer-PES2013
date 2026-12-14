@@ -140,6 +140,9 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
   }
 
   renderer->RenderVertexBuffer(buffer.visibleGeometry, e_RenderMode_Full);
+  renderer->RenderInstancedCrowd(
+      projectionMatrix, viewMatrix,
+      static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
 
   // lighting phase
 
@@ -162,6 +165,8 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
 
   // renderer->ClearBuffer(Vector3(0, 0, 0), false, true);
 
+  const AtmosphereParams atmo = renderer->GetAtmosphereParams();
+
   // ambient
   renderer->UseShader("ambient");
 
@@ -170,6 +175,13 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
   renderer->SetUniformFloat("ambient", "contextX", (float)0);
   renderer->SetUniformFloat("ambient", "contextY", (float)0);
   renderer->SetUniformFloat2("ambient", "cameraClip", depthParamNear, depthParamFar);
+  renderer->SetUniformFloat3("ambient", "skyAmbientColor", atmo.skyAmbient.coords[0],
+                             atmo.skyAmbient.coords[1], atmo.skyAmbient.coords[2]);
+  renderer->SetUniformFloat3("ambient", "groundAmbientColor", atmo.groundAmbient.coords[0],
+                             atmo.groundAmbient.coords[1], atmo.groundAmbient.coords[2]);
+  renderer->SetUniformFloat("ambient", "ambientIntensity", atmo.ambientIntensity);
+  renderer->SetUniformFloat("ambient", "ssaoStrength", atmo.ssaoStrength);
+  renderer->SetUniformInt("ambient", "ssaoSampleCount", atmo.ssaoSampleCount);
   Matrix4 inverseProjectionViewMatrix = (projectionMatrix * viewMatrix).GetInverse();
   renderer->SetUniformMatrix4("ambient", "inverseProjectionViewMatrix",
                               inverseProjectionViewMatrix);
@@ -193,6 +205,18 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
   renderer->SetUniformFloat("lighting", "contextHeight", (float)view.height);
   renderer->SetUniformFloat("lighting", "contextX", (float)0);
   renderer->SetUniformFloat("lighting", "contextY", (float)0);
+  renderer->SetUniformFloat("lighting", "pitchWetness", atmo.pitchWetness);
+  renderer->SetUniformFloat("lighting", "nightFactor", atmo.nightFactor);
+  renderer->SetUniformFloat("lighting", "shadowsEnabled", atmo.shadowsEnabled);
+  renderer->SetUniformInt("lighting", "shadowPcfSamples", atmo.shadowPcfSamples);
+  renderer->SetUniformFloat3("lighting", "ringPos0", atmo.ringPos[0].coords[0],
+                             atmo.ringPos[0].coords[1], atmo.ringActive[0]);
+  renderer->SetUniformFloat3("lighting", "ringColor0", atmo.ringColor[0].coords[0],
+                             atmo.ringColor[0].coords[1], atmo.ringColor[0].coords[2]);
+  renderer->SetUniformFloat3("lighting", "ringPos1", atmo.ringPos[1].coords[0],
+                             atmo.ringPos[1].coords[1], atmo.ringActive[1]);
+  renderer->SetUniformFloat3("lighting", "ringColor1", atmo.ringColor[1].coords[0],
+                             atmo.ringColor[1].coords[1], atmo.ringColor[1].coords[2]);
   renderer->SetUniformMatrix4("lighting", "inverseProjectionViewMatrix",
                               inverseProjectionViewMatrix);
   renderer->SetUniformMatrix4("lighting", "projectionMatrix", projectionMatrix);
@@ -238,6 +262,20 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
   renderer->SetUniformFloat2("postprocess", "cameraClip", depthParamNear, depthParamFar);
   renderer->SetUniformFloat("postprocess", "fogScale",
                             0.8f - NormalizedClamp(buffer.cameraFOV, 20, 100) * 0.6f);
+  renderer->SetUniformFloat3("postprocess", "skyColor", atmo.skyColor.coords[0],
+                             atmo.skyColor.coords[1], atmo.skyColor.coords[2]);
+  renderer->SetUniformFloat("postprocess", "fogDensity", atmo.fogDensity);
+  renderer->SetUniformFloat("postprocess", "exposure", atmo.exposure);
+  renderer->SetUniformFloat("postprocess", "saturationBoost", atmo.saturationBoost);
+  renderer->SetUniformFloat("postprocess", "rainStrength", atmo.rainStrength);
+  renderer->SetUniformFloat("postprocess", "ssaoStrength", atmo.ssaoStrength);
+  renderer->SetUniformFloat("postprocess", "bloomStrength", atmo.bloomStrength);
+  renderer->SetUniformInt("postprocess", "bloomQuality", atmo.bloomQuality);
+  renderer->SetUniformFloat("postprocess", "fxaaEnabled", atmo.fxaaEnabled);
+  renderer->SetUniformFloat("postprocess", "sharpenStrength", atmo.sharpenStrength);
+  renderer->SetUniformFloat("postprocess", "timeSec",
+                            static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) *
+                                0.001f);
 
   renderer->SetViewport(view.x, height - (view.y + view.height), view.width, view.height);
 

@@ -12,7 +12,9 @@
 
 class MatchData {
 public:
-  MatchData(int team1DatabaseID, int team2DatabaseID);
+  MatchData(int team1DatabaseID, int team2DatabaseID,
+            std::unique_ptr<TeamData> preTeam1 = nullptr,
+            std::unique_ptr<TeamData> preTeam2 = nullptr);
   virtual ~MatchData() = default;
 
   TeamData* GetTeamData(int id) { return teamData[id].get(); }

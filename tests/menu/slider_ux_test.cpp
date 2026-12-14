@@ -151,7 +151,7 @@ TEST(GameplaySliderUXTest, QuantizationPresetLocaleStringsLoaded) {
 }
 
 TEST(InMatchUILocaleTest, MatchKeysLoadedAcrossAllLanguages) {
-  const std::vector<std::string> languages = {"en", "de", "es", "fr", "pt"};
+  const std::vector<std::string> languages = {"en", "tr", "de", "es", "fr", "pt"};
   const std::vector<std::string> keys = {
       "ingame_goal",        "ingame_owngoal",     "ingame_offside",     "ingame_advantage",
       "ingame_foul",        "ingame_yellow_card", "ingame_red_card",    "ingame_replay_help",
@@ -254,38 +254,38 @@ TEST(TextureAuditTest, EssentialTexturesExistAndAreOptimized) {
   };
 
   // Grass texture
-  std::filesystem::path grassPath = resolveAsset("media/textures/pitch/seamlessgrass08.png");
+  std::filesystem::path grassPath = resolveAsset("media/textures/pitch/seamlessgrass08.ktx2");
   if (!grassPath.empty()) {
     EXPECT_GT(std::filesystem::file_size(grassPath), 0u);
-    // Verified compressed from original 3.04 MB to under 2.5 MB
-    EXPECT_LT(std::filesystem::file_size(grassPath), 2500000u);
+    // KTX2 lossless ZLIB + full Lanczos mipmap pyramid under 4.5 MB
+    EXPECT_LT(std::filesystem::file_size(grassPath), 4500000u);
   }
 
   // Ball texture
-  std::filesystem::path ballPath = resolveAsset("media/objects/balls/ball.jpg");
+  std::filesystem::path ballPath = resolveAsset("media/objects/balls/ball.ktx2");
   if (!ballPath.empty()) {
     EXPECT_GT(std::filesystem::file_size(ballPath), 0u);
   }
 
   // Adboard textures
-  std::filesystem::path ad1Path = resolveAsset("media/textures/adboards/ad_your_ad_here.png");
+  std::filesystem::path ad1Path = resolveAsset("media/textures/adboards/ad_your_ad_here.ktx2");
   if (!ad1Path.empty()) {
     EXPECT_GT(std::filesystem::file_size(ad1Path), 0u);
     EXPECT_LT(std::filesystem::file_size(ad1Path), 50000u);
   }
 
-  std::filesystem::path ad2Path = resolveAsset("media/textures/adboards/ad_altfunc01.png");
+  std::filesystem::path ad2Path = resolveAsset("media/textures/adboards/ad_altfunc01.ktx2");
   if (!ad2Path.empty()) {
     EXPECT_GT(std::filesystem::file_size(ad2Path), 0u);
     EXPECT_LT(std::filesystem::file_size(ad2Path), 50000u);
   }
 
   // Controller diagrams
-  std::filesystem::path ctrlLeft = resolveAsset("media/menu/controller/controller_left.png");
+  std::filesystem::path ctrlLeft = resolveAsset("media/menu/controller/controller_left.ktx2");
   if (!ctrlLeft.empty()) {
     EXPECT_GT(std::filesystem::file_size(ctrlLeft), 0u);
-    // Optimized under 1.2 MB
-    EXPECT_LT(std::filesystem::file_size(ctrlLeft), 1200000u);
+    // KTX2 lossless ZLIB + full Lanczos mipmap pyramid under 2.0 MB
+    EXPECT_LT(std::filesystem::file_size(ctrlLeft), 2000000u);
   }
 }
 

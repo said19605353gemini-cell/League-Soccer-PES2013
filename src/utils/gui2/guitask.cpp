@@ -98,6 +98,14 @@ void Gui2Task::ProcessEvents() {
         } else if (pressedKey == SDLK_ESCAPE) {
           wEvent->SetEscape();
           needsWindowingEvent = true;
+        } else if (pressedKey == SDLK_TAB) {
+          const SDL_Keymod mods = SDL_GetModState();
+          if (mods & KMOD_SHIFT) {
+            wEvent->SetTabPrev();
+          } else {
+            wEvent->SetTabNext();
+          }
+          needsWindowingEvent = true;
         }
       }
     }
@@ -200,6 +208,14 @@ void Gui2Task::ProcessEvents() {
           }
           if (i == joyButtonEscape) {
             wEvent->SetEscape();
+            needsWindowingEvent = true;
+          }
+          // R1 (RB = button 5) & L1 (LB = button 4): universal PES menu/button cycling
+          if (i == 5) {
+            wEvent->SetTabNext();
+            needsWindowingEvent = true;
+          } else if (i == 4) {
+            wEvent->SetTabPrev();
             needsWindowingEvent = true;
           }
         }

@@ -74,6 +74,11 @@ public:
 
   bool SetJoystickRumble(int joyID, float low_frequency, float high_frequency,
                          unsigned int duration_ms);
+  bool TriggerHapticRumble(int joyID, float low_frequency, float high_frequency,
+                           unsigned int duration_ms) {
+    return SetJoystickRumble(joyID, low_frequency, high_frequency, duration_ms);
+  }
+  void BroadcastRumble(float low_frequency, float high_frequency, unsigned int duration_ms);
 
 protected:
   // may need to switch to the vectors below in the future. why? SDL_keysym also takes into account
@@ -87,6 +92,7 @@ protected:
   bool mousePressed[32];
 
   SDL_Joystick* joystick[_JOYSTICK_MAX];
+  SDL_GameController* gameController[_JOYSTICK_MAX];
   // Stable mapping: joystickInstanceNow[slot] holds the SDL instance ID that
   // currently occupies each dense slot (see note below on why slots are used).
   SDL_JoystickID joystickInstanceNow[_JOYSTICK_MAX];

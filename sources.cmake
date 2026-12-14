@@ -162,10 +162,14 @@ set(LOADERS_HEADERS
         src/loaders/aseloader.hpp
         src/loaders/wavloader.hpp
         src/loaders/imageloader.hpp
+        src/loaders/ktx2loader.hpp
+        src/loaders/gltfloader.hpp
         )
 
 set(LOADERS_SOURCES
         src/loaders/imageloader.cpp
+        src/loaders/ktx2loader.cpp
+        src/loaders/gltfloader.cpp
         src/loaders/aseloader.cpp
         src/loaders/wavloader.cpp
         )
@@ -419,6 +423,7 @@ set(GAME_HEADERS
    src/onthepitch/playercontrolsettings.hpp
    src/onthepitch/sprinttap.hpp
    src/onthepitch/shotaim.hpp
+   src/onthepitch/football_academy.hpp
    src/onthepitch/pendingcautions.hpp
    src/onthepitch/setpiecerules.hpp
    src/onthepitch/humangamer.hpp
@@ -427,6 +432,8 @@ set(GAME_HEADERS
    src/onthepitch/player/humanoid/humanoid.hpp
    src/onthepitch/player/humanoid/animcollection.hpp
    src/onthepitch/player/humanoid/humanoid_utils.hpp
+   src/onthepitch/player/humanoid/humanoid_ik.hpp
+   src/onthepitch/player/humanoid/gltf_skinning.hpp
    src/onthepitch/player/playerofficial.hpp
    src/onthepitch/player/playerbase.hpp
    src/onthepitch/player/player.hpp
@@ -443,6 +450,7 @@ set(GAME_HEADERS
    src/onthepitch/player/controller/refereecontroller.hpp
    src/onthepitch/referee.hpp
    src/onthepitch/ball.hpp
+   src/onthepitch/commentary.hpp
    src/onthepitch/team.hpp
    src/onthepitch/match.hpp
    src/onthepitch/AIsupport/AIfunctions.hpp
@@ -455,6 +463,8 @@ set(GAME_SOURCES
    src/onthepitch/officials.cpp
    src/onthepitch/player/humanoid/humanoid_utils.cpp
    src/onthepitch/player/humanoid/animcollection.cpp
+   src/onthepitch/player/humanoid/humanoid_ik.cpp
+   src/onthepitch/player/humanoid/gltf_skinning.cpp
    src/onthepitch/player/humanoid/humanoidbase.cpp
    src/onthepitch/player/humanoid/humanoid.cpp
    src/onthepitch/player/playerofficial.cpp
@@ -473,6 +483,8 @@ set(GAME_SOURCES
    src/onthepitch/player/controller/strategies/offtheball/goalie_default.cpp
    src/onthepitch/humangamer.cpp
    src/onthepitch/ball.cpp
+   src/onthepitch/commentary.cpp
+   src/onthepitch/football_academy.cpp
    src/onthepitch/match.cpp
    src/onthepitch/referee.cpp
    src/onthepitch/AIsupport/mentalimage.cpp
@@ -532,7 +544,10 @@ set(MENU_HEADERS
    src/menu/settings.hpp
    src/menu/controllerselect.hpp
    src/menu/mainmenu.hpp
+   src/menu/academy/academypage.hpp
    src/menu/menuscene.hpp
+   src/menu/pes13_ui.hpp
+   src/menu/online/onlinepage.hpp
    src/menu/visualoptions.hpp
    src/menu/credits.hpp
    src/menu/ingame/phasemenu.hpp
@@ -542,6 +557,7 @@ set(MENU_HEADERS
    src/menu/ingame/gameover.hpp
    src/menu/ingame/ingame.hpp
    src/menu/ingame/playerhud.hpp
+   src/menu/ingame/academyhud.hpp
    src/menu/ingame/scoreboard.hpp
    src/menu/ingame/statsoverlay.hpp
    src/menu/ingame/radar.hpp
@@ -583,9 +599,12 @@ set(MENU_SOURCES
    src/menu/startmatch/matchoptions.cpp
    src/menu/visualoptions.cpp
    src/menu/pagefactory.cpp
+   src/menu/academy/academypage.cpp
    src/menu/menutask.cpp
    src/menu/cameramenu.cpp
    src/menu/menuscene.cpp
+   src/menu/pes13_ui.cpp
+   src/menu/online/onlinepage.cpp
    src/menu/controllerselect.cpp
    src/menu/mainmenu.cpp
    src/menu/ingame/radar.cpp
@@ -598,6 +617,7 @@ set(MENU_SOURCES
    src/menu/ingame/scoreboard.cpp
    src/menu/ingame/statsoverlay.cpp
    src/menu/ingame/playerhud.cpp
+   src/menu/ingame/academyhud.cpp
    src/menu/ingame/matchhistorypage.cpp
    src/menu/ingame/setpieceeditor.cpp
    src/menu/settings.cpp
@@ -618,7 +638,9 @@ set(DATA_HEADERS
    src/data/teamdata.hpp
    src/data/playerdata.hpp
    src/data/matchhistory.hpp
+   src/data/pes13_cards.hpp
    src/data/setpiececonfig.hpp
+   src/data/json_mod_loader.hpp
 )
 
 set(DATA_SOURCES
@@ -635,5 +657,27 @@ set(DATA_SOURCES
    src/data/playerdata.cpp
    src/data/teamdata.cpp
    src/data/matchhistory.cpp
+   src/data/pes13_cards.cpp
    src/data/setpiececonfig.cpp
+   src/data/json_mod_loader.cpp
+)
+
+set(ONLINE_HEADERS
+   src/online/online_types.hpp
+   src/online/http_json.hpp
+   src/online/firebase_client.hpp
+   src/online/eos_manager.hpp
+   src/online/udp_p2p_transport.hpp
+   src/online/online_hid.hpp
+   src/online/online_session.hpp
+)
+
+set(ONLINE_SOURCES
+   src/online/online_types.cpp
+   src/online/http_json.cpp
+   src/online/firebase_client.cpp
+   src/online/eos_manager.cpp
+   src/online/udp_p2p_transport.cpp
+   src/online/online_hid.cpp
+   src/online/online_session.cpp
 )

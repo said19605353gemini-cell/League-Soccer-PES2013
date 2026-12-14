@@ -36,7 +36,7 @@ const float _default_ThroughPass_AutoDirection = 0.2f;
 const float _default_ThroughPass_AutoPower = 0.7f;
 const float _default_HighPass_AutoDirection = 0.2f;
 const float _default_HighPass_AutoPower = 0.5f;
-const float _default_Shot_AutoDirection = 0.2f;
+const float _default_Shot_AutoDirection = 0.85f;
 
 const float distanceToVelocityMultiplier =
     2.6f;  // for example: when we need to travel 4 meters, we need to go at velo 4 *

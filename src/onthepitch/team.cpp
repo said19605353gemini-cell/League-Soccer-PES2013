@@ -8,6 +8,7 @@
 #include "../main.hpp"
 #include "../utils.hpp"
 #include "AIsupport/AIfunctions.hpp"
+#include "loaders/ktx2loader.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "match.hpp"
 #include "playercontrolsettings.hpp"
@@ -87,12 +88,13 @@ void Team::InitPlayers(boost::intrusive_ptr<Node> fullbodyNode,
       std::string kitFilename;
       // printf("%i player id\n", player->GetID());
       if (teamData->GetFormationEntry(i).role != e_PlayerRole_GK) {
-        kitFilename = GetTeamData()->GetKitUrl() + "_kit_0" + int_to_str(kitNumber) + ".png";
-        if (!std::filesystem::exists(kitFilename))
-          kitFilename = (GetID() == 0) ? "media/textures/almost_white.png"
-                                       : "media/textures/almost_black.png";
+        kitFilename = ResolveImagePathWithKtx2(
+            GetTeamData()->GetKitUrl() + "_kit_0" + int_to_str(kitNumber) + ".png");
+        if (kitFilename.empty())
+          kitFilename = ResolveImagePathWithKtx2((GetID() == 0) ? "media/textures/almost_white.png"
+                                                                : "media/textures/almost_black.png");
       } else {
-        kitFilename = "media/objects/players/textures/goalie_kit.png";
+        kitFilename = ResolveImagePathWithKtx2("media/objects/players/textures/goalie_kit.png");
       }
       kit = ResourceManagerPool::GetInstance()
                 .GetManager<Surface>(e_ResourceType_Surface)
@@ -102,6 +104,7 @@ void Team::InitPlayers(boost::intrusive_ptr<Node> fullbodyNode,
   }
 
   designatedTeamPossessionPlayer = players.at(0).get();
+  UpdateTalismanCache();
 }
 
 signed int Team::GetSide() {
@@ -291,15 +294,115 @@ void Team::ResetSituation(const Vector3& focusPos) {
   lastTouchPlayer = 0;
   lastTouchType = e_TouchType_None;
 
-  designatedTeamPossessionPlayer = players.at(0).get();
-
+  designatedTeamPossessionPlayer = nullptr;
   for (unsigned int i = 0; i < players.size(); i++) {
     if (players.at(i)->IsActive()) {
+      if (!designatedTeamPossessionPlayer)
+        designatedTeamPossessionPlayer = players.at(i).get();
       players.at(i)->ResetSituation(focusPos);
     }
   }
+  if (!designatedTeamPossessionPlayer && !players.empty())
+    designatedTeamPossessionPlayer = players.at(0).get();
 
   GetController()->Reset();
+}
+
+void Team::ApplyAcademyLineup(const std::vector<AcademyPlayerSpawn>& spawns,
+                              boost::intrusive_ptr<Node> fullbodyNode,
+                              std::map<Vector3, Vector3>& colorCoords) {
+  if (players.empty() || spawns.empty())
+    return;
+
+  Player* gkPlayer = nullptr;
+  for (auto& p : players) {
+    if (GetFormationEntry(p->GetID()).role == e_PlayerRole_GK) {
+      gkPlayer = p.get();
+      break;
+    }
+  }
+  if (!gkPlayer)
+    gkPlayer = players.at(0).get();
+
+  const AcademyPlayerSpawn* gkSpawn = nullptr;
+  std::vector<const AcademyPlayerSpawn*> outfieldSpawns;
+  for (const auto& sp : spawns) {
+    if (sp.isGoalie && !gkSpawn)
+      gkSpawn = &sp;
+    else
+      outfieldSpawns.push_back(&sp);
+  }
+
+  auto ensureActive = [&](Player* p) {
+    if (p->IsActive())
+      return;
+    std::string kitFilename;
+    if (GetFormationEntry(p->GetID()).role != e_PlayerRole_GK) {
+      kitFilename = ResolveImagePathWithKtx2(
+          GetTeamData()->GetKitUrl() + "_kit_0" + int_to_str(kitNumber) + ".png");
+      if (kitFilename.empty())
+        kitFilename = ResolveImagePathWithKtx2((GetID() == 0) ? "media/textures/almost_white.png"
+                                                              : "media/textures/almost_black.png");
+    } else {
+      kitFilename = ResolveImagePathWithKtx2("media/objects/players/textures/goalie_kit.png");
+    }
+    auto surfaceKit = ResourceManagerPool::GetInstance()
+                          .GetManager<Surface>(e_ResourceType_Surface)
+                          ->Fetch(kitFilename);
+    p->Activate(playerNode, fullbodyNode, colorCoords, surfaceKit, match->GetAnimCollection());
+  };
+
+  std::vector<Player*> used;
+  Player* designatedControlPlayer = nullptr;
+
+  if (gkSpawn && gkPlayer) {
+    ensureActive(gkPlayer);
+    gkPlayer->ResetPosition(gkSpawn->position, gkSpawn->facingTarget);
+    used.push_back(gkPlayer);
+    if (gkSpawn->designatedControl)
+      designatedControlPlayer = gkPlayer;
+  }
+
+  size_t spawnIdx = 0;
+  for (auto& pPtr : players) {
+    if (spawnIdx >= outfieldSpawns.size())
+      break;
+    Player* p = pPtr.get();
+    if (p == gkPlayer && gkSpawn)
+      continue;
+    if (gkSpawn == nullptr && p == gkPlayer && outfieldSpawns.size() < players.size()) {
+      if (GetFormationEntry(p->GetID()).role == e_PlayerRole_GK)
+        continue;
+    }
+    ensureActive(p);
+    const AcademyPlayerSpawn* sp = outfieldSpawns[spawnIdx++];
+    p->ResetPosition(sp->position, sp->facingTarget);
+    used.push_back(p);
+    if (sp->designatedControl || !designatedControlPlayer)
+      designatedControlPlayer = p;
+  }
+
+  for (auto& pPtr : players) {
+    Player* p = pPtr.get();
+    const bool keep = std::find(used.begin(), used.end(), p) != used.end();
+    if (!keep && p->IsActive()) {
+      p->Deactivate();
+    }
+  }
+
+  activePlayerCount = static_cast<int>(used.size());
+  lastTouchPlayer = nullptr;
+  lastTouchType = e_TouchType_None;
+  if (designatedControlPlayer)
+    designatedTeamPossessionPlayer = designatedControlPlayer;
+  else if (!used.empty())
+    designatedTeamPossessionPlayer = used.front();
+
+  for (auto& hg : humanGamers) {
+    if (designatedTeamPossessionPlayer)
+      hg->SetSelectedPlayerID(designatedTeamPossessionPlayer->GetID());
+  }
+  UpdateTalismanCache();
 }
 
 void Team::HumanGamersSelectAnyone() {
@@ -386,6 +489,7 @@ void Team::Process() {
 
       if ((match->GetActualTime_ms() + 200 * id + 100) % 400 == 0) {
         teamController->CalculateManMarking();
+        UpdateTalismanCache();
         // printf("man marking calc team %i\n", id);
       }
     }
@@ -610,11 +714,23 @@ Player* Team::GetGoalie() {
   return nullptr;
 }
 
+void Team::UpdateTalismanCache() {
+  bool found = false;
+  for (const auto& p : players) {
+    if (p && p->IsActive() && p->HasPlayingStyle(PlayingStyleCard::P15_Talisman)) {
+      found = true;
+      break;
+    }
+  }
+  hasActiveTalisman = found;
+}
+
 bool Team::GetShirtColour(int num, kitclash::Colour& colour) const {
-  const std::string filename = teamData->GetKitUrl() + "_kit_0" + int_to_str(num) + ".png";
-  if (!std::filesystem::exists(filename))
+  const std::string rawFilename = teamData->GetKitUrl() + "_kit_0" + int_to_str(num) + ".png";
+  const std::string filename = ResolveImagePathWithKtx2(rawFilename);
+  if (filename.empty())
     return false;
-  SDL_Surface* loaded = IMG_Load(filename.c_str());
+  SDL_Surface* loaded = LoadAnyImageSurface(filename);
   if (!loaded)
     return false;
   SDL_Surface* image = SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0);
@@ -653,9 +769,11 @@ void Team::SetKitNumber(int num) {
   std::string kitNumberString = int_to_str(num);
   if (kitNumberString.size() < 2)
     kitNumberString = "0" + kitNumberString;
-  std::string kitFilename = GetTeamData()->GetKitUrl() + "_kit_" + kitNumberString + ".png";
-  if (!std::filesystem::exists(kitFilename))
-    kitFilename = GetID() == 0 ? "media/textures/white.png" : "media/textures/black.png";
+  std::string kitFilename =
+      ResolveImagePathWithKtx2(GetTeamData()->GetKitUrl() + "_kit_" + kitNumberString + ".png");
+  if (kitFilename.empty())
+    kitFilename = ResolveImagePathWithKtx2(
+        GetID() == 0 ? "media/textures/white.png" : "media/textures/black.png");
 
   // new kits on the block!
   boost::intrusive_ptr<Resource<Surface>> newKit = ResourceManagerPool::GetInstance()

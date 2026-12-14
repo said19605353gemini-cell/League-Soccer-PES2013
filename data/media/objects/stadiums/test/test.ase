@@ -31,7 +31,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/greenish_floor.png"
+			*BITMAP "media/textures/stadium/greenish_floor.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -67,7 +67,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/concrete/concrete.wall01a.jpg"
+			*BITMAP "media/textures/concrete/concrete.wall01a.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -87,7 +87,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/concrete/concrete.wall01_specular.jpg"
+			*BITMAP "media/textures/concrete/concrete.wall01_specular.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -107,7 +107,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 8
 			*MAP_AMOUNT 0.300
-			*BITMAP "media/textures/concrete/concrete.wall01_normal.jpg"
+			*BITMAP "media/textures/concrete/concrete.wall01_normal.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -143,7 +143,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/floor01wall.png"
+			*BITMAP "media/objects/stadiums/test/floor01wall.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -163,7 +163,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/floor01wall_specular.png"
+			*BITMAP "media/objects/stadiums/test/floor01wall_specular.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -183,7 +183,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 5
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/floor01wall_selfillum.png"
+			*BITMAP "media/objects/stadiums/test/floor01wall_selfillum.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -219,7 +219,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -255,7 +255,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -291,7 +291,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -327,7 +327,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -363,7 +363,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -399,7 +399,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -435,7 +435,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -471,7 +471,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -507,7 +507,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -543,7 +543,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -579,7 +579,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -615,7 +615,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -651,7 +651,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -687,7 +687,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -723,7 +723,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -759,7 +759,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -795,7 +795,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -831,7 +831,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -867,7 +867,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -903,7 +903,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -939,7 +939,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -975,7 +975,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1011,7 +1011,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/ad_placeholder.jpg"
+			*BITMAP "media/textures/stadium/ad_placeholder.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1047,7 +1047,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/floor02wall.png"
+			*BITMAP "media/objects/stadiums/test/floor02wall.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1067,7 +1067,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 3
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/floor02wall_specular.png"
+			*BITMAP "media/objects/stadiums/test/floor02wall_specular.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1103,7 +1103,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/abstractads.png"
+			*BITMAP "media/objects/stadiums/test/abstractads.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1139,7 +1139,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/lightgrey.png"
+			*BITMAP "media/objects/stadiums/test/lightgrey.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1175,7 +1175,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/objects/stadiums/test/hekje.png"
+			*BITMAP "media/objects/stadiums/test/hekje.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1211,7 +1211,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 1
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/crowd01.png"
+			*BITMAP "media/textures/stadium/crowd01.ktx2"
 			*MAP_TYPE Shrinkwrap
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1231,7 +1231,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 6
 			*MAP_AMOUNT 1.000
-			*BITMAP "media/textures/stadium/crowd01.png"
+			*BITMAP "media/textures/stadium/crowd01.ktx2"
 			*MAP_TYPE Shrinkwrap
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000
@@ -1251,7 +1251,7 @@
 			*MAP_CLASS "Bitmap"
 			*MAP_SUBNO 8
 			*MAP_AMOUNT 0.300
-			*BITMAP "media/textures/stadium/crowd01_normal.png"
+			*BITMAP "media/textures/stadium/crowd01_normal.ktx2"
 			*MAP_TYPE Screen
 			*UVW_U_OFFSET 0.000
 			*UVW_V_OFFSET 0.000

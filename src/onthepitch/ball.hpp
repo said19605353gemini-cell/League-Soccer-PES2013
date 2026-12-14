@@ -55,6 +55,7 @@ public:
   void SetRotation(radian x, radian y, radian z,
                    float bias = 1.0);                      // radians per second for each axis
   void SetRotation(const Vector3& rot, float bias = 1.0);  // radians per second for each axis
+  void SetKnuckleShot(float intensity, float seed = 0.0f);
   BallSpatialInfo CalculatePrediction();                   // returns momentum in 10ms
   Vector3 GetPositionBuffer() {
     return buf_positionBuffer.GetValue(EnvironmentManager::GetInstance().GetTime_ms());
@@ -85,6 +86,9 @@ protected:
   boost::intrusive_ptr<Geometry> ball;
   boost::intrusive_ptr<Sound> sound;
   boost::intrusive_ptr<Sound> goalpostsound;
+  boost::intrusive_ptr<Sound> netSwishSound;
+  boost::intrusive_ptr<Sound> kickPowerSound;
+  bool wasTouchingNet = false;
 
   Vector3 momentum;
   Quaternion rotation_ms;
@@ -116,6 +120,8 @@ protected:
 
   Vector3 weatherWind;
   float weatherWetness;
+  float knuckleIntensity = 0.0f;
+  float knuckleSeed = 0.0f;
 
   bool ballTouchesNet;
 };

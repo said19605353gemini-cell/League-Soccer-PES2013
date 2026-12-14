@@ -88,6 +88,13 @@ void Player::Activate(boost::intrusive_ptr<Node> humanoidSourceNode,
   assert(!isActive);
 
   isActive = true;
+  if (match) {
+    const e_MatchPhase phase = match->GetMatchPhase();
+    if (phase == e_MatchPhase_2ndHalf || phase == e_MatchPhase_1stExtraTime ||
+        phase == e_MatchPhase_2ndExtraTime) {
+      enteredAsSecondHalfSub = true;
+    }
+  }
 
   humanoid = new Humanoid(this, humanoidSourceNode, fullbodySourceNode, colorCoords, animCollection,
                           GetTeam()->GetSceneNode(), kit, GetTeam()->GetID());
@@ -333,6 +340,8 @@ void Player::UpdatePossessionStats(bool onInterval) {
 
 float Player::GetClosestOpponentDistance() const {
   Player* opp = AI_GetClosestPlayer(match->GetTeam(abs(team->GetID() - 1)), GetPosition(), false);
+  if (!opp)
+    return 100.0f;
   return opp->GetPosition().GetDistance(GetPosition());
 }
 
@@ -601,8 +610,19 @@ void Player::SendOff() {
   }
 }
 
+bool Player::IsSuperSubActive() const {
+  if (!enteredAsSecondHalfSub || !HasSkillCard(SkillCard::S18_SuperSub) || !match)
+    return false;
+  const e_MatchPhase phase = match->GetMatchPhase();
+  return phase == e_MatchPhase_2ndHalf || phase == e_MatchPhase_1stExtraTime ||
+         phase == e_MatchPhase_2ndExtraTime;
+}
+
 float Player::GetStaminaStat() const {
-  return playerData->GetStat("physical_stamina");
+  float stamina = playerData->GetStat("physical_stamina");
+  if (IsSuperSubActive())
+    stamina = clamp(stamina * 1.06f, 0.01f, 1.0f);
+  return stamina;
 }
 
 float Player::GetStat(const char* name) const {
@@ -617,13 +637,21 @@ float Player::GetStat(const char* name) const {
       0.3f * GetFatigueFactorInv();  // todo: some stats are more affected by fatigue than others
   // injury reduces all stats by up to 40%
   multiplier *= 1.0f - injuryLevel * 0.4f;
+  if (IsSuperSubActive()) {
+    // S18 Super-Sub: boosts all attributes after coming on in the second half.
+    multiplier *= 1.08f;
+  }
+  if (team && team->HasActiveTalisman()) {
+    // P15 Talisman: boosts teammates' composure, mentality, and attacking execution while on pitch.
+    multiplier *= 1.035f;
+  }
   // if (GetExternalController()) printf("stat %s: %f\n", name, playerData->GetStat(name));
   // if (GetDebug()) printf("stat %s == %f\n", name, playerData->GetStat(name) * multiplier);
 
   if (playerData->GetStat(name) == 0.0f)
     printf("NULLSTAT: name: %s\n", name);
   // printf("stat %s: %f * %f\n", name, playerData->GetStat(name), multiplier);
-  return playerData->GetStat(name) * multiplier;
+  return clamp(playerData->GetStat(name) * multiplier, 0.01f, 1.0f);
 }
 
 void Player::ResetSituation(const Vector3& focusPos) {
@@ -648,8 +676,8 @@ void Player::ResetSituation(const Vector3& focusPos) {
 void Player::_CalculateTacticalSituation() {
   const MentalImage* mentalImage =
       static_cast<PlayerController*>(GetController())->GetMentalImage();
-  assert(mentalImage);
-  assert(IsActive());
+  if (!mentalImage || !IsActive())
+    return;
 
   // calculate how free the path forward is
   float time_sec = 0.5f;

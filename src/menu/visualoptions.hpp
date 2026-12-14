@@ -18,9 +18,14 @@ public:
 
 protected:
   void OnRandomizeSun();
+  void OnCycleTimeOfDay();
+  void OnCycleWeather();
   void OnChangeKit(Gui2Pulldown* pulldown);
+  void RefreshEnvironmentButtons();
 
   Gui2Pulldown* kitSelectionPulldown[2];
+  Gui2Button* timeOfDayButton = nullptr;
+  Gui2Button* weatherButton = nullptr;
 };
 
 #endif

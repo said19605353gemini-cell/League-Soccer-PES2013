@@ -14,4 +14,12 @@ tools/*_bin
 *.save
 # Test fixture for the career_match smoke test.
 !data/menu_smoke_career_match/career.save
+data/online_config.json
+config.exe
+tools/.logo_cache/
+crashdump.dmp
+crashdump.txt
+*.zip
+__pycache__/
+*.pyc
 

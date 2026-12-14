@@ -1,4 +1,5 @@
 #include "data/careerdata.hpp"
+#include "data/pes13_cards.hpp"
 
 #include <gtest/gtest.h>
 
@@ -426,6 +427,35 @@ TEST(PESMasterLeagueTest, ContainsIconicPESPlayers) {
   EXPECT_TRUE(foundMinanda);
   EXPECT_TRUE(foundEspimas);
   EXPECT_TRUE(foundIvarov);
+}
+
+TEST(Pes13CardsTest, ParsesAndFormatsAll21SkillCardsAnd18PlayingStyles) {
+  std::string allSkills = "s01, S05, s13, S18, S21";
+  const uint32_t smask = ParseSkillCardMask(allSkills);
+  EXPECT_EQ(smask, SkillBit(SkillCard::S01_OneTouchPlay) | SkillBit(SkillCard::S05_LongRangeDrive) |
+                       SkillBit(SkillCard::S13_KnuckleShot) | SkillBit(SkillCard::S18_SuperSub) |
+                       SkillBit(SkillCard::S21_GkLongThrow));
+  EXPECT_EQ(FormatSkillCardMask(smask), "S01,S05,S13,S18,S21");
+  EXPECT_EQ(SkillCardsFromMask(smask).size(), 5u);
+
+  const uint32_t pmask = ParsePlayingStyleMask("p01, P08, p12, P15, P18");
+  EXPECT_EQ(FormatPlayingStyleMask(pmask), "P01,P08,P12,P15,P18");
+  EXPECT_EQ(PlayingStylesFromMask(pmask).size(), 5u);
+
+  for (int i = 0; i < kSkillCardCount; ++i) {
+    const auto card = static_cast<SkillCard>(i);
+    const auto& meta = GetSkillCardMeta(card);
+    SkillCard parsed{};
+    EXPECT_TRUE(TryParseSkillCardCode(meta.code, parsed));
+    EXPECT_EQ(parsed, card);
+  }
+  for (int i = 0; i < kPlayingStyleCardCount; ++i) {
+    const auto style = static_cast<PlayingStyleCard>(i);
+    const auto& meta = GetPlayingStyleCardMeta(style);
+    PlayingStyleCard parsed{};
+    EXPECT_TRUE(TryParsePlayingStyleCode(meta.code, parsed));
+    EXPECT_EQ(parsed, style);
+  }
 }
 
 }  // namespace

@@ -35,7 +35,7 @@ Referee::Referee(Match* match) : match(match) {
   boost::intrusive_ptr<Resource<SoundBuffer>> soundBufferRes =
       ResourceManagerPool::GetInstance()
           .GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)
-          ->Fetch("media/sounds/whistle2.wav", true, true);
+          ->Fetch("media/sounds/whistle_blow.wav", true, true);
   whistle[1] = boost::static_pointer_cast<Sound>(
       ObjectFactory::GetInstance().CreateObject("whistle1", e_ObjectType_Sound));
   GetScene3D()->CreateSystemObjects(whistle[1]);
@@ -73,6 +73,12 @@ Referee::~Referee() {
 }
 
 void Referee::Process() {
+  // Academy drills manage their own boundary/goal restarts without standard
+  // period timers or throw-in/goal-kick delays.
+  if (match->IsAcademyMode()) {
+    return;
+  }
+
   // printf("%i", match->GetMatchState());
 
   if (match->IsInPlay() && !match->IsInSetPiece()) {
@@ -117,8 +123,10 @@ void Referee::Process() {
         }
 
         e_MatchPhase nextPhase;
-        if (match->GetMatchPhase() == e_MatchPhase_1stHalf)
+        if (match->GetMatchPhase() == e_MatchPhase_1stHalf) {
           nextPhase = e_MatchPhase_2ndHalf;
+          match->TriggerCommentary(CommentaryEvent::HalfTime);
+        }
         if (match->GetMatchPhase() == e_MatchPhase_2ndHalf)
           nextPhase = e_MatchPhase_1stExtraTime;
         if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime)
@@ -172,6 +180,7 @@ void Referee::Process() {
             y = -pitchHalfH;
           buffer.restartPos = Vector3(pitchHalfW * lastSide, y, 0);
           buffer.teamID = abs(lastTouchTeam->GetID() - 1);
+          match->TriggerCommentary(CommentaryEvent::Corner);
 
         } else {
           buffer.desiredSetPiece = e_SetPiece_GoalKick;
@@ -306,6 +315,18 @@ void Referee::PrepareSetPiece(e_SetPiece setPiece) {
   buffer.taker = match->GetTeam(buffer.teamID)->GetController()->GetPieceTaker();
 }
 
+void Referee::ClearBufferForAcademy() {
+  buffer.active = false;
+  buffer.endPhase = false;
+  buffer.taker = nullptr;
+  offsidePlayers.clear();
+  foul.foulPlayer = nullptr;
+  foul.foulVictim = nullptr;
+  foul.foulType = 0;
+  foul.advantage = false;
+  afterSetPieceRelaxTime_ms = 0;
+}
+
 void Referee::AlterSetPiecePrepareTime(unsigned long newTime_ms) {
   if (buffer.active) {
     buffer.prepareTime = newTime_ms;
@@ -337,6 +358,7 @@ void Referee::BallTouched() {
           buffer.teamID = abs(lastTouchTeamID - 1);
           buffer.active = true;
           match->SpamMessage(Localization::GetInstance().Translate("ingame_offside") + "!");
+          match->TriggerCommentary(CommentaryEvent::Offside);
           break;
         } else
           break;
@@ -506,11 +528,16 @@ bool Referee::CheckFoul() {
       spamMessage.append(" (" + Localization::GetInstance().Translate("ingame_yellow_card") + ")");
       foul.foulPlayer->GiveYellowCard(match->GetActualTime_ms() +
                                       6000);  // need to find out proper moment
+      match->TriggerCommentary(CommentaryEvent::YellowCard);
     }
     if (foul.foulType == 3) {
       spamMessage.append(" (" + Localization::GetInstance().Translate("ingame_red_card") + ")");
       foul.foulPlayer->GiveRedCard(match->GetActualTime_ms() +
                                    6000);  // need to find out proper moment
+      match->TriggerCommentary(CommentaryEvent::RedCard);
+    }
+    if (foul.foulType == 1) {
+      match->TriggerCommentary(CommentaryEvent::Foul);
     }
     match->SpamMessage(spamMessage);
 

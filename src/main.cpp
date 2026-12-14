@@ -498,7 +498,7 @@ public:
 
       SetState(e_ThreadState_Idle);
 
-      std::this_thread::yield();
+      EnvironmentManager::GetInstance().Pause_ms(16);
     }
   }
 
@@ -755,7 +755,7 @@ int main(int argc, const char** argv) {
   GetScheduler()->RegisterTaskSequence(gameSequence);
 
   graphicsSequence = std::shared_ptr<TaskSequence>(
-      new TaskSequence("graphics", config->GetInt("graphics3d_frametime_ms", 0), true));
+      new TaskSequence("graphics", config->GetInt("graphics3d_frametime_ms", 16), true));
 
   graphicsSequence->AddUserTaskEntry(gameTask, e_TaskPhase_Put);
   graphicsSequence->AddSystemTaskEntry(graphicsSystem, e_TaskPhase_Get);

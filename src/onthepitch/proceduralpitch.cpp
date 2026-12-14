@@ -5,6 +5,7 @@
 #include "../gamedefines.hpp"
 #include "../main.hpp"  // for getconfig
 #include "../misc/perlin.h"
+#include "loaders/ktx2loader.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "pitchsampling.hpp"
 #include "systems/graphics/resources/texture.hpp"  // todo: via image
@@ -24,20 +25,27 @@ int overlayTexW;
 int overlayTexH;
 
 Uint32 GetPitchDiffuseColor(SDL_Surface* pitchSurf, float xCoord, float yCoord) {
-  float texMultiplier = 0.3f;
+  float texMultiplier = 0.36f;
   float texScale = 0.32f;
   float randomNoiseMultiplier = 0.0f;
-  float perlinNoiseMultiplier = 0.4f;
-  float brightness = 2.0f;
+  float perlinNoiseMultiplier = 0.28f;
+
+  // Crisp 5.5m mowed emerald grass bands matching broadcast stadium reference
+  float stripeWave = 0.0f;
+  if (fabs(xCoord) < pitchHalfW + 1.5f && fabs(yCoord) < pitchHalfH + 1.5f) {
+    stripeWave = sin(xCoord * (2.0f * 3.14159265f / 11.0f));
+    stripeWave = clamp(stripeWave * 3.8f, -1.0f, 1.0f);
+  }
+  float brightness = 1.66f * (1.0f + stripeWave * 0.095f);
 
   float r, g, b;
 
-  float contrast = 0.4f;  // g <=> rb contrast. lower = less saturation, higher = greener
+  float contrast = 0.54f;  // g <=> rb contrast. lower = less saturation, higher = greener
   float rToB = GetConfiguration()->GetReal("graphics_pitchredtoblueratio", 0.5f) *
                2.0f;  // 0 .. 2, higher is more red, lower is more blue
-  r = ((35 - contrast * 10) * rToB) * brightness;
-  g = 46 * brightness;
-  b = ((25 - contrast * 10) * (2.0f - rToB)) * brightness;
+  r = ((28 - contrast * 10) * rToB) * brightness;
+  g = 50 * brightness;
+  b = ((26 - contrast * 10) * (2.0f - rToB)) * brightness;
 
   float seamlessX = ((xCoord / pitchFullHalfW) * 0.5f + 0.5f) * seamlessTexW * 18.0f * texScale;
   float seamlessY = ((yCoord / pitchFullHalfH) * 0.5f + 0.5f) * seamlessTexH * 12.0f * texScale;
@@ -383,17 +391,17 @@ void CreateChunk(int i, int resX, int resY, int resSpecularX, int resSpecularY, 
   boost::intrusive_ptr<Resource<Texture>> pitchDiffuseTex =
       ResourceManagerPool::GetInstance()
           .GetManager<Texture>(e_ResourceType_Texture)
-          ->Fetch("pitch_0" + int_to_str(i) + ".png", false, alreadyThere, true);
+          ->Fetch("pitch_0" + int_to_str(i) + ".ktx2", false, alreadyThere, true);
   assert(alreadyThere);
   boost::intrusive_ptr<Resource<Texture>> pitchSpecularTex =
       ResourceManagerPool::GetInstance()
           .GetManager<Texture>(e_ResourceType_Texture)
-          ->Fetch("pitch_specular_0" + int_to_str(i) + ".png", false, alreadyThere, true);
+          ->Fetch("pitch_specular_0" + int_to_str(i) + ".ktx2", false, alreadyThere, true);
   assert(alreadyThere);
   boost::intrusive_ptr<Resource<Texture>> pitchNormalTex =
       ResourceManagerPool::GetInstance()
           .GetManager<Texture>(e_ResourceType_Texture)
-          ->Fetch("pitch_normal_0" + int_to_str(i) + ".png", false, alreadyThere, true);
+          ->Fetch("pitch_normal_0" + int_to_str(i) + ".ktx2", false, alreadyThere, true);
   assert(alreadyThere);
 
   // todo: don't directly access texture resources anymore, work via engine's Surface resources.
@@ -431,7 +439,7 @@ void CreateChunk(int i, int resX, int resY, int resSpecularX, int resSpecularY, 
 
 void GeneratePitch(int resX, int resY, int resSpecularX, int resSpecularY, int resNormalX,
                    int resNormalY) {
-  SDL_Surface* seamless = IMG_Load("media/textures/pitch/seamlessgrass08.png");
+  SDL_Surface* seamless = LoadAnyImageSurface("media/textures/pitch/seamlessgrass08.ktx2");
   SDL_PixelFormat seamlessFormat = *seamless->format;
   seamlessTexW = seamless->w;
   seamlessTexH = seamless->h;
@@ -446,7 +454,7 @@ void GeneratePitch(int resX, int resY, int resSpecularX, int resSpecularY, int r
   }
   SDL_FreeSurface(seamless);
 
-  SDL_Surface* overlay = IMG_Load("media/textures/pitch/overlay.png");
+  SDL_Surface* overlay = LoadAnyImageSurface("media/textures/pitch/overlay.ktx2");
   SDL_PixelFormat overlayFormat = *overlay->format;
   overlayTexW = overlay->w;
   overlayTexH = overlay->h;
@@ -514,7 +522,7 @@ void GeneratePitch(int resX, int resY, int resSpecularX, int resSpecularY, int r
   }
 
   std::thread pitchThread[4];
-  float grassNormalRepeatMultiplier = (random(0, 1) > 0.5f) ? 1.0f : 0.5f;
+  float grassNormalRepeatMultiplier = 1.0f;
   for (int i = 0; i < 4; i++) {
     pitchThread[i] = std::thread(&CreateChunk, i + 1, resX, resY, resSpecularX, resSpecularY,
                                  resNormalX, resNormalY, grassNormalRepeatMultiplier);

@@ -103,6 +103,7 @@ public:
 
   float GetStaminaStat() const;
   virtual float GetStat(const char* name) const;
+  virtual bool IsSuperSubActive() const override;
 
   virtual void ResetSituation(const Vector3& focusPos);
 
@@ -156,6 +157,7 @@ protected:
   int cards;  // 1 == 1 yellow; 2 == 2 yellow; 3 == 1 red; 4 == 1 yellow, 1 red
 
   unsigned long cardEffectiveTime_ms;
+  bool enteredAsSecondHalfSub = false;
 };
 
 #endif

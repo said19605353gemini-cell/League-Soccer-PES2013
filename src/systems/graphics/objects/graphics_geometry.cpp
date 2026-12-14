@@ -53,8 +53,58 @@ Quaternion GraphicsGeometry::GetRotation() const {
   return rotation;
 }
 
+void GraphicsGeometry::SetSkinMatrices(const std::vector<Matrix4>& matrices) {
+  std::lock_guard<std::mutex> lock(skinMatricesMutex);
+  skinMatrices = matrices;
+}
+
+std::vector<Matrix4> GraphicsGeometry::GetSkinMatrices() const {
+  std::lock_guard<std::mutex> lock(skinMatricesMutex);
+  return skinMatrices;
+}
+
 GraphicsGeometry_GeometryInterpreter::GraphicsGeometry_GeometryInterpreter(GraphicsGeometry* caller)
     : caller(caller), usesIndices(false) {}
+
+namespace {
+
+boost::intrusive_ptr<Resource<Texture>> UploadMaterialSurface(
+    Renderer3D* renderer3D, const boost::intrusive_ptr<Resource<Surface>>& surface, bool srgb) {
+  if (!surface)
+    return {};
+  bool texAlreadyThere = false;
+  boost::intrusive_ptr<Resource<Texture>> tex = ResourceManagerPool::GetInstance()
+                                                    .GetManager<Texture>(e_ResourceType_Texture)
+                                                    ->Fetch(surface->GetIdentString(), false,
+                                                            texAlreadyThere, true);
+  if (!texAlreadyThere) {
+    surface->resourceMutex.lock();
+    Surface* surfRes = surface->GetResource();
+    SDL_Surface* image = surfRes ? surfRes->GetData() : nullptr;
+    if (image) {
+      tex->GetResource()->SetRenderer3D(renderer3D);
+      const bool alpha = SDL_ISPIXELFORMAT_ALPHA(image->format->format);
+      const e_InternalPixelFormat internalFmt =
+          srgb ? (alpha ? e_InternalPixelFormat_SRGBA8 : e_InternalPixelFormat_SRGB8)
+               : (alpha ? e_InternalPixelFormat_RGBA8 : e_InternalPixelFormat_RGB8);
+      const e_PixelFormat pixelFmt = alpha ? e_PixelFormat_RGBA : e_PixelFormat_RGB;
+      tex->GetResource()->CreateTexture(internalFmt, pixelFmt, image->w, image->h, alpha, true,
+                                        true, true);
+      if (surfRes->HasMipChain()) {
+        tex->GetResource()->UploadMipChain(image, surfRes->GetMipChain(), internalFmt, pixelFmt,
+                                           alpha);
+        // Free duplicate CPU mipmap pyramid once queued to OpenGL VRAM.
+        surfRes->ClearMipChain();
+      } else {
+        tex->GetResource()->UpdateTexture(image, alpha, true);
+      }
+    }
+    surface->resourceMutex.unlock();
+  }
+  return tex;
+}
+
+}  // namespace
 
 void LoadMaterials(Renderer3D* renderer3D, const Material* material,
                    Renderer3DMaterial& r3dMaterial,
@@ -62,93 +112,14 @@ void LoadMaterials(Renderer3D* renderer3D, const Material* material,
                    boost::intrusive_ptr<Resource<Texture>> normalTexture,
                    boost::intrusive_ptr<Resource<Texture>> specularTexture,
                    boost::intrusive_ptr<Resource<Texture>> illuminationTexture) {
-  if (material->diffuseTexture) {
-    boost::intrusive_ptr<Resource<Surface>> surface = material->diffuseTexture;
-
-    bool texAlreadyThere = false;
-    diffuseTexture = ResourceManagerPool::GetInstance()
-                         .GetManager<Texture>(e_ResourceType_Texture)
-                         ->Fetch(surface->GetIdentString(), false, texAlreadyThere,
-                                 true);  // false == don't try to use loader
-
-    if (!texAlreadyThere) {
-      // printf("%s\n", surface->GetIdentString().c_str());
-      surface->resourceMutex.lock();
-      SDL_Surface* image = surface->GetResource()->GetData();
-      diffuseTexture->GetResource()->SetRenderer3D(renderer3D);
-      bool repeat = true;
-      bool mipmaps = true;
-      bool bilinear = true;
-      bool alpha = SDL_ISPIXELFORMAT_ALPHA((image->format->format));
-      diffuseTexture->GetResource()->CreateTexture(
-          alpha ? e_InternalPixelFormat_SRGBA8 : e_InternalPixelFormat_SRGB8,
-          alpha ? e_PixelFormat_RGBA : e_PixelFormat_RGB, image->w, image->h, alpha, repeat,
-          mipmaps, bilinear);
-      diffuseTexture->GetResource()->UpdateTexture(image, alpha, true);
-      surface->resourceMutex.unlock();
-    }
-  }
-
-  if (material->normalTexture) {
-    boost::intrusive_ptr<Resource<Surface>> surface = material->normalTexture;
-
-    bool texAlreadyThere = false;
-    normalTexture = ResourceManagerPool::GetInstance()
-                        .GetManager<Texture>(e_ResourceType_Texture)
-                        ->Fetch(surface->GetIdentString(), false, texAlreadyThere,
-                                true);  // false == don't try to use loader
-
-    if (!texAlreadyThere) {
-      surface->resourceMutex.lock();
-      SDL_Surface* image = surface->GetResource()->GetData();
-      normalTexture->GetResource()->SetRenderer3D(renderer3D);
-      normalTexture->GetResource()->CreateTexture(e_InternalPixelFormat_RGB8, e_PixelFormat_RGB,
-                                                  image->w, image->h, false, true, true, true);
-      normalTexture->GetResource()->UpdateTexture(image, false, true);
-      surface->resourceMutex.unlock();
-    }
-  }
-
-  if (material->specularTexture) {
-    boost::intrusive_ptr<Resource<Surface>> surface = material->specularTexture;
-
-    bool texAlreadyThere = false;
-    specularTexture = ResourceManagerPool::GetInstance()
-                          .GetManager<Texture>(e_ResourceType_Texture)
-                          ->Fetch(surface->GetIdentString(), false, texAlreadyThere,
-                                  true);  // false == don't try to use loader
-
-    if (!texAlreadyThere) {
-      surface->resourceMutex.lock();
-      SDL_Surface* image = surface->GetResource()->GetData();
-      specularTexture->GetResource()->SetRenderer3D(renderer3D);
-      specularTexture->GetResource()->CreateTexture(e_InternalPixelFormat_RGB8, e_PixelFormat_RGB,
-                                                    image->w, image->h, false, true, true, true);
-      specularTexture->GetResource()->UpdateTexture(image, false, true);
-      surface->resourceMutex.unlock();
-    }
-  }
-
-  if (material->illuminationTexture) {
-    boost::intrusive_ptr<Resource<Surface>> surface = material->illuminationTexture;
-
-    bool texAlreadyThere = false;
-    illuminationTexture = ResourceManagerPool::GetInstance()
-                              .GetManager<Texture>(e_ResourceType_Texture)
-                              ->Fetch(surface->GetIdentString(), false, texAlreadyThere,
-                                      true);  // false == don't try to use loader
-
-    if (!texAlreadyThere) {
-      surface->resourceMutex.lock();
-      SDL_Surface* image = surface->GetResource()->GetData();
-      illuminationTexture->GetResource()->SetRenderer3D(renderer3D);
-      illuminationTexture->GetResource()->CreateTexture(e_InternalPixelFormat_RGB8,
-                                                        e_PixelFormat_RGB, image->w, image->h,
-                                                        false, true, true, true);
-      illuminationTexture->GetResource()->UpdateTexture(image, false, true);
-      surface->resourceMutex.unlock();
-    }
-  }
+  if (material->diffuseTexture)
+    diffuseTexture = UploadMaterialSurface(renderer3D, material->diffuseTexture, true);
+  if (material->normalTexture)
+    normalTexture = UploadMaterialSurface(renderer3D, material->normalTexture, false);
+  if (material->specularTexture)
+    specularTexture = UploadMaterialSurface(renderer3D, material->specularTexture, false);
+  if (material->illuminationTexture)
+    illuminationTexture = UploadMaterialSurface(renderer3D, material->illuminationTexture, false);
 
   if (diffuseTexture)
     r3dMaterial.diffuseTexture = diffuseTexture;
@@ -192,14 +163,25 @@ void GraphicsGeometry_GeometryInterpreter::OnLoad(boost::intrusive_ptr<Geometry>
   std::vector<unsigned int> indices;
   std::vector<unsigned int> indicesTest;
   int indicesSize = 0;
+  std::vector<float> allSkinJoints;
+  std::vector<float> allSkinWeights;
+  bool hasSkinning = false;
   if (!alreadyThere) {
     caller->vertexBuffer->resourceMutex.lock();
     for (unsigned int i = 0; i < triangleMeshes.size(); i++) {
       verticesDataSize += triangleMeshes[i].verticesDataSize;
       indicesSize += triangleMeshes[i].indices.size();
+      if (!triangleMeshes[i].skinJoints.empty() && !triangleMeshes[i].skinWeights.empty()) {
+        hasSkinning = true;
+      }
     }
     vertices = new float[verticesDataSize];
     indices.reserve(indicesSize);
+    if (hasSkinning) {
+      const size_t totalVerts = (verticesDataSize / GetTriangleMeshElementCount()) / 3;
+      allSkinJoints.reserve(totalVerts * 4);
+      allSkinWeights.reserve(totalVerts * 4);
+    }
   }
 
   int startIndex = 0;
@@ -248,6 +230,22 @@ void GraphicsGeometry_GeometryInterpreter::OnLoad(boost::intrusive_ptr<Geometry>
       for (unsigned int index = 0; index < triangleMeshes[i].indices.size(); index++) {
         indices.push_back(startIndex / 3 + triangleMeshes[i].indices.at(index));
       }
+      if (hasSkinning) {
+        const size_t subVerts =
+            (triangleMeshes[i].verticesDataSize / GetTriangleMeshElementCount()) / 3;
+        if (triangleMeshes[i].skinJoints.size() == subVerts * 4 &&
+            triangleMeshes[i].skinWeights.size() == subVerts * 4) {
+          allSkinJoints.insert(allSkinJoints.end(), triangleMeshes[i].skinJoints.begin(),
+                               triangleMeshes[i].skinJoints.end());
+          allSkinWeights.insert(allSkinWeights.end(), triangleMeshes[i].skinWeights.begin(),
+                                triangleMeshes[i].skinWeights.end());
+        } else {
+          for (size_t sv = 0; sv < subVerts; ++sv) {
+            allSkinJoints.insert(allSkinJoints.end(), {0.0f, 0.0f, 0.0f, 0.0f});
+            allSkinWeights.insert(allSkinWeights.end(), {1.0f, 0.0f, 0.0f, 0.0f});
+          }
+        }
+      }
     }
 
     currentSize = triangleMeshes[i].verticesDataSize / GetTriangleMeshElementCount();
@@ -274,6 +272,9 @@ void GraphicsGeometry_GeometryInterpreter::OnLoad(boost::intrusive_ptr<Geometry>
 
   if (!alreadyThere) {
     caller->vertexBuffer->GetResource()->SetTriangleMesh(vertices, verticesDataSize, indices);
+    if (hasSkinning) {
+      caller->vertexBuffer->GetResource()->SetSkinningData(allSkinJoints, allSkinWeights);
+    }
     caller->vertexBuffer->GetResource()->CreateOrUpdateVertexBuffer(renderer3D, dynamicBuffer);
     caller->vertexBuffer->resourceMutex.unlock();
   }
@@ -299,13 +300,24 @@ void GraphicsGeometry_GeometryInterpreter::OnUpdateGeometry(boost::intrusive_ptr
   int currentVerticesDataSize = caller->vertexBuffer->GetResource()->GetVerticesDataSize();
 
   std::vector<unsigned int> indices;
+  std::vector<float> allSkinJoints;
+  std::vector<float> allSkinWeights;
+  bool hasSkinning = false;
   int verticesDataSize = 0;
   int indicesSize = 0;
   for (unsigned int i = 0; i < triangleMeshes.size(); i++) {
     verticesDataSize += triangleMeshes[i].verticesDataSize;
     indicesSize += triangleMeshes[i].indices.size();
+    if (!triangleMeshes[i].skinJoints.empty() && !triangleMeshes[i].skinWeights.empty()) {
+      hasSkinning = true;
+    }
   }
   indices.reserve(indicesSize);
+  if (hasSkinning) {
+    const size_t totalVerts = (verticesDataSize / GetTriangleMeshElementCount()) / 3;
+    allSkinJoints.reserve(totalVerts * 4);
+    allSkinWeights.reserve(totalVerts * 4);
+  }
   bool newFloatData = false;
   bool updateIndices = false;
   if (verticesDataSize == currentVerticesDataSize) {
@@ -351,6 +363,22 @@ void GraphicsGeometry_GeometryInterpreter::OnUpdateGeometry(boost::intrusive_ptr
         // printf("vertex index: %i + %i = %i\n", startIndex * 3,
         // triangleMeshes[i].indices.at(index), startIndex * 3 +
         // triangleMeshes[i].indices.at(index));
+      }
+    }
+    if (hasSkinning) {
+      const size_t subVerts =
+          (triangleMeshes[i].verticesDataSize / GetTriangleMeshElementCount()) / 3;
+      if (triangleMeshes[i].skinJoints.size() == subVerts * 4 &&
+          triangleMeshes[i].skinWeights.size() == subVerts * 4) {
+        allSkinJoints.insert(allSkinJoints.end(), triangleMeshes[i].skinJoints.begin(),
+                             triangleMeshes[i].skinJoints.end());
+        allSkinWeights.insert(allSkinWeights.end(), triangleMeshes[i].skinWeights.begin(),
+                              triangleMeshes[i].skinWeights.end());
+      } else {
+        for (size_t sv = 0; sv < subVerts; ++sv) {
+          allSkinJoints.insert(allSkinJoints.end(), {0.0f, 0.0f, 0.0f, 0.0f});
+          allSkinWeights.insert(allSkinWeights.end(), {1.0f, 0.0f, 0.0f, 0.0f});
+        }
       }
     }
 
@@ -406,8 +434,16 @@ void GraphicsGeometry_GeometryInterpreter::OnUpdateGeometry(boost::intrusive_ptr
     caller->vertexBuffer->GetResource()->TriangleMeshWasUpdatedExternally(verticesDataSize,
                                                                           indices);
   }
+  if (hasSkinning) {
+    caller->vertexBuffer->GetResource()->SetSkinningData(allSkinJoints, allSkinWeights);
+  }
   caller->vertexBuffer->GetResource()->CreateOrUpdateVertexBuffer(renderer3D, dynamicBuffer);
   caller->vertexBuffer->resourceMutex.unlock();
+}
+
+void GraphicsGeometry_GeometryInterpreter::OnUpdateSkinMatrices(
+    const std::vector<Matrix4>& matrices) {
+  caller->SetSkinMatrices(matrices);
 }
 
 void GraphicsGeometry_GeometryInterpreter::OnUnload() {
@@ -439,6 +475,7 @@ void GraphicsGeometry_GeometryInterpreter::GetVertexBufferQueue(
   queueEntry.vertexBuffer = caller->vertexBuffer;
   queueEntry.position = caller->GetPosition();
   queueEntry.rotation = caller->GetRotation();
+  queueEntry.skinMatrices = caller->GetSkinMatrices();
   queue.push_back(queueEntry);
 }
 

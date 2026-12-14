@@ -5,6 +5,7 @@
 #include "main.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "managers/taskmanager.hpp"
+#include "online/online_session.hpp"
 
 void UploadFullbodyModel::Update() {
   for (unsigned int i = 0; i < geometryToUpload.size(); i++) {
@@ -29,6 +30,7 @@ GameTask::~GameTask() {
 }
 
 void GameTask::Exit() {
+  online::OnlineSession::GetInstance().Shutdown();
   Action(e_GameTaskMessage_StopMatch);
   Action(e_GameTaskMessage_StopMenuScene);
 
@@ -118,6 +120,9 @@ void GameTask::GetPhase() {
 }
 
 void GameTask::ProcessPhase() {
+  online::OnlineSession::GetInstance().TickGameLoop(
+      GetControllers().empty() ? nullptr : GetControllers().at(0));
+
   for (unsigned int i = 0; i < GetControllers().size(); i++) {
     GetControllers().at(i)->Process();
   }
@@ -199,15 +204,19 @@ void GameTask::PutPhase() {
       for (unsigned int p = 0; p < playersPerThread; p++) {
         if (playerStartIndex + p >= playersToProcess.size())
           break;
-        geometryToUploadInThread.push_back(boost::static_pointer_cast<Geometry>(
-            playersToProcess.at(playerStartIndex + p)->GetFullbodyNode()->GetObject("fullbody")));
+        if (!playersToProcess.at(playerStartIndex + p)->UsesGpuSkinning()) {
+          geometryToUploadInThread.push_back(boost::static_pointer_cast<Geometry>(
+              playersToProcess.at(playerStartIndex + p)->GetFullbodyNode()->GetObject("fullbody")));
+        }
       }
       playerStartIndex += playersPerThread;
 
-      boost::intrusive_ptr<UploadFullbodyModel> uploadFullbodyModel(
-          new UploadFullbodyModel(geometryToUploadInThread));
-      uploadFullbodyModels.push_back(uploadFullbodyModel);
-      TaskManager::GetInstance().EnqueueWork(uploadFullbodyModel, true);
+      if (!geometryToUploadInThread.empty()) {
+        boost::intrusive_ptr<UploadFullbodyModel> uploadFullbodyModel(
+            new UploadFullbodyModel(geometryToUploadInThread));
+        uploadFullbodyModels.push_back(uploadFullbodyModel);
+        TaskManager::GetInstance().EnqueueWork(uploadFullbodyModel, true);
+      }
 
       // working on: maybe we need to use the gfx system get pointer somewhere here? too tired to
       // analyse this now :p

@@ -1,0 +1,10 @@
+<object>
+
+	<geometry>
+		<filename>champions.ase</filename>
+		<name>champions ball</name>
+		<position>0, 0, 0</position>
+		<localmode>absolute</localmode>
+	</geometry>
+
+</object>

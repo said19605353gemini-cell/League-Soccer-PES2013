@@ -1,6 +1,7 @@
 #ifndef _HPP_OBJECT_GEOMETRY
 #define _HPP_OBJECT_GEOMETRY
 
+#include "base/math/matrix4.hpp"
 #include "base/math/vector3.hpp"
 #include "defines.hpp"
 #include "scene/object.hpp"
@@ -22,6 +23,8 @@ public:
   boost::intrusive_ptr<Resource<GeometryData>> GetGeometryData();
 
   virtual void OnUpdateGeometryData(bool updateMaterials = true);
+  void SetSkinMatrices(const std::vector<Matrix4>& matrices);
+  const std::vector<Matrix4>& GetSkinMatrices() const { return skinMatrices; }
 
   virtual void Poke(e_SystemType targetSystemType);
 
@@ -35,12 +38,14 @@ public:
 
 protected:
   boost::intrusive_ptr<Resource<GeometryData>> geometryData;
+  std::vector<Matrix4> skinMatrices;
 };
 
 class IGeometryInterpreter : public Interpreter {
 public:
   virtual void OnLoad(boost::intrusive_ptr<Geometry> geom) = 0;
   virtual void OnUpdateGeometry(boost::intrusive_ptr<Geometry> geometry, bool updateMaterials) = 0;
+  virtual void OnUpdateSkinMatrices(const std::vector<Matrix4>& matrices) {}
   virtual void OnUnload() = 0;
   virtual void OnMove(const Vector3& position) = 0;
   virtual void OnRotate(const Quaternion& rotation) = 0;

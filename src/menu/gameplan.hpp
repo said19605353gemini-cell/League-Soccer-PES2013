@@ -1,67 +1,82 @@
 #ifndef _HPP_MENU_GAMEPLAN
 #define _HPP_MENU_GAMEPLAN
 
-#include <memory>
+#include <string>
+#include <vector>
 
 #include "../data/teamdata.hpp"
 #include "../onthepitch/match.hpp"
-#include "utils/database.hpp"
 #include "utils/gui2/page.hpp"
-#include "utils/gui2/widgets/button.hpp"
-#include "utils/gui2/widgets/frame.hpp"
-#include "utils/gui2/widgets/grid.hpp"
 #include "utils/gui2/widgets/image.hpp"
 #include "utils/gui2/widgets/root.hpp"
-#include "utils/gui2/widgets/slider.hpp"
 #include "utils/gui2/windowmanager.hpp"
-#include "widgets/gameplansubmenu.hpp"
-#include "widgets/planmap.hpp"
 
 using namespace blunted;
-
-struct TacticsSlider {
-  int id;
-  Gui2Slider* widget;
-  std::string tacticName;
-};
 
 class GamePlanPage : public Gui2Page {
 public:
   GamePlanPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~GamePlanPage();
 
-  void OnClose();
+  virtual void OnGainFocus() {}
+  virtual void Process();
+  virtual void ProcessWindowingEvent(WindowingEvent* event);
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event);
 
-  virtual void Deactivate();
-  virtual void Reactivate();
-
-  Vector3 GetButtonColor(int id);
-
-  void GoLineupMenu();
-  void LineupMenuOnClick(Gui2Button* button);
-  void SaveLineup();
-
-  void GoTacticsMenu();
-  void TacticsMenuOnChange(Gui2Slider* slider, int id);
-  void SaveTactics();
+  void ApplyFormationPreset(int presetIndex);
 
 protected:
-  int teamID;
+  struct TacticItem {
+    std::string key;
+    std::string label;
+    float value = 0.5f;
+  };
 
-  Gui2PlanMap* map;
-  Gui2Grid* grid;
-  Gui2Grid* gridNav;
-  Gui2Button* buttonLineup;
-  Gui2Button* buttonTactics;
+  void RenderCanvas();
+  void LoadTacticsList();
+  void CommitTacticsToTeam();
+  void ActivatePlayerSelection(int teamSlot, int playerIndex);
+  void CycleFormation();
+  void SwitchEditingTeam(int newTeamID);
+  void PerformAction(int actionIdx);
+  std::string ComputeFormationLabel(TeamData* td) const;
+  std::string ComputeTacticLabel(TeamData* td) const;
 
-  TeamData* teamData;
+  // Hit-testing helper storing drawn player node center & bounding rect (in 0..100%)
+  struct PlayerHitNode {
+    int teamSlot = 0;
+    int playerIdx = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+  };
 
-  GamePlanSubMenu* lineupMenu;
-  GamePlanSubMenu* tacticsMenu;
+  Gui2Image* canvas = nullptr;
+  int teamID = 0;
+  int formationPresetIdx = 0;
+  bool inLiveMatch = false;
+  bool canEditLineup = true;
 
-  std::vector<TacticsSlider> tacticsSliders;
+  TeamData* teamData = nullptr;
+  TeamData* sidesData[2] = {nullptr, nullptr};
 
-  std::unique_ptr<Database> namedb;
+  int selectedPlayerIdx = 0;
+  int swapArmedTeam = -1;
+  int swapArmedIdx = -1;
+  int hoveredSide = -1;
+  int hoveredPlayerIdx = -1;
+  int hoveredAction = -1;
+
+  bool tacticsOpen = false;
+  int tacticsRow = 0;
+  std::vector<TacticItem> tacticsItems;
+  std::string lastSwapMessage;
+  unsigned long lastSwapTime_ms = 0;
+
+  std::vector<PlayerHitNode> hitNodes;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
 };
 
 #endif

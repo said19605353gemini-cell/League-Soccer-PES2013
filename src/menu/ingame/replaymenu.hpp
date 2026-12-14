@@ -36,6 +36,7 @@ protected:
   bool autoRun;
   bool stayInReplay;
   bool slowMotion;
+  bool autoSlowMotion = false;
   bool closeWhenAutorunCompletes;
 
   Gui2Caption* timeLabel;

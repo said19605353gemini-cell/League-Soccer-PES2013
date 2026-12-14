@@ -166,8 +166,8 @@ void GraphicsLight_LightInterpreter::EnqueueShadowMap(
       map.texture->GetResource()->SetRenderer3D(renderer3D);
       // map.texture->GetResource()->CreateTexture(e_InternalPixelFormat_DepthComponent32,
       // e_PixelFormat_DepthComponent, 1024, 1024, false, false, false, true, true);
-      map.texture->GetResource()->CreateTexture(e_InternalPixelFormat_DepthComponent16,
-                                                e_PixelFormat_DepthComponent, 2048, 2048, false,
+      map.texture->GetResource()->CreateTexture(e_InternalPixelFormat_DepthComponent24,
+                                                e_PixelFormat_DepthComponent, 4096, 4096, false,
                                                 false, false, true, true);
       // map.texture->GetResource()->CreateTexture(e_InternalPixelFormat_DepthComponent16,
       // e_PixelFormat_DepthComponent, 4096, 4096, false, false, false, true, true); // filter on to

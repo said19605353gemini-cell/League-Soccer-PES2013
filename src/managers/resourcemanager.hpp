@@ -96,22 +96,19 @@ public:
 
   boost::intrusive_ptr<Resource<T>> FetchCopy(const std::string& filename,
                                               const std::string& newName, bool& alreadyThere) {
-    boost::intrusive_ptr<Resource<T>> resourceCopy;
-    if (resources.data.find(newName) != resources.data.end()) {
-      // Log(e_Warning, "ResourceManager", "FetchCopy", "Duplicate key '" + newName + "' - returning
-      // existing resource instead of copy (maybe just use Fetch() instead?)");
-      resourceCopy = Fetch(newName, false, true);
-    } else {
-      boost::intrusive_ptr<Resource<T>> resource = Fetch(filename, true, alreadyThere, true);
-
-      // todo: this lock is probably needed, but slows down everything very much.. find out why
-      resource->resourceMutex.lock();
-      resourceCopy = boost::intrusive_ptr<Resource<T>>(new Resource<T>(*resource, newName));
-      resource->resourceMutex.unlock();
-
-      Register(resourceCopy);
+    bool found = false;
+    boost::intrusive_ptr<Resource<T>> existing = Find(newName, found);
+    if (found) {
+      alreadyThere = true;
+      return existing;
     }
 
+    boost::intrusive_ptr<Resource<T>> resource = Fetch(filename, true, alreadyThere, true);
+    resource->resourceMutex.lock();
+    boost::intrusive_ptr<Resource<T>> resourceCopy(new Resource<T>(*resource, newName));
+    resource->resourceMutex.unlock();
+
+    Register(resourceCopy);
     return resourceCopy;
   }
 

@@ -1,9 +1,14 @@
 #include "teamselect.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include "../../main.hpp"
+#include "../../online/online_session.hpp"
+#include "../menuscene.hpp"
 #include "../pagefactory.hpp"
+#include "../pes13_ui.hpp"
 #include "utils/database.hpp"
 #include "utils/localization.hpp"
 
@@ -11,21 +16,8 @@ using namespace blunted;
 
 namespace {
 
-const char* kSelectorFallbackImage = "media/menu/league.png";
 constexpr unsigned long kMenuSmokeAdvanceDelay_ms = 250;
-
-std::string ResolveDatabaseImage(const std::string& relativePath) {
-  std::filesystem::path imageRoot = "databases/default";
-  if (!GetActiveSaveDirectory().empty())
-    imageRoot = std::filesystem::path("saves") / GetActiveSaveDirectory();
-
-  std::filesystem::path imagePath = imageRoot / relativePath;
-  if (!std::filesystem::exists(imagePath) &&
-      imageRoot != std::filesystem::path("databases/default")) {
-    imagePath = std::filesystem::path("databases/default") / relativePath;
-  }
-  return imagePath.generic_string();
-}
+constexpr int kVisibleStripTiles = 8;
 
 bool MenuSmokeQuickMatchEnabled() {
   return GetConfiguration()->GetBool("menu_smoke_test_quick_match", false);
@@ -39,333 +31,545 @@ bool MenuSmokeAutoQuickMatchEnabled() {
   return MenuSmokeQuickMatchEnabled() || MenuSmokeFullMatchEnabled();
 }
 
-int AddCompetitions(Gui2IconSelector* selector) {
-  /*
-  selector->AddEntry("1", "National teams",
-  "databases/default/images_competitions/nationalteams.png"); selector->AddEntry("2", "Premier
-  league", "databases/default/images_competitions/premierleague.png"); selector->AddEntry("3",
-  "Eredivisie", "databases/default/images_competitions/eredivisie.png"); selector->AddEntry("4",
-  "Bundesliga", "databases/default/images_competitions/bundesliga.png"); selector->AddEntry("5",
-  "LFP", "databases/default/images_competitions/lfp.png"); selector->AddEntry("6", "Serie A",
-  "databases/default/images_competitions/serie_a.png"); selector->AddEntry("7", "Ligue 1",
-  "databases/default/images_competitions/ligue1.png");
-  */
-  auto result = GetDB()->Query("select id, name, logo_url from leagues");
-  int competitionCount = 0;
-
-  for (unsigned int r = 0; r < result->data.size(); r++) {
-    int id = atoi(result->data.at(r).at(0).c_str());
-    std::string name = result->data.at(r).at(1).c_str();
-    std::string logo_url = result->data.at(r).at(2).c_str();
-
-    std::string logoPath = ResolveDatabaseImage(logo_url);
-    if (!std::filesystem::exists(logoPath))
-      logoPath = kSelectorFallbackImage;
-    selector->AddEntry(int_to_str(id), name, logoPath);
-    competitionCount++;
-  }
-
-  if (competitionCount == 0) {
-    selector->AddEntry("", TR("teamselect_none_comp"), kSelectorFallbackImage);
-  }
-
-  return competitionCount;
-}
-
-int AddTeams(Gui2IconSelector* selector, const std::string& competition_id) {
-  if (competition_id.empty()) {
-    selector->AddEntry("", TR("teamselect_none_team"), kSelectorFallbackImage);
-    return 0;
-  }
-
-  auto result =
-      GetDB()->Query("select id, name, logo_url from teams where league_id = " + competition_id +
-                     " order by name");
-  int teamCount = 0;
-
-  for (unsigned int r = 0; r < result->data.size(); r++) {
-    int id = atoi(result->data.at(r).at(0).c_str());
-    std::string name = result->data.at(r).at(1).c_str();
-    std::string logo_url = result->data.at(r).at(2).c_str();
-
-    std::string logoPath = ResolveDatabaseImage(logo_url);
-    if (!std::filesystem::exists(logoPath))
-      logoPath = kSelectorFallbackImage;
-    selector->AddEntry(int_to_str(id), name, logoPath);
-    teamCount++;
-  }
-
-  if (teamCount == 0) {
-    selector->AddEntry("", TR("teamselect_none_team"), kSelectorFallbackImage);
-  }
-
-  selector->Show();
-  return teamCount;
-}
-
 }  // namespace
 
 TeamSelectPage::TeamSelectPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData),
       autoAdvanceTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceStage(0) {
-  Gui2Frame* frame1 = new Gui2Frame(windowManager, "teamselect_frame1", 15, 24, 34, 52, true);
-  this->AddView(frame1);
-  frame1->Show();
+  isSelectable = true;
+  onlineFlow = pageData.properties->GetBool("isOnline");
 
-  frame2 = new Gui2Frame(windowManager, "teamselect_frame2", 51, 24, 34, 52, true);
-  this->AddView(frame2);
+  LoadLeagues();
+  // Default Home = Süper Lig (id=5 if available), Away = Premier League (id=1 if available)
+  for (int i = 0; i < static_cast<int>(leagues.size()); ++i) {
+    if (leagues[i].id == "5")
+      leagueIdx[0] = i;
+    if (leagues[i].id == "1")
+      leagueIdx[1] = i;
+  }
+  LoadTeamsForSide(0);
+  LoadTeamsForSide(1);
 
-  Gui2Caption* brandingNotice = new Gui2Caption(windowManager, "teamselect_brandingnotice", 19, 85,
-                                                28, 3, TR("teamselect_branding"));
-  this->AddView(brandingNotice);
-  brandingNotice->SetColor(Vector3(200, 200, 200));
-  brandingNotice->SetTransparency(0.6f);
-  brandingNotice->SetPosition(50.0f - brandingNotice->GetTextWidthPercent() * 0.5f, 85);
-  brandingNotice->Show();
+  if (onlineFlow) {
+    const auto rm = online::OnlineSession::GetInstance().GetCurrentRoom();
+    auto selectTeamByDbId = [&](int side, int dbTeamId) {
+      if (dbTeamId <= 0)
+        return;
+      auto res = GetDB()->Query(
+          "SELECT league_id FROM teams WHERE id = " + std::to_string(dbTeamId) + " LIMIT 1");
+      if (!res->data.empty()) {
+        const std::string wantLeague = res->data[0][0];
+        for (int li = 0; li < static_cast<int>(leagues.size()); ++li) {
+          if (leagues[li].id == wantLeague) {
+            leagueIdx[side] = li;
+            LoadTeamsForSide(side);
+            break;
+          }
+        }
+      }
+      const std::string target = std::to_string(dbTeamId);
+      for (int ti = 0; ti < static_cast<int>(teams[side].size()); ++ti) {
+        if (teams[side][ti].id == target) {
+          teamIdx[side] = ti;
+          break;
+        }
+      }
+    };
+    selectTeamByDbId(0, rm.hostTeamId);
+    selectTeamByDbId(1, rm.guestTeamId);
+    const int localSide = online::OnlineSession::GetInstance().GetLocalSideSelection();
+    stage = (localSide == 1) ? 3 : 1;
+  }
 
-  Gui2Caption* p1 =
-      new Gui2Caption(windowManager, "teamselect_caption_p1", 2, 2, 30, 3, TR("teamselect_home"));
-  p1->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  p2 = new Gui2Caption(windowManager, "teamselect_caption_p2", 2, 2, 30, 3, TR("teamselect_away"));
-  p2->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  Gui2Grid* grid1 = new Gui2Grid(windowManager, "teamselect_grid_team1", 2, 8, 30, 42);
-  grid2 = new Gui2Grid(windowManager, "teamselect_grid_team2", 2, 8, 30, 42);
-
-  competitionSelect1 = new Gui2IconSelector(windowManager, "teamselect_iconselector_competition1",
-                                            0, 0, 30, 18, TR("teamselect_competition"));
-  competitionSelect2 = new Gui2IconSelector(windowManager, "teamselect_iconselector_competition2",
-                                            0, 0, 30, 18, TR("teamselect_competition"));
-  teamSelect1 = new Gui2IconSelector(windowManager, "teamselect_iconselector_team1", 0, 0, 30, 18,
-                                     TR("teamselect_team"));
-  teamSelect2 = new Gui2IconSelector(windowManager, "teamselect_iconselector_team2", 0, 0, 30, 18,
-                                     TR("teamselect_team"));
-  buttonStart1 = new Gui2Button(windowManager, "teamselect_button_start1", 0, 0, 30, 3,
-                                TR("teamselect_confirm_home"));
-  buttonStart2 = new Gui2Button(windowManager, "teamselect_button_start2", 0, 0, 30, 3,
-                                TR("teamselect_confirm_away"));
-  Gui2Button* buttonBack = new Gui2Button(windowManager, "teamselect_button_back", 0, 0, 30, 3,
-                                          Localization::GetInstance().Translate("action_back"));
-
-  competitionSelect1->sig_OnClick.connect([this](...) { FocusTeamSelect1(); });
-  teamSelect1->sig_OnClick.connect([this](...) { FocusStart1(); });
-  buttonStart1->sig_OnClick.connect([this](...) { FocusCompetitionSelect2(); });
-  competitionSelect2->sig_OnClick.connect([this](...) { FocusTeamSelect2(); });
-  teamSelect2->sig_OnClick.connect([this](...) { FocusStart2(); });
-  buttonStart2->sig_OnClick.connect([this](...) { GoOptionsMenu(); });
-  buttonBack->sig_OnClick.connect([this](...) { StepBack(); });
-
-  competitionSelect1->sig_OnChange.connect([this](...) { SetupTeamSelect1(); });
-  competitionSelect2->sig_OnChange.connect([this](...) { SetupTeamSelect2(); });
-
-  frame1->AddView(p1);
-  p1->Show();
-  frame1->AddView(grid1);
-  grid1->AddView(competitionSelect1, 0, 0);
-  grid1->AddView(teamSelect1, 1, 0);
-  grid1->AddView(buttonStart1, 2, 0);
-  grid1->AddView(buttonBack, 3, 0);
-  grid1->UpdateLayout(0.5);
-  grid1->Show();
-
-  AddCompetitions(competitionSelect1);
-  SetupTeamSelect1();
-
-  frame2->AddView(p2);
-  p2->Show();
-  frame2->AddView(grid2);
-  grid2->AddView(competitionSelect2, 0, 0);
-  grid2->AddView(teamSelect2, 1, 0);
-  grid2->AddView(buttonStart2, 2, 0);
-  grid2->UpdateLayout(0.5);
-  grid2->Show();
-
-  AddCompetitions(competitionSelect2);
-  SetupTeamSelect2();
-
-  frame2->Show();
-
-  competitionSelect1->SetFocus();
+  canvas = new Gui2Image(windowManager, "image_pes13_teamselect", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
 
   SetActiveController(-1, true);
-
+  this->SetFocus();
   this->Show();
+  RenderCanvas();
 }
 
 TeamSelectPage::~TeamSelectPage() {
-  GetMenuTask()->SetActiveJoystickID(0);
-  GetMenuTask()->EnableKeyboard();
+  if (std::shared_ptr<MenuTask> menuTask = GetMenuTask()) {
+    menuTask->SetActiveJoystickID(0);
+    menuTask->EnableKeyboard();
+  }
+}
+
+void TeamSelectPage::LoadLeagues() {
+  leagues.clear();
+  auto result = GetDB()->Query(
+      "SELECT l.id, l.name, l.logo_url, "
+      "(SELECT COUNT(*) FROM teams t WHERE t.league_id = l.id) "
+      "FROM leagues l ORDER BY l.id");
+  for (unsigned int r = 0; r < result->data.size(); ++r) {
+    EntryItem e;
+    e.id = result->data[r][0];
+    e.name = result->data[r][1];
+    e.logoPath = pes13::ResolveDbImage(result->data[r][2]);
+    e.teamCount = atoi(result->data[r][3].c_str());
+    leagues.push_back(e);
+  }
+  if (leagues.empty()) {
+    leagues.push_back({"", TR("teamselect_none_comp"), "media/menu/league.png", 0});
+  }
+}
+
+void TeamSelectPage::LoadTeamsForSide(int side) {
+  teams[side].clear();
+  if (leagueIdx[side] < 0 || leagueIdx[side] >= static_cast<int>(leagues.size()) ||
+      leagues[leagueIdx[side]].id.empty()) {
+    teams[side].push_back({"", TR("teamselect_none_team"), "media/menu/league.png", 0});
+    teamIdx[side] = 0;
+    return;
+  }
+
+  const std::string& lgId = leagues[leagueIdx[side]].id;
+  auto result = GetDB()->Query(
+      "SELECT id, name, logo_url FROM teams WHERE league_id = " + lgId + " ORDER BY name");
+  for (unsigned int r = 0; r < result->data.size(); ++r) {
+    EntryItem e;
+    e.id = result->data[r][0];
+    e.name = result->data[r][1];
+    e.logoPath = pes13::ResolveDbImage(result->data[r][2]);
+    teams[side].push_back(e);
+  }
+  if (teams[side].empty()) {
+    teams[side].push_back({"", TR("teamselect_none_team"), "media/menu/league.png", 0});
+  }
+  teamIdx[side] = std::clamp(teamIdx[side], 0, static_cast<int>(teams[side].size()) - 1);
+  if (side == 1 && teams[1].size() > 1 && !teams[0].empty() &&
+      teams[1][teamIdx[1]].id == teams[0][teamIdx[0]].id) {
+    teamIdx[1] = (teamIdx[1] + 1) % static_cast<int>(teams[1].size());
+  }
+}
+
+void TeamSelectPage::MoveStripSelection(int delta) {
+  const int side = (stage >= 2) ? 1 : 0;
+  const bool pickingTeam = (stage == 1 || stage == 3);
+  const auto& list = pickingTeam ? teams[side] : leagues;
+  const int n = static_cast<int>(list.size());
+  if (n <= 0)
+    return;
+
+  if (pickingTeam) {
+    teamIdx[side] = ((teamIdx[side] + delta) % n + n) % n;
+  } else {
+    leagueIdx[side] = ((leagueIdx[side] + delta) % n + n) % n;
+    teamIdx[side] = 0;
+    LoadTeamsForSide(side);
+  }
+  windowManager->PlayHoverSound();
+  needsRedraw = true;
+}
+
+void TeamSelectPage::ConfirmStage() {
+  windowManager->PlayClickSound();
+  if (stage == 0) {
+    LoadTeamsForSide(0);
+    stage = 1;
+    needsRedraw = true;
+  } else if (stage == 1) {
+    stage = 2;
+    SetActiveController(1, true);
+    needsRedraw = true;
+  } else if (stage == 2) {
+    LoadTeamsForSide(1);
+    stage = 3;
+    needsRedraw = true;
+  } else {
+    GoOptionsMenu();
+  }
+}
+
+void TeamSelectPage::RenderCanvas() {
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  needsRedraw = false;
+
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene())
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+
+  const int activeSide = (stage >= 2) ? 1 : 0;
+  const bool activePickingTeam = (stage == 1 || stage == 3);
+  const auto& activeList = activePickingTeam ? teams[activeSide] : leagues;
+  const int activeSel = activePickingTeam ? teamIdx[activeSide] : leagueIdx[activeSide];
+  const int totalItems = static_cast<int>(activeList.size());
+  const int maxScroll = std::max(0, totalItems - kVisibleStripTiles);
+  if (activeSel < stripScrollOffset)
+    stripScrollOffset = activeSel;
+  if (activeSel >= stripScrollOffset + kVisibleStripTiles)
+    stripScrollOffset = activeSel - kVisibleStripTiles + 1;
+  stripScrollOffset = std::clamp(stripScrollOffset, 0, maxScroll);
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    const int W = dst->w;
+    const int H = dst->h;
+    pes13::ClearSurface(dst, 6, 12, 24, 255);
+    pes13::BlitImage(dst, "media/menu/backgrounds/stadium01.png", {0, 0, W, H}, false, 255);
+    pes13::DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx);
+
+    // Top-right current step indicator
+    const std::string stepLabel =
+        activePickingTeam ? TR("pes13_select_team") : TR("pes13_select_league");
+    pes13::DrawBevelPill(dst,
+                         {static_cast<int>(W * 0.72f), static_cast<int>(H * 0.032f),
+                          static_cast<int>(W * 0.245f), static_cast<int>(H * 0.050f)},
+                         {34, 48, 72, 220}, {12, 18, 30, 235}, {0, 198, 255, 225}, 1);
+    pes13::DrawTextUTF8(dst, font, stepLabel, static_cast<int>(W * 0.842f),
+                        static_cast<int>(H * 0.038f), std::max(12, static_cast<int>(H * 0.028f)),
+                        {228, 242, 255, 255}, static_cast<int>(W * 0.22f), true, true);
+
+    // Two center dark-charcoal cards (İÇ SAHA left, DEPLASMAN right)
+    const float cardXs[2] = {0.205f, 0.515f};
+    const float cardWFrac = 0.280f;
+    const int cardY = static_cast<int>(H * 0.145f);
+    const int cardH = static_cast<int>(H * 0.555f);
+
+    for (int side = 0; side < 2; ++side) {
+      const int cx = static_cast<int>(W * cardXs[side]);
+      const int cw = static_cast<int>(W * cardWFrac);
+      const bool isSideActive = (side == activeSide);
+      const bool showingTeam = (side == 0) ? (stage >= 1) : (stage >= 3);
+
+      const EntryItem& lg =
+          leagues[std::clamp(leagueIdx[side], 0, static_cast<int>(leagues.size()) - 1)];
+      const EntryItem& tm =
+          teams[side][std::clamp(teamIdx[side], 0, static_cast<int>(teams[side].size()) - 1)];
+      const EntryItem& shown = showingTeam ? tm : lg;
+
+      // Dark charcoal body matching Screenshot 2
+      pes13::FillRectAlpha(dst, {cx, cardY, cw, cardH}, 28, 30, 34, isSideActive ? 236 : 210);
+      pes13::DrawRectBorder(dst, {cx, cardY, cw, cardH}, isSideActive ? 2 : 1,
+                            isSideActive ? 140 : 62, isSideActive ? 210 : 68,
+                            isSideActive ? 255 : 78, 240);
+
+      // Perforated top header bar
+      const int hdrH = std::max(28, static_cast<int>(cardH * 0.115f));
+      pes13::DrawGradientV(dst, {cx + 1, cardY + 1, cw - 2, hdrH}, {54, 58, 66, 250},
+                           {28, 30, 35, 250});
+      pes13::DrawDotPattern(dst, {cx + 2, cardY + 2, cw - 4, hdrH - 4}, 6, 1, 86, 92, 102, 70);
+      pes13::BlitImage(dst, lg.logoPath, {cx + 12, cardY + 5, hdrH - 10, hdrH - 10}, true, 255);
+      pes13::DrawTextUTF8(dst, font, shown.name, cx + hdrH + 10, cardY + 7,
+                          std::max(13, hdrH - 15), {248, 250, 255, 255}, cw - hdrH - 22, false,
+                          true);
+
+      // Sub-banner: İÇ SAHA / DEPLASMAN
+      const int subY = cardY + hdrH + 2;
+      const int subH = std::max(20, static_cast<int>(cardH * 0.082f));
+      pes13::FillRectAlpha(dst, {cx + 1, subY, cw - 2, subH}, 20, 22, 26, 245);
+      pes13::DrawTextUTF8(dst, font, TR(side == 0 ? "pes13_home_tag" : "pes13_away_tag"),
+                          cx + (side == 0 ? 14 : cw - 120), subY + 4, std::max(11, subH - 9),
+                          side == 0 ? SDL_Color{255, 210, 64, 255}
+                                    : SDL_Color{225, 232, 242, 255},
+                          cw - 24, false, true);
+
+      // Large crisp square crest showcase
+      const int boxSz = std::min(static_cast<int>(cw * 0.56f), static_cast<int>(cardH * 0.45f));
+      const int boxX = cx + (cw - boxSz) / 2;
+      const int boxY = subY + subH + static_cast<int>(cardH * 0.045f);
+      if (showingTeam) {
+        pes13::DrawBevelPill(dst, {boxX, boxY, boxSz, boxSz}, {14, 28, 52, 245}, {8, 16, 30, 250},
+                             {88, 158, 228, 220}, 2);
+      } else {
+        pes13::FillRectAlpha(dst, {boxX, boxY, boxSz, boxSz}, 244, 246, 250, 255);
+        pes13::DrawRectBorder(dst, {boxX, boxY, boxSz, boxSz}, 2, 190, 200, 215, 255);
+      }
+      const int pad = std::max(6, boxSz / 11);
+      pes13::BlitImage(dst, shown.logoPath,
+                       {boxX + pad, boxY + pad, boxSz - 2 * pad, boxSz - 2 * pad}, true, 255);
+
+      // Club count / League subtitle line
+      const int infoY = boxY + boxSz + static_cast<int>(cardH * 0.045f);
+      pes13::FillRectAlpha(dst, {cx + 10, infoY - 4, cw - 20, 1}, 75, 80, 92, 180);
+      const std::string infoText =
+          showingTeam ? lg.name : TRF("pes13_clubs_count", {std::to_string(lg.teamCount)});
+      pes13::DrawTextUTF8(dst, font, infoText, cx + cw / 2, infoY + 2,
+                          std::max(12, static_cast<int>(cardH * 0.055f)),
+                          {235, 240, 248, 255}, cw - 24, true, true);
+
+      // Bottom Kulüp / Lig toggle buttons inside card
+      const int pillY = cardY + cardH - static_cast<int>(cardH * 0.145f);
+      const int pillH = std::max(22, static_cast<int>(cardH * 0.105f));
+      const int pillW = (cw - 30) / 2;
+      const bool clubPillActive = isSideActive && activePickingTeam;
+      const bool leaguePillActive = isSideActive && !activePickingTeam;
+      pes13::DrawBevelPill(
+          dst, {cx + 10, pillY, pillW, pillH},
+          clubPillActive ? SDL_Color{28, 108, 198, 240} : SDL_Color{40, 44, 52, 235},
+          clubPillActive ? SDL_Color{14, 56, 114, 245} : SDL_Color{22, 24, 28, 240},
+          clubPillActive ? SDL_Color{0, 212, 255, 255} : SDL_Color{76, 82, 94, 220}, 1);
+      pes13::DrawTextUTF8(dst, font, TR("pes13_club_tab"), cx + 10 + pillW / 2, pillY + 4,
+                          std::max(11, pillH - 9), {242, 248, 255, 255}, pillW - 8, true, true);
+
+      pes13::DrawBevelPill(
+          dst, {cx + 20 + pillW, pillY, pillW, pillH},
+          leaguePillActive ? SDL_Color{28, 108, 198, 240} : SDL_Color{40, 44, 52, 235},
+          leaguePillActive ? SDL_Color{14, 56, 114, 245} : SDL_Color{22, 24, 28, 240},
+          leaguePillActive ? SDL_Color{0, 212, 255, 255} : SDL_Color{76, 82, 94, 220}, 1);
+      pes13::DrawTextUTF8(dst, font, TR("pes13_league_tab"), cx + 20 + pillW + pillW / 2,
+                          pillY + 4, std::max(11, pillH - 9), {242, 248, 255, 255}, pillW - 8,
+                          true, true);
+
+      if (!isSideActive) {
+        pes13::FillRectAlpha(dst, {cx, cardY, cw, cardH}, 8, 10, 14, 105);
+      }
+    }
+
+    // Bottom horizontal square logo strip (matches Screenshot 2)
+    const int stripY = static_cast<int>(H * 0.745f);
+    const int stripH = static_cast<int>(H * 0.175f);
+    pes13::FillRectAlpha(dst, {0, stripY - 6, W, H - (stripY - 6)}, 4, 8, 16, 200);
+
+    const int visibleCount = std::min(kVisibleStripTiles, totalItems);
+    const int tileSz = std::min(stripH - 12, static_cast<int>((W * 0.90f) / kVisibleStripTiles) - 12);
+    const int gap = std::max(10, static_cast<int>(W * 0.014f));
+    const int totalStripW = visibleCount * tileSz + std::max(0, visibleCount - 1) * gap;
+    const int startX = (W - totalStripW) / 2;
+
+    for (int vis = 0; vis < visibleCount; ++vis) {
+      const int idx = stripScrollOffset + vis;
+      const int tx = startX + vis * (tileSz + gap);
+      const int ty = stripY + (stripH - tileSz) / 2;
+      const bool sel = (idx == activeSel);
+      const bool hov = (idx == hoveredStripSlot);
+
+      if (sel) {
+        pes13::FillRectAlpha(dst, {tx - 4, ty - 4, tileSz + 8, tileSz + 8}, 0, 198, 255, 215);
+      } else if (hov) {
+        pes13::FillRectAlpha(dst, {tx - 3, ty - 3, tileSz + 6, tileSz + 6}, 140, 215, 255, 165);
+      }
+
+      if (activePickingTeam) {
+        pes13::FillRectAlpha(dst, {tx, ty, tileSz, tileSz}, sel ? 20 : 12, sel ? 38 : 22,
+                             sel ? 68 : 42, 245);
+        pes13::DrawRectBorder(dst, {tx, ty, tileSz, tileSz}, sel ? 2 : 1, sel ? 255 : 70,
+                              sel ? 255 : 95, sel ? 255 : 130, 240);
+      } else {
+        pes13::FillRectAlpha(dst, {tx, ty, tileSz, tileSz}, sel ? 248 : 210, sel ? 250 : 214,
+                             sel ? 252 : 220, sel ? 255 : 220);
+        pes13::DrawRectBorder(dst, {tx, ty, tileSz, tileSz}, sel ? 2 : 1, 255, 255, 255, 250);
+      }
+      const int pad = std::max(5, tileSz / 12);
+      pes13::BlitImage(dst, activeList[idx].logoPath,
+                       {tx + pad, ty + pad, tileSz - 2 * pad, tileSz - 2 * pad}, true,
+                       sel ? 255 : (hov ? 240 : 185));
+    }
+
+    // Pagination dots at very bottom center
+    if (totalItems > 1) {
+      const int dotGap = 14;
+      const int dotsW = (totalItems - 1) * dotGap;
+      const int dStartX = (W - dotsW) / 2;
+      const int dY = static_cast<int>(H * 0.955f);
+      for (int i = 0; i < totalItems; ++i) {
+        const bool sel = (i == activeSel);
+        pes13::DrawCircleFilled(dst, dStartX + i * dotGap, dY, sel ? 4 : 3,
+                                sel ? SDL_Color{255, 255, 255, 255} : SDL_Color{90, 98, 114, 210});
+      }
+    }
+  });
 }
 
 void TeamSelectPage::Process() {
   Gui2Page::Process();
 
-  if (!MenuSmokeAutoQuickMatchEnabled()) {
-    return;
-  }
-
-  if (EnvironmentManager::GetInstance().GetTime_ms() <
-      autoAdvanceTime_ms + kMenuSmokeAdvanceDelay_ms) {
-    return;
-  }
-
-  if (autoAdvanceStage == 0) {
-    if (!p2->IsVisible()) {
-      printf("[menu-smoke] Team select ready, revealing CPU opponent selection\n");
-      FocusCompetitionSelect2();
+  if (MenuSmokeAutoQuickMatchEnabled()) {
+    if (EnvironmentManager::GetInstance().GetTime_ms() >=
+        autoAdvanceTime_ms + kMenuSmokeAdvanceDelay_ms) {
+      if (autoAdvanceStage == 0) {
+        stage = 2;
+        autoAdvanceStage = 1;
+        autoAdvanceTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
+        needsRedraw = true;
+        return;
+      }
+      if (autoAdvanceStage == 1) {
+        autoAdvanceStage = 2;
+        GoOptionsMenu();
+        return;
+      }
     }
-    autoAdvanceStage = 1;
-    autoAdvanceTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  }
+
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+    if (nowHoverMusic)
+      windowManager->PlayHoverSound();
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
     return;
   }
 
-  if (autoAdvanceStage == 1) {
-    if (teamSelect1->GetSelectedEntryID().empty() || teamSelect2->GetSelectedEntryID().empty()) {
-      printf("[menu-smoke] Team select is waiting for valid team data\n");
+  // Hit test bottom horizontal strip tiles in pixel coordinates
+  const int activeSide = (stage >= 2) ? 1 : 0;
+  const bool activePickingTeam = (stage == 1 || stage == 3);
+  const auto& activeList = activePickingTeam ? teams[activeSide] : leagues;
+  const int totalItems = static_cast<int>(activeList.size());
+  const int visibleCount = std::min(kVisibleStripTiles, totalItems);
+
+  int newHoverTile = -1;
+  if (mouse.inBounds && visibleCount > 0 && mouse.y >= 74.0f && mouse.y <= 93.0f) {
+    const float tileSpan = 90.0f / static_cast<float>(kVisibleStripTiles);
+    const float totalW = visibleCount * tileSpan;
+    const float startX = 50.0f - totalW * 0.5f;
+    if (mouse.x >= startX && mouse.x <= startX + totalW) {
+      const int vis = static_cast<int>((mouse.x - startX) / tileSpan);
+      if (vis >= 0 && vis < visibleCount)
+        newHoverTile = stripScrollOffset + vis;
+    }
+  }
+  if (newHoverTile != hoveredStripSlot) {
+    hoveredStripSlot = newHoverTile;
+    if (hoveredStripSlot >= 0) {
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+
+  if (mouse.clicked) {
+    if (newHoverTile >= 0) {
+      if (activePickingTeam) {
+        teamIdx[activeSide] = newHoverTile;
+      } else {
+        leagueIdx[activeSide] = newHoverTile;
+        teamIdx[activeSide] = 0;
+        LoadTeamsForSide(activeSide);
+      }
+      ConfirmStage();
       return;
     }
 
-    autoAdvanceStage = 2;
-    printf("[menu-smoke] Team select confirmed, opening match options\n");
-    GoOptionsMenu();
-  }
-}
-
-void TeamSelectPage::FocusTeamSelect1() {
-  if (!teamSelect1->GetSelectedEntryID().empty()) {
-    teamSelect1->SetFocus();
-  }
-}
-
-void TeamSelectPage::FocusStart1() {
-  if (!teamSelect1->GetSelectedEntryID().empty()) {
-    buttonStart1->SetFocus();
-  }
-}
-
-void TeamSelectPage::FocusCompetitionSelect2() {
-  if (teamSelect1->GetSelectedEntryID().empty()) {
-    return;
+    // Click inside Home card (x 20.5..48.5, y 14.5..70) or Away card (x 51.5..79.5)
+    for (int side = 0; side < 2; ++side) {
+      const float cx = (side == 0) ? 20.5f : 51.5f;
+      if (pes13::HitRect(mouse, cx, 14.5f, 28.0f, 55.5f)) {
+        // Check if clicking the [Lig] right-side pill vs [Kulüp] left-side pill
+        const bool clickRightPill = (mouse.x >= cx + 14.0f && mouse.y >= 61.0f);
+        if (side == 0) {
+          stage = clickRightPill ? 0 : 1;
+        } else {
+          stage = clickRightPill ? 2 : 3;
+          SetActiveController(1, true);
+        }
+        windowManager->PlayClickSound();
+        needsRedraw = true;
+        return;
+      }
+    }
   }
 
-  p2->Show();
-  grid2->Show();
-  frame2->Show();
-
-  competitionSelect2->SetFocus();
-
-  SetActiveController(1, true);
-}
-
-void TeamSelectPage::FocusTeamSelect2() {
-  if (!teamSelect2->GetSelectedEntryID().empty()) {
-    teamSelect2->SetFocus();
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  if (needsRedraw || now_ms >= lastEqTick_ms + 150) {
+    RenderCanvas();
   }
-}
-
-void TeamSelectPage::FocusStart2() {
-  if (!teamSelect2->GetSelectedEntryID().empty()) {
-    buttonStart2->SetFocus();
-  }
-}
-
-void TeamSelectPage::SetupTeamSelect1() {
-  teamSelect1->ClearEntries();
-  AddTeams(teamSelect1, competitionSelect1->GetSelectedEntryID());
-  UpdateReadyButtons();
-}
-
-void TeamSelectPage::SetupTeamSelect2() {
-  teamSelect2->ClearEntries();
-  const int teamCount = AddTeams(teamSelect2, competitionSelect2->GetSelectedEntryID());
-  if (teamCount > 1 && teamSelect2->GetSelectedEntryID() == teamSelect1->GetSelectedEntryID()) {
-    teamSelect2->SetSelectedEntryIndex(1);
-  }
-  UpdateReadyButtons();
-
-  // hax lol, well doesn't seem to work :(
-  /*
-  teamSelect2->Process();
-  WindowingEvent *right = new WindowingEvent();
-  right->SetDirection(Vector3(1, 0, 0));
-  teamSelect2->ProcessWindowingEvent(right);
-  delete right;
-  */
-}
-
-void TeamSelectPage::UpdateReadyButtons() {
-  buttonStart1->SetActive(!teamSelect1->GetSelectedEntryID().empty());
-  buttonStart2->SetActive(!teamSelect2->GetSelectedEntryID().empty());
 }
 
 void TeamSelectPage::GoOptionsMenu() {
-  if (teamSelect1->GetSelectedEntryID().empty() || teamSelect2->GetSelectedEntryID().empty()) {
+  const std::string id1 =
+      (!teams[0].empty() && teamIdx[0] < static_cast<int>(teams[0].size()))
+          ? teams[0][teamIdx[0]].id
+          : "";
+  const std::string id2 =
+      (!teams[1].empty() && teamIdx[1] < static_cast<int>(teams[1].size()))
+          ? teams[1][teamIdx[1]].id
+          : "";
+  if (id1.empty() || id2.empty())
+    return;
+
+  GetMenuTask()->SetTeamIDs(id1, id2);
+  if (MenuSmokeAutoQuickMatchEnabled()) {
+    printf("[menu-smoke] Selected fixture: team %s vs team %s\n", id1.c_str(), id2.c_str());
+  }
+
+  if (onlineFlow) {
+    const int localSide = online::OnlineSession::GetInstance().GetLocalSideSelection();
+    if (localSide == -1) {
+      online::OnlineSession::GetInstance().UpdateMyTeamAsync(std::atoi(id1.c_str()));
+    } else if (localSide == 1) {
+      online::OnlineSession::GetInstance().UpdateMyTeamAsync(std::atoi(id2.c_str()));
+    }
+    this->Exit();
+    Properties properties;
+    windowManager->GetPageFactory()->CreatePage((int)e_PageID_LoadingMatch, properties, 0);
+    delete this;
     return;
   }
 
-  GetMenuTask()->SetTeamIDs(teamSelect1->GetSelectedEntryID(), teamSelect2->GetSelectedEntryID());
-  if (MenuSmokeAutoQuickMatchEnabled()) {
-    printf("[menu-smoke] Selected fixture: team %s vs team %s\n",
-           teamSelect1->GetSelectedEntryID().c_str(), teamSelect2->GetSelectedEntryID().c_str());
-  }
-  // printf("teams: %i vs %i\n", atoi(teamSelect1->GetSelectedEntryID().c_str()),
-  // atoi(teamSelect2->GetSelectedEntryID().c_str()));
-
   this->Exit();
-
   Properties properties;
   windowManager->GetPageFactory()->CreatePage((int)e_PageID_MatchOptions, properties, 0);
-
   delete this;
 }
 
 void TeamSelectPage::StepBack() {
-  // Mirrors the Escape key walk in ProcessWindowingEvent() so the visible
-  // "Back" button behaves identically: step up one focus level, and leave the
-  // page (to ControllerSelect) when already at the first selection.
-  Gui2View* focus = windowManager->GetFocus();
-  if (focus == competitionSelect1) {
-    GoBack();
-  } else if (focus == teamSelect1) {
-    windowManager->SetFocus(competitionSelect1);
-  } else if (focus == buttonStart1) {
-    windowManager->SetFocus(teamSelect1);
-  } else if (focus == competitionSelect2) {
-    windowManager->SetFocus(buttonStart1);
-    p2->Hide();
-    grid2->Hide();
-    frame2->Hide();
-    SetActiveController(-1, true);
-  } else if (focus == teamSelect2) {
-    windowManager->SetFocus(competitionSelect2);
-  } else if (focus == buttonStart2) {
-    windowManager->SetFocus(teamSelect2);
+  windowManager->PlayClickSound();
+  if (stage > 0) {
+    stage--;
+    if (stage < 2)
+      SetActiveController(-1, true);
+    needsRedraw = true;
   } else {
     GoBack();
   }
 }
 
-void TeamSelectPage::ProcessWindowingEvent(WindowingEvent* event) {
-  if (event->IsEscape()) {
-    if (windowManager->GetFocus() == competitionSelect1) {
-      Gui2Page::ProcessWindowingEvent(event);
-    } else if (windowManager->GetFocus() == teamSelect1) {
-      windowManager->SetFocus(competitionSelect1);
-    } else if (windowManager->GetFocus() == buttonStart1) {
-      windowManager->SetFocus(teamSelect1);
-    } else if (windowManager->GetFocus() == competitionSelect2) {
-      windowManager->SetFocus(buttonStart1);
-
-      p2->Hide();
-      grid2->Hide();
-      frame2->Hide();
-
-      SetActiveController(-1, true);
-
-    } else if (windowManager->GetFocus() == teamSelect2) {
-      windowManager->SetFocus(competitionSelect2);
-    } else if (windowManager->GetFocus() == buttonStart2) {
-      windowManager->SetFocus(teamSelect2);
-    }
+void TeamSelectPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  if (event->GetKeyOnce(SDLK_m)) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    event->Accept();
+    return;
   }
+  event->Ignore();
+}
+
+void TeamSelectPage::ProcessWindowingEvent(WindowingEvent* event) {
+  if (event->IsTabNext() || event->IsTabPrev()) {
+    MoveStripSelection(event->IsTabNext() ? 1 : -1);
+    event->Accept();
+    return;
+  }
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[0]) > 0.5f) {
+    MoveStripSelection(dir.coords[0] > 0.5f ? 1 : -1);
+    event->Accept();
+    return;
+  }
+  if (fabs(dir.coords[1]) > 0.5f) {
+    // Up/Down toggles between League and Club tab for the active side
+    if (stage == 0 || stage == 2)
+      stage += 1;
+    else if (stage == 1 || stage == 3)
+      stage -= 1;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    ConfirmStage();
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    StepBack();
+    event->Accept();
+    return;
+  }
+  event->Ignore();
 }

@@ -1,8 +1,13 @@
 #include "matchdata.hpp"
 
-MatchData::MatchData(int team1DatabaseID, int team2DatabaseID) {
-  teamData[0] = std::make_unique<TeamData>(team1DatabaseID);
-  teamData[1] = std::make_unique<TeamData>(team2DatabaseID);
+MatchData::MatchData(int team1DatabaseID, int team2DatabaseID,
+                     std::unique_ptr<TeamData> preTeam1, std::unique_ptr<TeamData> preTeam2) {
+  teamData[0] = (preTeam1 && preTeam1->GetDatabaseID() == team1DatabaseID)
+                    ? std::move(preTeam1)
+                    : std::make_unique<TeamData>(team1DatabaseID);
+  teamData[1] = (preTeam2 && preTeam2->GetDatabaseID() == team2DatabaseID)
+                    ? std::move(preTeam2)
+                    : std::make_unique<TeamData>(team2DatabaseID);
 
   goalCount[0] = 0;
   goalCount[1] = 0;

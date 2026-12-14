@@ -5,6 +5,7 @@
 #include "../utils.hpp"
 #include "base/properties.hpp"
 #include "defines.hpp"
+#include "pes13_cards.hpp"
 
 enum e_PlayerCondition {
   e_PlayerCondition_Terrible = 0,  // ⬇️ Purple (-9%)
@@ -44,6 +45,19 @@ public:
   std::string GetHairColor() { return hairColor; }
   float GetHeight() { return height; }
 
+  uint32_t GetSkillCardMask() const { return skillCardMask; }
+  uint32_t GetPlayingStyleMask() const { return playingStyleMask; }
+  bool HasSkillCard(SkillCard card) const { return (skillCardMask & SkillBit(card)) != 0; }
+  bool HasPlayingStyle(PlayingStyleCard style) const {
+    return (playingStyleMask & PlayingStyleBit(style)) != 0;
+  }
+  std::vector<SkillCard> GetSkillCards() const { return SkillCardsFromMask(skillCardMask); }
+  std::vector<PlayingStyleCard> GetPlayingStyles() const {
+    return PlayingStylesFromMask(playingStyleMask);
+  }
+  void SetSkillCardMask(uint32_t mask) { skillCardMask = mask; }
+  void SetPlayingStyleMask(uint32_t mask) { playingStyleMask = mask; }
+
 protected:
   int databaseID;
   std::string firstName;
@@ -57,6 +71,8 @@ protected:
   std::string hairStyle;
   std::string hairColor;
   float height;
+  uint32_t skillCardMask = 0;
+  uint32_t playingStyleMask = 0;
 };
 
 #endif

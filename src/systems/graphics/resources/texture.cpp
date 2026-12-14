@@ -90,6 +90,21 @@ void Texture::UpdateTexture(SDL_Surface* image, bool alpha, bool mipmaps) {
   // updateTexture->Wait();
 }
 
+void Texture::UploadMipChain(SDL_Surface* image, const std::vector<Surface::MipLevel>& mips,
+                             e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat,
+                             bool alpha) {
+  assert(renderer3D);
+  assert(textureID != -1);
+
+  if (!image)
+    return;
+  bool _alpha = alpha || SDL_ISPIXELFORMAT_ALPHA(image->format->format);
+  boost::intrusive_ptr<Renderer3DMessage_UploadTextureWithMips> uploadMsg(
+      new Renderer3DMessage_UploadTextureWithMips(textureID, image, mips, internalPixelFormat,
+                                                  pixelFormat, _alpha));
+  renderer3D->messageQueue.PushMessage(uploadMsg);
+}
+
 void Texture::SetID(int value) {
   textureID = value;
 }

@@ -3,6 +3,7 @@
 
 #include "../view.hpp"
 #include "button.hpp"
+#include "frame.hpp"
 #include "grid.hpp"
 #include "image.hpp"
 
@@ -40,7 +41,7 @@ protected:
   std::vector<PulldownEntry> entries;
   int selectedEntry;
 
-  Gui2Image* bg;
+  Gui2Frame* bg;
   Gui2Grid* grid;
 
   bool pulledDown;

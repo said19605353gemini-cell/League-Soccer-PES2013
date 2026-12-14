@@ -1,14 +1,10 @@
 #ifndef _HPP_MENU_MATCHOPTIONS
 #define _HPP_MENU_MATCHOPTIONS
 
-#include "utils/gui2/widgets/button.hpp"
-#include "utils/gui2/widgets/frame.hpp"
-#include "utils/gui2/widgets/grid.hpp"
-#include "utils/gui2/widgets/iconselector.hpp"
+#include <string>
+
 #include "utils/gui2/widgets/image.hpp"
-#include "utils/gui2/widgets/menu.hpp"
 #include "utils/gui2/widgets/root.hpp"
-#include "utils/gui2/widgets/slider.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
 using namespace blunted;
@@ -18,17 +14,57 @@ public:
   MatchOptionsPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~MatchOptionsPage();
 
+  virtual void OnGainFocus() {}
   virtual void Process();
-  void GoLoadingMatchPage();
+  virtual void ProcessWindowingEvent(WindowingEvent* event);
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event);
 
-  Gui2Button* buttonStart;
+  void GoLoadingMatchPage();
+  void OpenGamePlan(int teamSlot);
 
 protected:
-  void UpdateMatchDurationCaption();
-  void UpdateDifficultyCaption();
+  enum class DrawerMode {
+    None = 0,
+    Ball = 1,
+    Stadium = 2,
+    Settings = 3,
+  };
 
-  Gui2Slider* difficultySlider;
-  Gui2Slider* matchDurationSlider;
+  void SaveOptionsToConfig();
+  void RenderCanvas();
+  void ActivateDockItem(int index);
+  void StepSettingRow(int row, int delta);
+  std::string ResolveKitTexturePath(int teamSlot) const;
+  std::string QueryLeagueNameForTeam(int teamDbId) const;
+
+  Gui2Image* canvas = nullptr;
+
+  float difficulty = 0.5f;
+  float matchDurationMinutes = 10.0f;
+  int timeOfDay = 0;   // 0..2
+  int weather = 0;     // 0..2
+  int stadium = 0;     // 0..5
+  int ball = 0;        // 0..4
+  int commentary = 0;  // 0..3 (auto, tr, en, off)
+  int homeKit = 1;     // 1..3
+  int awayKit = 0;     // 0=auto, 1..3
+  bool homeReady = true;
+  bool awayReady = false;
+
+  std::string homeLeagueName;
+  std::string awayLeagueName;
+
+  int dockIndex = 4;  // Default center Kickoff ("BAŞLAMA VURUŞU")
+  int hoveredDock = -1;
+  bool hoveredBack = false;
+  DrawerMode drawer = DrawerMode::None;
+  int drawerRow = 0;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  unsigned long lastEqTick_ms = 0;
+  bool needsRedraw = true;
+
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;
 };

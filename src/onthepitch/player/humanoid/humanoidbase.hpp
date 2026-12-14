@@ -5,6 +5,7 @@
 #include "../../../utils.hpp"
 #include "../../AIsupport/mentalimage.hpp"
 #include "animcollection.hpp"
+#include "humanoid_ik.hpp"
 #include "base/math/vector3.hpp"
 #include "scene/scene3d/node.hpp"
 
@@ -202,6 +203,7 @@ public:
   void PrepareFullbodyModel(std::map<Vector3, Vector3>& colorCoords);
   void UpdateFullbodyNodes();
   bool NeedsModelUpdate();
+  bool UsesGpuSkinning() const { return usesGpuSkinning; }
   void UpdateFullbodyModel(bool updateSrc = false);
 
   virtual void Process();
@@ -320,6 +322,15 @@ protected:
   radian ForceIntoPreferredDirectionAngle(radian angle) const;
 
   boost::intrusive_ptr<Node> fullbodyNode;
+  bool usesGpuSkinning = false;
+  std::vector<int> gltfJointRetargetMap;
+  std::vector<Matrix4> gpuSkinMatrices;
+  HumanoidIKIndices ikIndices;
+  const Animation* lastBlendedAnim = nullptr;
+  unsigned long animBlendElapsed_ms = 120;
+  unsigned long lastBlendTimestamp_ms = 0;
+  std::vector<IKPoseJoint> blendFromPose;
+  std::vector<IKPoseJoint> prevFinalPose;
   std::vector<FloatArray> uniqueFullbodyMesh;
   std::vector<std::vector<WeightedVertex>> weightedVerticesVec;  // < subgeoms < vertices > >
   unsigned int fullbodySubgeomCount;

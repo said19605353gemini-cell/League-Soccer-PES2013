@@ -1,0 +1,20 @@
+{
+  "modName": "FIFA 27 Community Balance Example",
+  "version": "1.0",
+  "enabled": false,
+  "playerOverrides": [
+    {
+      "playerId": 0,
+      "matchName": "Arda Guler",
+      "baseStatScale": 1.03,
+      "stats": {
+        "technique_dribble": 0.91,
+        "mental_vision": 0.90,
+        "physical_shotpower": 0.84
+      },
+      "skill_cards": "S01,S02,S05,S07,S11",
+      "style_cards": "P01,P06,P09,P14"
+    }
+  ]
+}
+

@@ -1,6 +1,9 @@
 #ifndef _HPP_GUI2_MENUTASK
 #define _HPP_GUI2_MENUTASK
 
+#include <memory>
+
+#include "../data/teamdata.hpp"
 #include "../gamedefines.hpp"
 #include "ingame/gamepage.hpp"
 #include "scene/scene3d/scene3d.hpp"
@@ -31,7 +34,7 @@ struct SideSelection {
 struct QueuedFixture {
   QueuedFixture() {
     team1KitNum = 1;
-    team2KitNum = 2;
+    team2KitNum = 0;  // 0 = Auto clash resolution
     matchData = 0;
   }
   std::vector<SideSelection> sides;  // queued match fixture
@@ -80,6 +83,10 @@ public:
   const std::vector<SideSelection> GetControllerSetup() { return queuedFixture.GetData().sides; }
   void SetTeamIDs(const std::string& id1, const std::string& id2) {
     queuedFixture.Lock();
+    if (queuedFixture->teamID1 != id1)
+      preMatchTeams[0].reset();
+    if (queuedFixture->teamID2 != id2)
+      preMatchTeams[1].reset();
     queuedFixture->teamID1 = id1;
     queuedFixture->teamID2 = id2;
     queuedFixture.Unlock();
@@ -90,11 +97,38 @@ public:
     else
       return atoi(queuedFixture.GetData().teamID2.c_str());
   }
+  void SetTeamKitNum(int teamSlot, int kitNum) {
+    queuedFixture.Lock();
+    if (teamSlot == 0)
+      queuedFixture->team1KitNum = kitNum;
+    else
+      queuedFixture->team2KitNum = kitNum;
+    queuedFixture.Unlock();
+  }
   int GetTeamKitNum(int teamID) {
     if (teamID == 0)
       return queuedFixture.GetData().team1KitNum;
     else
       return queuedFixture.GetData().team2KitNum;
+  }
+  TeamData* GetPreMatchTeamData(int teamSlot) {
+    if (teamSlot < 0 || teamSlot > 1)
+      return nullptr;
+    if (!preMatchTeams[teamSlot]) {
+      const int dbId = GetTeamID(teamSlot);
+      if (dbId > 0)
+        preMatchTeams[teamSlot] = std::make_unique<TeamData>(dbId);
+    }
+    return preMatchTeams[teamSlot].get();
+  }
+  std::unique_ptr<TeamData> TakePreMatchTeamData(int teamSlot) {
+    if (teamSlot < 0 || teamSlot > 1)
+      return nullptr;
+    return std::move(preMatchTeams[teamSlot]);
+  }
+  void ClearPreMatchTeamData() {
+    preMatchTeams[0].reset();
+    preMatchTeams[1].reset();
   }
   void SetMatchData(MatchData* matchData) {
     queuedFixture.Lock();
@@ -113,10 +147,12 @@ protected:
   int disconnectedSide = 0;
   unsigned long quitAt_ms = 0;
   bool controllerSetupChanged = false;
+  int lastGraphicsFrametime_ms = -1;
 
   e_MenuAction menuAction;
 
   Gui2Image* menuBackground;
+  std::unique_ptr<TeamData> preMatchTeams[2];
   Lockable<QueuedFixture> queuedFixture;  // todo: we can probably unlock this stuff
 };
 

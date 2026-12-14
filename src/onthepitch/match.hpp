@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "../data/matchdata.hpp"
+#include "../menu/ingame/academyhud.hpp"
 #include "../menu/ingame/playerhud.hpp"
 #include "../menu/ingame/radar.hpp"
 #include "../menu/ingame/scoreboard.hpp"
@@ -17,6 +18,8 @@
 #include "AIsupport/mentalimage.hpp"
 #include "ball.hpp"
 #include "base/circular_buffer.hpp"
+#include "commentary.hpp"
+#include "football_academy.hpp"
 #include "framework/scheduler.hpp"
 #include "officials.hpp"
 #include "player/humanoid/animcollection.hpp"
@@ -93,6 +96,18 @@ struct MissingAnim {
 };
 */
 
+enum class e_CameraType : int {
+  Wide = 0,
+  MidRange = 1,
+  Long = 2,
+  PitchSide = 3,
+  LiveBroadcast = 4,
+  Blimp = 5,
+  Player = 6,
+  Vertical = 7,
+  Count = 8
+};
+
 class Match {
 public:
   Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers);
@@ -101,6 +116,19 @@ public:
   void Exit();
 
   void SetRandomSunParams();
+  void SetMatchEnvironment(int timeOfDay, int weather);
+  int GetTimeOfDay() const { return matchTimeOfDay; }
+  int GetWeather() const { return matchWeather; }
+
+  bool IsAcademyMode() const { return academyScenario.id != FootballAcademyScenarioId::None; }
+  bool IsAcademyLazyPlayer(const Player* p) const;
+  const FootballAcademyScenario& GetActiveAcademyScenario() const { return academyScenario; }
+  GFootballObservation GetAcademyObservation() const;
+  void ApplyAcademyScenario(FootballAcademyScenarioId id);
+  void ResetAcademyScenario();
+
+  boost::intrusive_ptr<Node> GetFullbodyNode() { return fullbodyNode; }
+  std::map<Vector3, Vector3>& GetColorCoords() { return colorCoords; }
   void RandomizeAdboards(boost::intrusive_ptr<Node> stadiumNode);
   void UpdateControllerSetup();
   // Rumbles only the gamepads controlling a team in this match (each pad's
@@ -112,6 +140,8 @@ public:
   void SetHUDVisible(bool visible);
 
   void SpamMessage(const std::string& msg, int time_ms = 3000);
+  void TriggerCommentary(CommentaryEvent event);
+  void TriggerPlayerCommentary(Player* player, bool isGoal = false);
   int GetScore(int teamID) { return matchData->GetGoalCount(teamID); }
   Ball* GetBall() { return ball.get(); }
   Team* GetTeam(int teamID) { return teams[teamID].get(); }
@@ -215,6 +245,11 @@ public:
 
   void GetCameraParams(float& zoom, float& height, float& fov, float& angleFactor);
   void SetCameraParams(float zoom, float height, float fov, float angleFactor);
+  int GetCameraType() const { return cameraType; }
+  void SetCameraType(int type);
+  int GetCameraFollow() const { return cameraFollow; }
+  void SetCameraFollow(int follow);
+  void RefreshPausedCamera();
 
   void UpdateIngameCamera();
 
@@ -317,11 +352,16 @@ protected:
   boost::intrusive_ptr<Node> stadiumNode;
   boost::intrusive_ptr<Node> goalsNode;
 
+  int matchTimeOfDay = 0;  // 0 = Day, 1 = Sunset, 2 = Night
+  int matchWeather = 0;    // 0 = Clear, 1 = Overcast, 2 = Rainy
+
   // camera user settings
   float cameraUserZoom;
   float cameraUserHeight;
   float cameraUserFOV;
   float cameraUserAngleFactor;
+  int cameraType = 0;    // 0..7 PES 2013 camera types
+  int cameraFollow = 0;  // 0 = Ball, 1 = Active Player
 
   std::shared_ptr<AnimCollection> anims;
 
@@ -334,6 +374,7 @@ protected:
 
   std::unique_ptr<Gui2ScoreBoard> scoreboard;
   std::unique_ptr<Gui2PlayerHUD> playerHUD;
+  std::unique_ptr<Gui2AcademyHUD> academyHUD;
   std::unique_ptr<Gui2Radar> radar;
   std::unique_ptr<Gui2TacticsDebug> tacticsDebug;
   std::unique_ptr<Gui2Caption> messageCaption;
@@ -348,6 +389,10 @@ protected:
   int pendingMessageTime_ms = 0;
   bool hasPendingMessage = false;
   bool pendingStatsToggle = false;
+  int hudAcademyGoals = 0;
+  int hudAcademyAttempts = 0;
+  float hudAcademyReward = 0.0f;
+  float hudAcademyProgress = 0.0f;
 
   mutable Lockable<unsigned long> iterations;
   TaskSequenceInfo gameSequenceInfo;
@@ -427,6 +472,13 @@ protected:
 
   boost::intrusive_ptr<Sound> crowd01;
   boost::intrusive_ptr<Sound> crowd02;
+  boost::intrusive_ptr<Sound> chantSounds[3];
+  boost::intrusive_ptr<Sound> goalMusic[2];
+  MatchCommentary commentary;
+  int activeChantIndex = -1;
+  bool chantBurstActive = false;
+  unsigned long chantStateUntil_ms = 0;
+  float chantGain = 0.0f;
 
   std::vector<std::unique_ptr<ReplaySpatial>> replay;
   blunted::circular_buffer<ReplayBallTouchesNetFrame> replayBallTouchesNetFrames;
@@ -459,6 +511,15 @@ protected:
   // std::vector<MissingAnim> missingAnims;
 
   float matchDifficulty;
+
+  FootballAcademyScenario academyScenario;
+  GFootballRewardTracker academyRewardTracker;
+  int academyGoals = 0;
+  int academyAttempts = 0;
+  float academyTotalReward = 0.0f;
+  int academyResetCountdown_ms = 0;
+  int academyOppPossession_ms = 0;
+  bool academyPrevResetKey = false;
 };
 
 #endif

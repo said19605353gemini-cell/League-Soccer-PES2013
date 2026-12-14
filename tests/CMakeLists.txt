@@ -3,7 +3,11 @@ include(GoogleTest)
 
 find_package(SQLite3 REQUIRED)
 
-set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+if(GAMEPLAYFOOTBALL_STATIC_CRT)
+  set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
+else()
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+endif()
 
 set(GOOGLETEST_FETCHCONTENT_ARGS
   URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
@@ -29,6 +33,13 @@ add_executable(gameplayfootball_math_tests
   onthepitch/gameplay_audit_test.cpp
   onthepitch/controls_audit_test.cpp
   onthepitch/pitch_sampling_test.cpp
+  onthepitch/humanoid_ik_test.cpp
+  data/json_mod_loader_test.cpp
+  ${PROJECT_SOURCE_DIR}/src/data/json_mod_loader.cpp
+  ${PROJECT_SOURCE_DIR}/src/onthepitch/player/humanoid/humanoid_ik.cpp
+  ${PROJECT_SOURCE_DIR}/src/onthepitch/football_academy.cpp
+  ${PROJECT_SOURCE_DIR}/src/loaders/gltfloader.cpp
+  ${PROJECT_SOURCE_DIR}/src/onthepitch/player/humanoid/gltf_skinning.cpp
 )
 
 target_include_directories(gameplayfootball_math_tests PRIVATE
@@ -114,9 +125,11 @@ add_executable(gameplayfootball_career_tests
   career/career_longrun_audit_test.cpp
   career/career_audit_regression_test.cpp
   career/database_integrity_test.cpp
+  career/world_database_test.cpp
   menu/slider_ux_test.cpp
   menu/grid_layout_test.cpp
   ${PROJECT_SOURCE_DIR}/src/data/careerdata.cpp
+  ${PROJECT_SOURCE_DIR}/src/data/pes13_cards.cpp
   ${PROJECT_SOURCE_DIR}/src/data/draftdata.cpp
   ${PROJECT_SOURCE_DIR}/src/data/scoutingdata.cpp
   ${PROJECT_SOURCE_DIR}/src/menu/career/career_board.cpp
@@ -163,4 +176,39 @@ if(TARGET blunted2)
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
   gtest_discover_tests(gameplayfootball_audio_tests
     DISCOVERY_MODE PRE_TEST WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+  add_executable(gameplayfootball_ui_events_tests menu/gui2_events_test.cpp)
+  gf_target_includes(gameplayfootball_ui_events_tests)
+  target_link_libraries(gameplayfootball_ui_events_tests PRIVATE blunted2 GTest::gtest_main)
+  if(GF_SDL2_TARGET)
+    target_link_libraries(gameplayfootball_ui_events_tests PRIVATE ${GF_SDL2_TARGET})
+  else()
+    target_link_libraries(gameplayfootball_ui_events_tests PRIVATE ${SDL2_LIBRARIES})
+  endif()
+  set_target_properties(gameplayfootball_ui_events_tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  gtest_discover_tests(gameplayfootball_ui_events_tests
+    DISCOVERY_MODE PRE_TEST WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
+
+add_executable(gameplayfootball_online_tests
+  online/online_test.cpp
+)
+target_include_directories(gameplayfootball_online_tests PRIVATE
+  ${PROJECT_SOURCE_DIR}/src
+)
+target_link_libraries(gameplayfootball_online_tests PRIVATE
+  onlinelib
+  GTest::gtest_main
+)
+if(GF_HAS_EOS_SDK)
+  add_custom_command(TARGET gameplayfootball_online_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll"
+      $<TARGET_FILE_DIR:gameplayfootball_online_tests>/EOSSDK-Win64-Shipping.dll
+    COMMENT "Copying EOSSDK-Win64-Shipping.dll beside gameplayfootball_online_tests"
+  )
+endif()
+gtest_discover_tests(gameplayfootball_online_tests
+  DISCOVERY_MODE PRE_TEST WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+)

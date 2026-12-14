@@ -1,6 +1,7 @@
 #include "pagefactory.hpp"
 
 #include "../main.hpp"
+#include "academy/academypage.hpp"
 #include "cameramenu.hpp"
 #include "career/career_save_page.hpp"
 #include "career/career_standings_page.hpp"
@@ -28,6 +29,7 @@
 #include "league/league_system.hpp"
 #include "league/league_team.hpp"
 #include "mainmenu.hpp"
+#include "online/onlinepage.hpp"
 #include "settings.hpp"
 #include "startmatch/loadingmatch.hpp"
 #include "startmatch/matchoptions.hpp"
@@ -367,6 +369,14 @@ Gui2Page* PageFactory::CreatePage(const Gui2PageData& pageData) {
 
     case e_PageID_OwnerBoardRoom:
       page = new OwnerBoardRoomPage(windowManager, pageData);
+      break;
+
+    case e_PageID_FootballAcademy:
+      page = new FootballAcademyPage(windowManager, pageData);
+      break;
+
+    case e_PageID_Online:
+      page = new OnlinePage(windowManager, pageData);
       break;
 
     default:

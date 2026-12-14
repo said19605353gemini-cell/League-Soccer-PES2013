@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
+if(POLICY CMP0091)
+  cmake_policy(SET CMP0091 NEW)
+endif()
 
 set(PACKAGE GameplayFootball)
 
@@ -13,6 +16,11 @@ project(GameplayFootball VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PAT
 include(CTest)
 option(GAMEPLAYFOOTBALL_BUILD_GAME "Build the SDL/OpenGL game executable and runtime libraries." ON)
 option(GAMEPLAYFOOTBALL_BUILD_DOCS "Generate API documentation with Doxygen (requires doxygen)." OFF)
+option(GAMEPLAYFOOTBALL_STATIC_CRT "Use static MSVC runtime (/MT, /MTd) on Windows." OFF)
+if(MSVC AND (GAMEPLAYFOOTBALL_STATIC_CRT OR VCPKG_TARGET_TRIPLET MATCHES "static"))
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  set(GAMEPLAYFOOTBALL_STATIC_CRT ON CACHE BOOL "Use static MSVC runtime (/MT, /MTd) on Windows." FORCE)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -165,8 +173,12 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   gf_find_sdl2_package(SDL2_image)
   gf_find_sdl2_package(SDL2_ttf)
   gf_find_sdl2_package(SDL2_gfx)
-  find_package(OpenAL QUIET)
+  find_package(OpenAL CONFIG QUIET)
+  if(NOT OpenAL_FOUND)
+    find_package(OpenAL QUIET)
+  endif()
   find_package(SQLite3 REQUIRED)
+  find_package(ZLIB REQUIRED)
 else()
   gf_find_boost()
 endif()
@@ -193,13 +205,29 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   gf_pick_target(GF_OPENAL_TARGET OpenAL::OpenAL)
   # Config packages (vcpkg) often omit the classic *_INCLUDE_DIRS variables that
   # OBJECT libraries still consume via gf_target_includes(). Pull them from the
-  # imported target when needed.
-  if(GF_SDL2_GFX_TARGET AND NOT SDL2_GFX_INCLUDE_DIRS)
-    get_target_property(_gf_sdl2_gfx_inc ${GF_SDL2_GFX_TARGET} INTERFACE_INCLUDE_DIRECTORIES)
-    if(_gf_sdl2_gfx_inc)
-      set(SDL2_GFX_INCLUDE_DIRS ${_gf_sdl2_gfx_inc})
+  # imported targets when needed.
+  foreach(_gf_inc_pair IN ITEMS
+      "GF_SDL2_TARGET;SDL2_INCLUDE_DIR"
+      "GF_SDL2_IMAGE_TARGET;SDL2_IMAGE_INCLUDE_DIRS"
+      "GF_SDL2_TTF_TARGET;SDL2_TTF_INCLUDE_DIRS"
+      "GF_SDL2_GFX_TARGET;SDL2_GFX_INCLUDE_DIRS"
+      "GF_OPENAL_TARGET;OPENAL_INCLUDE_DIR")
+    list(GET _gf_inc_pair 0 _gf_tgt_var)
+    list(GET _gf_inc_pair 1 _gf_inc_var)
+    if(${_gf_tgt_var} AND NOT ${_gf_inc_var})
+      get_target_property(_gf_tgt_inc ${${_gf_tgt_var}} INTERFACE_INCLUDE_DIRECTORIES)
+      if(_gf_tgt_inc)
+        set(${_gf_inc_var} ${_gf_tgt_inc})
+      endif()
+      unset(_gf_tgt_inc)
     endif()
-    unset(_gf_sdl2_gfx_inc)
+  endforeach()
+  if(GF_OPENAL_TARGET)
+    get_target_property(_gf_openal_defs ${GF_OPENAL_TARGET} INTERFACE_COMPILE_DEFINITIONS)
+    if(_gf_openal_defs)
+      add_compile_definitions(${_gf_openal_defs})
+    endif()
+    unset(_gf_openal_defs)
   endif()
 endif()
 
@@ -217,6 +245,7 @@ function(gf_target_includes tgt)
     ${SDL2_GFX_INCLUDE_DIRS}
     ${GF_BOOST_INCLUDE_DIRS}
     ${SQLite3_INCLUDE_DIRS}
+    ${ZLIB_INCLUDE_DIRS}
   )
   if(OpenAL_FOUND)
     target_include_directories(${tgt} PRIVATE ${OPENAL_INCLUDE_DIR})
@@ -239,6 +268,33 @@ target_link_libraries(gf_ballphysicslib PUBLIC gf_mathlib)
 target_include_directories(gf_ballphysicslib PUBLIC
   ${PROJECT_SOURCE_DIR}/src
 )
+
+set(EOS_SDK_ROOT "C:/Users/SaidNurs/.gemini/antigravity/scratch/EOS-SDK-61032899-Release-v1.20.1.2/SDK"
+  CACHE PATH "Path to Epic Online Services SDK directory")
+set(GF_HAS_EOS_SDK FALSE)
+if(WIN32 AND
+   EXISTS "${EOS_SDK_ROOT}/Include/eos_sdk.h" AND
+   EXISTS "${EOS_SDK_ROOT}/Lib/EOSSDK-Win64-Shipping.lib" AND
+   EXISTS "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll")
+  set(GF_HAS_EOS_SDK TRUE)
+  message(STATUS "Epic Online Services SDK found at ${EOS_SDK_ROOT}")
+else()
+  message(STATUS "Epic Online Services SDK not found at ${EOS_SDK_ROOT}; building with UDP P2P fallback")
+endif()
+
+add_library(onlinelib STATIC ${ONLINE_SOURCES} ${ONLINE_HEADERS})
+target_include_directories(onlinelib PUBLIC
+  ${PROJECT_SOURCE_DIR}/src
+)
+target_link_libraries(onlinelib PUBLIC gf_mathlib)
+if(WIN32)
+  target_link_libraries(onlinelib PUBLIC winhttp ws2_32)
+endif()
+if(GF_HAS_EOS_SDK)
+  target_compile_definitions(onlinelib PUBLIC GF_USE_EOS_SDK=1)
+  target_include_directories(onlinelib PRIVATE "${EOS_SDK_ROOT}/Include")
+  target_link_libraries(onlinelib PUBLIC "${EOS_SDK_ROOT}/Lib/EOSSDK-Win64-Shipping.lib")
+endif()
 
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(OpenAL_FOUND)
@@ -303,25 +359,30 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   # Join all created OBJECT libraries into the single blunted2 library.
   add_library(blunted2 ${BLUNTED_CORE_SOURCES} ${BLUNTED_CORE_HEADERS} ${OWN_LIBRARIES})
   gf_target_includes(blunted2)
+  target_link_libraries(blunted2 PUBLIC
+    ZLIB::ZLIB
+    $<IF:$<TARGET_EXISTS:SDL2_image::SDL2_image>,SDL2_image::SDL2_image,SDL2_image::SDL2_image-static>
+    $<IF:$<TARGET_EXISTS:SDL2_gfx::SDL2_gfx>,SDL2_gfx::SDL2_gfx,$<TARGET_NAME_IF_EXISTS:SDL2_gfx::SDL2_gfx-static>>
+  )
 
   add_library(leaguelib ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
   gf_target_includes(leaguelib)
 
   add_library(gamelib ${GAME_SOURCES} ${GAME_HEADERS})
   gf_target_includes(gamelib)
-  target_link_libraries(gamelib PRIVATE gf_ballphysicslib)
+  target_link_libraries(gamelib PRIVATE gf_ballphysicslib onlinelib)
 
   add_library(hidlib ${HID_SOURCES} ${HID_HEADERS})
   gf_target_includes(hidlib)
 
   add_library(menulib ${MENU_SOURCES} ${MENU_HEADERS})
   gf_target_includes(menulib)
-  target_link_libraries(menulib PRIVATE SQLite::SQLite3)
+  target_link_libraries(menulib PRIVATE SQLite::SQLite3 onlinelib)
 
   add_library(datalib ${DATA_SOURCES} ${DATA_HEADERS})
   gf_target_includes(datalib)
 
-  set(LIBRARIES gamelib hidlib menulib datalib leaguelib blunted2
+  set(LIBRARIES gamelib hidlib menulib datalib leaguelib onlinelib blunted2
      SQLite::SQLite3)
   if(GF_SDL2_GFX_TARGET)
     list(APPEND LIBRARIES ${GF_SDL2_GFX_TARGET})
@@ -373,6 +434,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     ${SDL2_GFX_INCLUDE_DIRS}
     ${GF_BOOST_INCLUDE_DIRS}
     ${SQLite3_INCLUDE_DIRS}
+    ${ZLIB_INCLUDE_DIRS}
   )
   if(OpenAL_FOUND)
     target_include_directories(gameplayfootball PRIVATE ${OPENAL_INCLUDE_DIR})
@@ -402,6 +464,12 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       ${PROJECT_SOURCE_DIR}/data/football.config
       $<TARGET_FILE_DIR:gameplayfootball>/data/football.config
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${PROJECT_SOURCE_DIR}/data/online_config.json
+      $<TARGET_FILE_DIR:gameplayfootball>/online_config.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${PROJECT_SOURCE_DIR}/data/online_config.json
+      $<TARGET_FILE_DIR:gameplayfootball>/data/online_config.json
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       ${PROJECT_SOURCE_DIR}/data/databases
       $<TARGET_FILE_DIR:gameplayfootball>/databases
@@ -420,13 +488,21 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   # executable so local runs and CI packaging find SDL/OpenAL/SQLite without
   # requiring PATH edits. Falls back to scripts/package_windows.ps1 for
   # classic Find-module builds that lack TARGET_RUNTIME_DLLS metadata.
-  if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.21")
+  if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL "3.21" AND NOT GAMEPLAYFOOTBALL_STATIC_CRT)
     add_custom_command(TARGET gameplayfootball POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_RUNTIME_DLLS:gameplayfootball>
         $<TARGET_FILE_DIR:gameplayfootball>
       COMMAND_EXPAND_LISTS
       COMMENT "Copying runtime DLLs beside gameplayfootball"
+    )
+  endif()
+  if(GF_HAS_EOS_SDK)
+    add_custom_command(TARGET gameplayfootball POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll"
+        $<TARGET_FILE_DIR:gameplayfootball>/EOSSDK-Win64-Shipping.dll
+      COMMENT "Copying EOSSDK-Win64-Shipping.dll beside gameplayfootball"
     )
   endif()
 
@@ -448,6 +524,35 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   install(FILES ${PROJECT_SOURCE_DIR}/data/football.config
     DESTINATION bin/data
   )
+
+  if(WIN32)
+    add_executable(config WIN32
+      ${PROJECT_SOURCE_DIR}/tools/config_tool/config_main.cpp
+      ${PROJECT_SOURCE_DIR}/src/base/properties.cpp
+      ${PROJECT_SOURCE_DIR}/src/base/utils.cpp
+    )
+    target_include_directories(config PRIVATE
+      ${PROJECT_SOURCE_DIR}/src
+      ${ZLIB_INCLUDE_DIRS}
+    )
+    target_compile_definitions(config PRIVATE
+      UNICODE
+      _UNICODE
+    )
+    target_link_libraries(config PRIVATE
+      gf_mathlib
+      ZLIB::ZLIB
+      comctl32
+      msimg32
+      shell32
+    )
+    add_custom_command(TARGET config POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:config>
+        ${PROJECT_SOURCE_DIR}/config.exe
+      COMMENT "Copying config.exe to project root beside OyunuBaslat.bat"
+    )
+  endif()
 endif()
 
 if(BUILD_TESTING)

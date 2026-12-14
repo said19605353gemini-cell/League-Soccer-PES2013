@@ -65,6 +65,7 @@ public:
   void PauseTaskSequence(const std::string& name);
   void UnpauseTaskSequence(const std::string& name);
   void ResetTaskSequenceTime(const std::string& name);
+  void SetTaskSequenceTime(const std::string& name, int sequenceTime_ms);
   unsigned long GetTaskSequenceTime_ms(const std::string& name);
   TaskSequenceInfo GetTaskSequenceInfo(const std::string& name);
 

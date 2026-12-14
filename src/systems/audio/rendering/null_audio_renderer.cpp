@@ -24,6 +24,8 @@ void NullAudioRenderer::DeleteAudioSoundBuffer(int /*audioSoundBufferID*/) {}
 
 void NullAudioRenderer::PlayAudioSoundBuffer(int /*audioSoundBufferID*/) {}
 
+void NullAudioRenderer::StopAudioSoundBuffer(int /*audioSoundBufferID*/) {}
+
 void NullAudioRenderer::SetListenerParameters(const Vector3& /*position*/,
                                               const Vector3& /*velocity*/,
                                               const Quaternion& /*orientation*/) {}

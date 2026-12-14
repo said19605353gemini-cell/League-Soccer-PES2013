@@ -1,27 +1,29 @@
 #include "surface.hpp"
 
 #include <cmath>
+#include <utility>
 
 #include "SDL2/SDL2_rotozoom.h"
 #include "base/log.hpp"
 
 namespace blunted {
 
-Surface::Surface() : surface(0) {
-  // printf("CREATING SURFACE\n");
-}
+Surface::Surface() : surface(0) {}
 
 Surface::~Surface() {
-  // printf("ANNIHILATING SURFACE.. ");
+  ClearMipChain();
   if (surface) {
     SDL_FreeSurface(surface);
     surface = 0;
   }
 }
 
-Surface::Surface(const Surface& src) {
-  this->surface = SDL_ConvertSurface(src.surface, src.surface->format, 0);
-  assert(this->surface);
+Surface::Surface(const Surface& src)
+    : surface(nullptr), mipChain(src.mipChain), mipChainAlpha(src.mipChainAlpha) {
+  if (src.surface && src.surface->format) {
+    this->surface = SDL_ConvertSurface(src.surface, src.surface->format, 0);
+    assert(this->surface);
+  }
 }
 
 SDL_Surface* Surface::GetData() {
@@ -29,23 +31,32 @@ SDL_Surface* Surface::GetData() {
 }
 
 void Surface::SetData(SDL_Surface* surface) {
+  ClearMipChain();
   if (this->surface)
     SDL_FreeSurface(this->surface);
   this->surface = surface;
 }
 
+void Surface::SetMipChain(std::vector<MipLevel> mips, bool hasAlpha) {
+  mipChain = std::move(mips);
+  mipChainAlpha = hasAlpha;
+}
+
+void Surface::ClearMipChain() {
+  mipChain.clear();
+  mipChain.shrink_to_fit();
+  mipChainAlpha = false;
+}
+
 void Surface::Resize(int x, int y) {
-  // zoomSurface doesn't seem to create a completely new surface; got some weird segfaults.
-  // not 100% sure if it's their fault though, or if i'm doing something wrong. either way,
-  // it works with this fix, though it's a bit of a performance hit, an extra surface copy.
+  if (!this->surface || this->surface->w <= 0 || this->surface->h <= 0)
+    return;
   bool buggyZoomSurface = true;
 
-  assert(this->surface);
   int xcur = this->surface->w;
   int ycur = this->surface->h;
-  double xfac, yfac;
-  xfac = x / (xcur * 1.0);
-  yfac = y / (ycur * 1.0);
+  double xfac = x / (xcur * 1.0);
+  double yfac = y / (ycur * 1.0);
   if (yfac == 0)
     yfac = xfac;
   if (xfac == 0)
@@ -53,9 +64,9 @@ void Surface::Resize(int x, int y) {
   if (xfac == 0 || yfac == 0)
     return;
   SDL_Surface* newSurf = zoomSurface(this->surface, xfac, yfac, SMOOTHING_ON);
-  // printf("resize factors: %f %f\n", xfac, yfac);
-  // printf("surface size: %i %i\n", this->surface->w, this->surface->h);
-  // printf("new surface size: %i %i\n", newSurf->w, newSurf->h);
+  if (!newSurf)
+    return;
+  ClearMipChain();
   SDL_FreeSurface(this->surface);
   if (buggyZoomSurface) {
     this->surface = SDL_ConvertSurface(newSurf, newSurf->format, 0);
@@ -66,11 +77,18 @@ void Surface::Resize(int x, int y) {
 }
 
 void Surface::GetSize(int& x, int& y) {
+  if (!this->surface) {
+    x = 0;
+    y = 0;
+    return;
+  }
   x = this->surface->w;
   y = this->surface->h;
 }
 
 void Surface::SetAlpha(float alpha) {
+  if (!this->surface)
+    return;
   sdl_setsurfacealpha(this->surface, int(round(alpha * 255)));
 }
 

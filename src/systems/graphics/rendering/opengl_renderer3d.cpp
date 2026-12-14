@@ -19,6 +19,7 @@
 #include <SDL2/SDL_opengl.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <vector>
@@ -32,6 +33,23 @@
 #include "base/math/bluntmath.hpp"
 #include "base/sdl_surface.hpp"
 #include "base/utils.hpp"
+#include "loaders/ktx2loader.hpp"
+
+#ifndef GL_TEXTURE_BASE_LEVEL
+#define GL_TEXTURE_BASE_LEVEL 0x813C
+#endif
+#ifndef GL_TEXTURE_MAX_LEVEL
+#define GL_TEXTURE_MAX_LEVEL 0x813D
+#endif
+#ifndef GL_TEXTURE_LOD_BIAS
+#define GL_TEXTURE_LOD_BIAS 0x8501
+#endif
+#ifndef GL_TEXTURE_MAX_ANISOTROPY
+#define GL_TEXTURE_MAX_ANISOTROPY 0x84FE
+#endif
+#ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY 0x84FF
+#endif
 #include "managers/environmentmanager.hpp"
 #include "managers/usereventmanager.hpp"
 #include "types/command.hpp"
@@ -47,7 +65,9 @@ struct GLfunctions {
 #define APIENTRYP APIENTRY*
 #endif
 #define SDL_PROC(ret, func, params) ret(APIENTRYP func) params;
+#define SDL_PROC_OPTIONAL(ret, func, params) ret(APIENTRYP func) params;
 #include "sdl_glfuncs.h"
+#undef SDL_PROC_OPTIONAL
 #undef SDL_PROC
 };
 
@@ -419,10 +439,191 @@ void OpenGLRenderer3D::InitializeOverlayAndQuadBuffers() {
   quadBuffer = CreateSimpleVertexBuffer(quadVertices, sizeof(quadVertices));
 }
 
-bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullscreen) {
+void OpenGLRenderer3D::InitializeCrowdBuffers() {
+  CleanupCrowdBuffers();
+  if (!mapping.glDrawArraysInstanced || !mapping.glVertexAttribDivisor) {
+    Log(e_Warning, "OpenGLRenderer3D", "InitializeCrowdBuffers",
+        "GL instancing pointers unavailable; skipping GPU instanced stadium crowd");
+    return;
+  }
+
+  std::vector<GLfloat> meshVerts;
+  meshVerts.reserve(72 * 7);
+  auto pushTri = [&](float x0, float y0, float z0, float x1, float y1, float z1, float x2,
+                     float y2, float z2, float nx, float ny, float nz, float part) {
+    const float v[3][3] = {{x0, y0, z0}, {x1, y1, z1}, {x2, y2, z2}};
+    for (int i = 0; i < 3; ++i) {
+      meshVerts.push_back(v[i][0]);
+      meshVerts.push_back(v[i][1]);
+      meshVerts.push_back(v[i][2]);
+      meshVerts.push_back(nx);
+      meshVerts.push_back(ny);
+      meshVerts.push_back(nz);
+      meshVerts.push_back(part);
+    }
+  };
+  auto pushBox = [&](float x0, float y0, float z0, float x1, float y1, float z1, float part) {
+    // +X
+    pushTri(x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, part);
+    pushTri(x1, y0, z0, x1, y1, z1, x1, y0, z1, 1, 0, 0, part);
+    // -X
+    pushTri(x0, y1, z0, x0, y0, z0, x0, y0, z1, -1, 0, 0, part);
+    pushTri(x0, y1, z0, x0, y0, z1, x0, y1, z1, -1, 0, 0, part);
+    // +Y
+    pushTri(x1, y1, z0, x0, y1, z0, x0, y1, z1, 0, 1, 0, part);
+    pushTri(x1, y1, z0, x0, y1, z1, x1, y1, z1, 0, 1, 0, part);
+    // -Y
+    pushTri(x0, y0, z0, x1, y0, z0, x1, y0, z1, 0, -1, 0, part);
+    pushTri(x0, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, part);
+    // +Z
+    pushTri(x0, y0, z1, x1, y0, z1, x1, y1, z1, 0, 0, 1, part);
+    pushTri(x0, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, part);
+    // -Z
+    pushTri(x0, y1, z0, x1, y1, z0, x1, y0, z0, 0, 0, -1, part);
+    pushTri(x0, y1, z0, x1, y0, z0, x0, y0, z0, 0, 0, -1, part);
+  };
+
+  pushBox(-0.18f, -0.10f, 0.0f, 0.18f, 0.10f, 0.46f, 0.0f);   // Torso
+  pushBox(-0.085f, -0.085f, 0.47f, 0.085f, 0.085f, 0.65f, 1.0f);  // Head
+  pushBox(-0.09f, -0.09f, 0.63f, 0.09f, 0.09f, 0.70f, 2.0f);  // Hair
+  crowdVertexCount = static_cast<int>(meshVerts.size() / 7);
+
+  static const float kPalette[6][3] = {
+      {0.08f, 0.20f, 0.52f}, {0.82f, 0.68f, 0.10f}, {0.72f, 0.12f, 0.14f},
+      {0.90f, 0.90f, 0.92f}, {0.14f, 0.16f, 0.22f}, {0.10f, 0.42f, 0.24f}};
+
+  std::vector<GLfloat> instData;
+  instData.reserve(1812 * 8);
+  int seed = 1337;
+  auto nextRand = [&]() -> float {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return static_cast<float>(seed % 10000) / 10000.0f;
+  };
+  auto pushSeat = [&](float x, float y, float z) {
+    float jx = (nextRand() - 0.5f) * 0.22f;
+    float jy = (nextRand() - 0.5f) * 0.18f;
+    float scale = 0.80f + nextRand() * 0.20f;
+    const float* col = kPalette[static_cast<int>(nextRand() * 6.0f) % 6];
+    float shade = 0.78f + nextRand() * 0.34f;
+    float phase = nextRand() * 6.2831853f;
+    instData.push_back(x + jx);
+    instData.push_back(y + jy);
+    instData.push_back(z);
+    instData.push_back(scale);
+    instData.push_back(col[0] * shade);
+    instData.push_back(col[1] * shade);
+    instData.push_back(col[2] * shade);
+    instData.push_back(phase);
+  };
+
+  // Place spectators ONLY on far (+Y) and behind-goal (+/-X) stands matching tribune01/tribune02,
+  // omitting the near (-Y) touchline stand so the broadcast camera foreground stays clear.
+  // North (+Y) Lower Tier (14 rows x 76 seats = 1064)
+  for (int row = 0; row < 14; ++row) {
+    float y = 44.6f + row * 0.95f;
+    float z = 1.0f + row * 0.36f;
+    for (int c = 0; c < 76; ++c) {
+      float x = -56.0f + (112.0f * c) / 75.0f;
+      pushSeat(x, y, z);
+    }
+  }
+  // North (+Y) Upper Tier (6 rows x 66 seats = 396)
+  for (int row = 0; row < 6; ++row) {
+    float y = 60.2f + row * 1.10f;
+    float z = 10.6f + row * 0.45f;
+    for (int c = 0; c < 66; ++c) {
+      float x = -56.0f + (112.0f * c) / 65.0f;
+      pushSeat(x, y, z);
+    }
+  }
+  // West & East behind-goal stands (8 rows x 22 seats x 2 = 352) -> total 1812
+  for (int side = -1; side <= 1; side += 2) {
+    for (int row = 0; row < 8; ++row) {
+      float x = static_cast<float>(side) * (64.6f + row * 1.05f);
+      float z = 1.0f + row * 0.38f;
+      for (int c = 0; c < 22; ++c) {
+        float y = -16.0f + (52.0f * c) / 21.0f;
+        pushSeat(x, y, z);
+      }
+    }
+  }
+  crowdInstanceCount = static_cast<int>(instData.size() / 8);
+
+  mapping.glGenVertexArrays(1, &crowdVAO);
+  mapping.glGenBuffers(1, &crowdMeshVBO);
+  mapping.glGenBuffers(1, &crowdInstanceVBO);
+
+  mapping.glBindVertexArray(crowdVAO);
+
+  mapping.glBindBuffer(GL_ARRAY_BUFFER, crowdMeshVBO);
+  mapping.glBufferData(GL_ARRAY_BUFFER, meshVerts.size() * sizeof(GLfloat), meshVerts.data(),
+                       GL_STATIC_DRAW);
+  mapping.glEnableVertexAttribArray(0);
+  mapping.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(GLfloat), (GLvoid*)0);
+  mapping.glEnableVertexAttribArray(1);
+  mapping.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(GLfloat),
+                                (GLvoid*)(3 * sizeof(GLfloat)));
+  mapping.glEnableVertexAttribArray(2);
+  mapping.glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, 7 * sizeof(GLfloat),
+                                (GLvoid*)(6 * sizeof(GLfloat)));
+
+  mapping.glBindBuffer(GL_ARRAY_BUFFER, crowdInstanceVBO);
+  mapping.glBufferData(GL_ARRAY_BUFFER, instData.size() * sizeof(GLfloat), instData.data(),
+                       GL_STATIC_DRAW);
+  mapping.glEnableVertexAttribArray(3);
+  mapping.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat), (GLvoid*)0);
+  mapping.glVertexAttribDivisor(3, 1);
+  mapping.glEnableVertexAttribArray(4);
+  mapping.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(GLfloat),
+                                (GLvoid*)(4 * sizeof(GLfloat)));
+  mapping.glVertexAttribDivisor(4, 1);
+
+  mapping.glBindBuffer(GL_ARRAY_BUFFER, 0);
+  mapping.glBindVertexArray(0);
+}
+
+void OpenGLRenderer3D::CleanupCrowdBuffers() {
+  if (crowdInstanceVBO) {
+    mapping.glDeleteBuffers(1, &crowdInstanceVBO);
+    crowdInstanceVBO = 0;
+  }
+  if (crowdMeshVBO) {
+    mapping.glDeleteBuffers(1, &crowdMeshVBO);
+    crowdMeshVBO = 0;
+  }
+  if (crowdVAO) {
+    mapping.glDeleteVertexArrays(1, &crowdVAO);
+    crowdVAO = 0;
+  }
+  crowdVertexCount = 0;
+  crowdInstanceCount = 0;
+}
+
+void OpenGLRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
+                                            const Matrix4& viewMatrix, float timeSec) {
+  if (!crowdVAO || crowdInstanceCount <= 0 || !mapping.glDrawArraysInstanced) {
+    return;
+  }
+  if (shaders.find("crowd") == shaders.end()) {
+    return;
+  }
+  UseShader("crowd");
+  SetMatrix("projectionMatrix", projectionMatrix);
+  SetMatrix("viewMatrix", viewMatrix);
+  SetUniformFloat("crowd", "timeSec", timeSec);
+
+  mapping.glBindVertexArray(crowdVAO);
+  mapping.glDrawArraysInstanced(GL_TRIANGLES, 0, crowdVertexCount, crowdInstanceCount);
+  mapping.glBindVertexArray(0);
+}
+
+bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullscreen, bool vsync,
+                                     int textureFiltering, float maxAnisotropy) {
   this->context_width = width;
   this->context_height = height;
   this->context_bpp = bpp;
+  this->textureFilteringMode = std::clamp(textureFiltering, 0, 2);
+  this->configuredAnisotropy = std::max(1.0f, maxAnisotropy);
 
   // default values
   this->cameraNear = 30.0;
@@ -525,8 +726,19 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
       return false;                                                               \
     }                                                                             \
   } while (0);
+#define SDL_PROC_OPTIONAL(ret, func, params) \
+  *reinterpret_cast<void**>(&(mapping.func)) = SDL_GL_GetProcAddress(#func);
 #include "sdl_glfuncs.h"
+#undef SDL_PROC_OPTIONAL
 #undef SDL_PROC
+  if (!mapping.glDrawArraysInstanced) {
+    *reinterpret_cast<void**>(&(mapping.glDrawArraysInstanced)) =
+        SDL_GL_GetProcAddress("glDrawArraysInstancedARB");
+  }
+  if (!mapping.glVertexAttribDivisor) {
+    *reinterpret_cast<void**>(&(mapping.glVertexAttribDivisor)) =
+        SDL_GL_GetProcAddress("glVertexAttribDivisorARB");
+  }
 
   std::string glVersionString = (char*)mapping.glGetString(GL_VERSION);
   Log(e_Notice, "OpenGLRenderer3D", "CreateContext", "Using OpenGL version " + glVersionString);
@@ -592,9 +804,15 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
 #endif
 
 #ifdef WIN32
-  const int swapIntervalResult = SDL_GL_SetSwapInterval(1);
+  int swapIntervalResult = -1;
+  if (vsync) {
+    swapIntervalResult = SDL_GL_SetSwapInterval(-1);
+    if (swapIntervalResult != 0)
+      swapIntervalResult = SDL_GL_SetSwapInterval(1);
+  } else {
+    swapIntervalResult = SDL_GL_SetSwapInterval(0);
+  }
   (void)swapIntervalResult;
-  // if (swapIntervalResult != 0) printf("ANTI TEAR NOT SUPPORTED\n\n\n\n\n");
 #endif
 
 #ifdef __linux__
@@ -606,9 +824,25 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
 
   // SDL_ShowCursor(SDL_DISABLE); // todo: make customizable
   // SDL_WarpMouse(1280 * 3, 1024);
-  largest_supported_anisotropy = 2;
-  mapping.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &largest_supported_anisotropy);
-  // largest_supported_anisotropy = clamp(largest_supported_anisotropy, 0, 8); // don't overdo it
+  largest_supported_anisotropy = 1.0f;
+  anisotropySupported = (glVersion[0] > 4 || (glVersion[0] == 4 && glVersion[1] >= 6) ||
+                         SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic") == SDL_TRUE);
+  if (anisotropySupported) {
+    const GLenum maxAnisoEnum =
+        (glVersion[0] > 4 || (glVersion[0] == 4 && glVersion[1] >= 6))
+            ? static_cast<GLenum>(GL_MAX_TEXTURE_MAX_ANISOTROPY)
+            : static_cast<GLenum>(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+    mapping.glGetFloatv(maxAnisoEnum, &largest_supported_anisotropy);
+  }
+  configuredAnisotropy =
+      std::clamp(configuredAnisotropy, 1.0f, std::max(1.0f, largest_supported_anisotropy));
+  Log(e_Notice, "OpenGLRenderer3D", "CreateContext",
+      std::string("Texture filtering=") +
+          (textureFilteringMode >= 2 ? "Trilinear(GL_LINEAR_MIPMAP_LINEAR)"
+                                     : "Bilinear(GL_LINEAR_MIPMAP_NEAREST)") +
+          " mode=" + int_to_str(textureFilteringMode) +
+          " anisotropy=" + real_to_str(configuredAnisotropy) + "x (max " +
+          real_to_str(largest_supported_anisotropy) + "x)");
 
   // GLfloat color[4] = { 0, 0, 0, 0 };
   // mapping.glMaterialfv(GL_FRONT, GL_SPECULAR, color);
@@ -629,13 +863,14 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
   LoadShader("zphase", "media/shaders/zphase");
   LoadShader("postprocess", "media/shaders/postprocess");
   LoadShader("overlay", "media/shaders/overlay");
+  LoadShader("crowd", "media/shaders/crowd");
 
   currentShader = shaders.begin();
 
-  SDL_Surface* noise = IMG_Load("media/shaders/noise.png");
+  SDL_Surface* noise = LoadAnyImageSurface("media/shaders/noise.png");
   if (!noise) {
     Log(e_Warning, "OpenGLRenderer3D", "CreateContext",
-        "Failed to load media/shaders/noise.png, using a generated fallback texture");
+        "Failed to load media/shaders/noise, using a generated fallback texture");
     noise = CreateFallbackNoiseSurface();
   }
   if (!noise) {
@@ -655,6 +890,7 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
 
   // create buffers for overlay and simple quad rendering to use shaders instead of fixed pipeline
   InitializeOverlayAndQuadBuffers();
+  InitializeCrowdBuffers();
 
   mapping.glClearColor(0, 0, 0, 0);
   mapping.glClearDepth(1.0);
@@ -678,10 +914,14 @@ void OpenGLRenderer3D::Exit() {
     mapping.glDeleteProgram((*shaderIter).second.programID);
     shaderIter++;
   }
+  shaders.clear();
+  uniformCache.clear();
+  managedTextureFilters.clear();
 
   currentShader = shaders.end();
   DeleteSimpleVertexBuffer(overlayBuffer);
   DeleteSimpleVertexBuffer(quadBuffer);
+  CleanupCrowdBuffers();
 
   if (context) {
     SDL_GL_DeleteContext(context);
@@ -1209,13 +1449,15 @@ void OpenGLRenderer3D::UpdateVertexBuffer(VertexBufferID vertexBufferID, float* 
   // interwebz..
 
   mapping.glBufferData(GL_ARRAY_BUFFER, verticesDataSize * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-  // glInvalidateBufferData(vertexBufferID.bufferID);
   float* ptr = (float*)mapping.glMapBufferRange(
       GL_ARRAY_BUFFER, 0, verticesDataSize * sizeof(float),
-      GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);  // GL_MAP_INVALIDATE_BUFFER_BIT |
-                                                      // GL_MAP_INVALIDATE_RANGE_BIT |
-  memcpy(ptr, vertices, verticesDataSize * sizeof(float));
-  mapping.glUnmapBuffer(GL_ARRAY_BUFFER);
+      GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+  if (ptr) {
+    memcpy(ptr, vertices, verticesDataSize * sizeof(float));
+    mapping.glUnmapBuffer(GL_ARRAY_BUFFER);
+  } else {
+    mapping.glBufferSubData(GL_ARRAY_BUFFER, 0, verticesDataSize * sizeof(float), vertices);
+  }
 
   //      glBufferData(GL_ARRAY_BUFFER, verticesDataSize * sizeof(float), vertices,
   //      GL_DYNAMIC_DRAW);
@@ -1238,6 +1480,51 @@ void OpenGLRenderer3D::UpdateVertexBuffer(VertexBufferID vertexBufferID, float* 
       }
   */
   // VAOfence.insert(std::pair<int, GLsync>(writeVertexArrayID, syncObj));
+
+  mapping.glBindVertexArray(0);
+  mapping.glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void OpenGLRenderer3D::SetVertexBufferSkinning(VertexBufferID vertexBufferID,
+                                               const std::vector<float>& joints,
+                                               const std::vector<float>& weights) {
+  if (vertexBufferID.vertexArrayID == 0 || joints.empty() || weights.empty() ||
+      joints.size() != weights.size()) {
+    return;
+  }
+
+  std::vector<float> packed;
+  packed.reserve(joints.size() + weights.size());
+  packed.insert(packed.end(), joints.begin(), joints.end());
+  packed.insert(packed.end(), weights.begin(), weights.end());
+
+  auto bindToVao = [&](int vaoID) {
+    GLuint skinBufID = 0;
+    auto it = VAOSkinBufferMap.find(vaoID);
+    if (it == VAOSkinBufferMap.end()) {
+      mapping.glGenBuffers(1, &skinBufID);
+      VAOSkinBufferMap[vaoID] = skinBufID;
+    } else {
+      skinBufID = it->second;
+    }
+    mapping.glBindVertexArray(static_cast<GLuint>(vaoID));
+    mapping.glBindBuffer(GL_ARRAY_BUFFER, skinBufID);
+    mapping.glBufferData(GL_ARRAY_BUFFER, packed.size() * sizeof(float), packed.data(),
+                         GL_STATIC_DRAW);
+#define BUFFER_OFFSET(i) ((char*)nullptr + (i))
+    mapping.glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, 0, BUFFER_OFFSET(0));
+    mapping.glEnableVertexAttribArray(5);
+    mapping.glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, 0,
+                                  BUFFER_OFFSET(joints.size() * sizeof(float)));
+    mapping.glEnableVertexAttribArray(6);
+#undef BUFFER_OFFSET
+  };
+
+  bindToVao(static_cast<int>(vertexBufferID.vertexArrayID));
+  auto ppIter = VAOPingPongMap.find(static_cast<int>(vertexBufferID.vertexArrayID));
+  if (ppIter != VAOPingPongMap.end()) {
+    bindToVao(ppIter->second);
+  }
 
   mapping.glBindVertexArray(0);
   mapping.glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1270,6 +1557,19 @@ void OpenGLRenderer3D::DeleteVertexBuffer(VertexBufferID vertexBufferID) {
   pingPongIter = VAOReadIndex.find(vertexBufferID.vertexArrayID);
   if (pingPongIter != VAOReadIndex.end()) {
     VAOReadIndex.erase(pingPongIter);
+  }
+
+  auto eraseSkinBuf = [&](int vaoID) {
+    auto skinIt = VAOSkinBufferMap.find(vaoID);
+    if (skinIt != VAOSkinBufferMap.end()) {
+      GLuint buf = skinIt->second;
+      mapping.glDeleteBuffers(1, &buf);
+      VAOSkinBufferMap.erase(skinIt);
+    }
+  };
+  eraseSkinBuf(static_cast<int>(vertexBufferID.vertexArrayID));
+  if (glVertexArrayID != vertexBufferID.vertexArrayID) {
+    eraseSkinBuf(static_cast<int>(glVertexArrayID));
   }
 
   /*fenceoff
@@ -1328,11 +1628,26 @@ void OpenGLRenderer3D::RenderVertexBuffer(
   // glEnableClientState(GL_VERTEX_ARRAY);
 
   Matrix4 transform;
+  const bool supportsSkinningShader =
+      (currentShader != shaders.end() &&
+       (currentShader->first == "simple" || currentShader->first == "zphase"));
+  bool skinningActive = false;
 
   std::deque<VertexBufferQueueEntry>::const_iterator vertexBufferQueueIter =
       vertexBufferQueue.begin();
   while (vertexBufferQueueIter != vertexBufferQueue.end()) {
     const VertexBufferQueueEntry* queueEntry = &(*vertexBufferQueueIter);
+
+    if (supportsSkinningShader) {
+      if (!queueEntry->skinMatrices.empty()) {
+        SetUniformInt(currentShader->first, "useSkinning", 1);
+        SetUniformMatrix4Array(currentShader->first, "jointMatrices", queueEntry->skinMatrices);
+        skinningActive = true;
+      } else if (skinningActive) {
+        SetUniformInt(currentShader->first, "useSkinning", 0);
+        skinningActive = false;
+      }
+    }
 
     vertexBuffer = queueEntry->vertexBuffer->GetResource();
     if (currentBoundBuffer != vertexBuffer->GetVaoID()) {
@@ -1526,6 +1841,10 @@ void OpenGLRenderer3D::RenderVertexBuffer(
     vertexBufferQueueIter++;
   }
 
+  if (supportsSkinningShader && skinningActive) {
+    SetUniformInt(currentShader->first, "useSkinning", 0);
+  }
+
   // printf("%i buffer switches\n", bufferSwitches);
 
   if (renderMode != e_RenderMode_GeometryOnly) {
@@ -1607,6 +1926,10 @@ void OpenGLRenderer3D::RenderAABB(std::list<VertexBufferQueueEntry>& vertexBuffe
   queueEntry->aabb.maxxyz.coords[1], queueEntry->aabb.maxxyz.coords[2]);
 
     vertexBufferQueueIter++;
+  }
+
+  if (supportsSkinningShader && skinningActive) {
+    SetUniformInt(currentShader->first, "useSkinning", 0);
   }
 
   mapping.glEnd();
@@ -1804,8 +2127,12 @@ int OpenGLRenderer3D::CreateTexture(e_InternalPixelFormat internalPixelFormat,
 
   GLint filter_min, filter_mag;
 
-  if (filter == true) {
-    filter_min = (mipmaps) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
+  if (filter) {
+    if (mipmaps) {
+      filter_min = (textureFilteringMode >= 2) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+    } else {
+      filter_min = GL_LINEAR;
+    }
     filter_mag = GL_LINEAR;
   } else {
     filter_min = (mipmaps) ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
@@ -1822,39 +2149,21 @@ int OpenGLRenderer3D::CreateTexture(e_InternalPixelFormat internalPixelFormat,
       internalPixelFormat == e_InternalPixelFormat_DepthComponent24 ||
       internalPixelFormat == e_InternalPixelFormat_DepthComponent32 ||
       internalPixelFormat == e_InternalPixelFormat_DepthComponent32F) {
-    // XXglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
     if (compareDepth) {
       mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
       mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
     }
-    //      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    //      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    // glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-    // glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    // Post-GLSL 1.3, DEPTH_TEXTURE_MODE is deprecated and GLSL behaves as if its always set to
-    // LUMINANCE
-    // glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_INTENSITY);
-    // glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
   }
 
-  if (filter) {
+  if (filter && mipmaps) {
     SetMaxAnisotropy();
   }
+  managedTextureFilters[static_cast<int>(texID)] = {mipmaps, filter, -1};
 
   if (!multisample) {
     mapping.glTexImage2D(GL_TEXTURE_2D, 0, GetGLInternalPixelFormat(internalPixelFormat), width,
                          height, 0, GetGLPixelFormat(pixelFormat), GL_UNSIGNED_BYTE, nullptr);
-  } else {
-    // todo: needs opengl 3.2 libs!
-    // glTexImage2DMultiSample(GL_TEXTURE_2D_MULTISAMPLE_ARRAY, 5,
-    // GetGLInternalPixelFormat(internalPixelFormat), width, height, GL_TRUE);
   }
-
-  /* test if this actually helps
-      GLclampf prior = (width * height) / 1048576.0; // 1024*1024 tex = max priority
-      //printf("%f\n", (pot(source->w) * pot(source->h)) / 1048576.0);
-      glPrioritizeTextures(1, (const GLuint*)&texID, &prior);
-  */
   BindTexture(0);
 
   return texID;
@@ -1864,55 +2173,29 @@ void OpenGLRenderer3D::ResizeTexture(int textureID, SDL_Surface* source,
                                      e_InternalPixelFormat internalPixelFormat,
                                      e_PixelFormat pixelFormat, bool alpha, bool mipmaps) {
   BindTexture(textureID);
-  int x = 0;
-  int y = 0;
   int width = source->w;
   int height = source->h;
 
+  mapping.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   SDL_LockSurface(source);
   mapping.glTexImage2D(GL_TEXTURE_2D, 0, GetGLInternalPixelFormat(internalPixelFormat), width,
                        height, 0, GetGLPixelFormat(pixelFormat), GL_UNSIGNED_BYTE, source->pixels);
   SDL_UnlockSurface(source);
+  mapping.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
   if (mipmaps) {
     mapping.glGenerateMipmap(GL_TEXTURE_2D);
   }
 
-  bool repeat = false;
-  bool filter = true;
-  if (!mipmaps)
-    filter = false;  // <-- todo: hack
-  GLint filter_min, filter_mag;
-
-  if (filter == true) {
-    filter_min = (mipmaps) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
-    filter_mag = GL_LINEAR;
-    // glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &largest_supported_anisotropy);
-    SetMaxAnisotropy();
-  } else {
-    filter_min = (mipmaps) ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
-    filter_mag = GL_NEAREST;
-  }
-
-  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
-                          (repeat) ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
-                          (repeat) ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter_min);
-  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter_mag);
+  ApplyTextureFiltering(mipmaps, mipmaps, -1, textureID);
+  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   if (internalPixelFormat == e_InternalPixelFormat_DepthComponent16 ||
       internalPixelFormat == e_InternalPixelFormat_DepthComponent24 ||
       internalPixelFormat == e_InternalPixelFormat_DepthComponent32 ||
       internalPixelFormat == e_InternalPixelFormat_DepthComponent32F) {
     mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-    // Post-GLSL 1.3, DEPTH_TEXTURE_MODE is deprecated and GLSL behaves as if
-    // its always set to LUMINANCE
-    // mapping.glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_INTENSITY);
   }
-
-  // GLclampf prior = (width * height) / 1048576.0; // 1024*1024 tex = max priority
-  // printf("%f\n", (pot(source->w) * pot(source->h)) / 1048576.0);
-  // glPrioritizeTextures(1, (const GLuint*)&textureID, &prior);
 
   BindTexture(0);
 }
@@ -1920,45 +2203,73 @@ void OpenGLRenderer3D::ResizeTexture(int textureID, SDL_Surface* source,
 void OpenGLRenderer3D::UpdateTexture(int textureID, SDL_Surface* source, bool alpha, bool mipmaps) {
   mapping.glBindTexture(GL_TEXTURE_2D, textureID);
 
-  GLint type1 = GL_RGBA8;
   GLint type2 = (alpha) ? GL_RGBA : GL_RGB;
 
-  int x = 0;
-  int y = 0;
-  int w = source->w;
-  int h = source->h;
-
+  mapping.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   SDL_LockSurface(source);
-  mapping.glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, type2, GL_UNSIGNED_BYTE, source->pixels);
+  mapping.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, source->w, source->h, type2, GL_UNSIGNED_BYTE,
+                          source->pixels);
   SDL_UnlockSurface(source);
+  mapping.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
   if (mipmaps) {
     mapping.glGenerateMipmap(GL_TEXTURE_2D);
   }
-  GLint filter_min, filter_mag;
-
-  bool filter = true;
-
-  if (filter == true) {
-    filter_min = (mipmaps) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR;
-    filter_mag = GL_LINEAR;
-    // glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &largest_supported_anisotropy);
-    SetMaxAnisotropy();
-  } else {
-    filter_min = (mipmaps) ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
-    filter_mag = GL_NEAREST;
-  }
-
-  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter_min);
-  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter_mag);
+  ApplyTextureFiltering(mipmaps, true, -1, textureID);
 
   BindTexture(0);
 }
 
+void OpenGLRenderer3D::UploadTextureWithMips(int textureID, SDL_Surface* baseImage,
+                                             const std::vector<Surface::MipLevel>& mips,
+                                             e_InternalPixelFormat internalPixelFormat,
+                                             e_PixelFormat pixelFormat, bool alpha) {
+  if (!baseImage || textureID <= 0)
+    return;
+  BindTexture(textureID);
+
+  const GLenum glInternalFmt = GetGLInternalPixelFormat(internalPixelFormat);
+  const GLenum glPixelFmt = GetGLPixelFormat(pixelFormat);
+
+  mapping.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  SDL_LockSurface(baseImage);
+  mapping.glTexImage2D(GL_TEXTURE_2D, 0, glInternalFmt, baseImage->w, baseImage->h, 0, glPixelFmt,
+                       GL_UNSIGNED_BYTE, baseImage->pixels);
+  SDL_UnlockSurface(baseImage);
+
+  int maxLevel = 0;
+  for (size_t i = 0; i < mips.size(); ++i) {
+    if (mips[i].pixels.empty() || mips[i].width <= 0 || mips[i].height <= 0)
+      continue;
+    const GLint level = static_cast<GLint>(i + 1);
+    mapping.glTexImage2D(GL_TEXTURE_2D, level, glInternalFmt, mips[i].width, mips[i].height, 0,
+                         glPixelFmt, GL_UNSIGNED_BYTE, mips[i].pixels.data());
+    maxLevel = level;
+  }
+  mapping.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+  const bool hasMipChain = (maxLevel > 0);
+  ApplyTextureFiltering(hasMipChain, true, maxLevel, textureID);
+  BindTexture(0);
+}
+
 void OpenGLRenderer3D::DeleteTexture(int textureID) {
-  GLuint texID = textureID;
-  // printf("deleting tex id: %i\n", textureID);
+  if (textureID <= 0)
+    return;
+  managedTextureFilters.erase(textureID);
+  GLuint texID = static_cast<GLuint>(textureID);
   mapping.glDeleteTextures(1, &texID);
+}
+
+void OpenGLRenderer3D::SetTextureFiltering(int textureFiltering, float maxAnisotropy) {
+  textureFilteringMode = (textureFiltering >= 2) ? 2 : 1;
+  configuredAnisotropy = std::clamp(maxAnisotropy, 1.0f, std::max(1.0f, largest_supported_anisotropy));
+  for (const auto& entry : managedTextureFilters) {
+    BindTexture(entry.first);
+    ApplyTextureFiltering(entry.second.mipmaps, entry.second.filter, entry.second.maxMipLevel,
+                          entry.first);
+  }
+  BindTexture(0);
 }
 
 void OpenGLRenderer3D::CopyFrameBufferToTexture(int textureID, int width, int height) {
@@ -1984,10 +2295,43 @@ void OpenGLRenderer3D::SetClientTextureUnit(int textureUnit) {
 }
 
 void OpenGLRenderer3D::SetMaxAnisotropy() {
-  // #ifndef __gl_glcorearb_h_  // Can be used to check for Core Profile Mode on Linux
-  mapping.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
-                          largest_supported_anisotropy);
-  // #endif
+  if (!anisotropySupported)
+    return;
+  const float aniso =
+      std::clamp(configuredAnisotropy, 1.0f, std::max(1.0f, largest_supported_anisotropy));
+  mapping.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, aniso);
+}
+
+void OpenGLRenderer3D::ApplyTextureFiltering(bool mipmaps, bool filter, int maxMipLevel,
+                                             int textureID) {
+  GLint filterMin = GL_LINEAR;
+  GLint filterMag = GL_LINEAR;
+  if (filter) {
+    if (mipmaps) {
+      filterMin = (textureFilteringMode >= 2) ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+    } else {
+      filterMin = GL_LINEAR;
+    }
+    filterMag = GL_LINEAR;
+  } else {
+    filterMin = (mipmaps) ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST;
+    filterMag = GL_NEAREST;
+  }
+
+  if (maxMipLevel >= 0) {
+    mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, maxMipLevel);
+  }
+  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filterMin);
+  mapping.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filterMag);
+  if (filter && mipmaps) {
+    SetMaxAnisotropy();
+    mapping.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS,
+                            (textureFilteringMode >= 2) ? -0.15f : 0.0f);
+  }
+  if (textureID > 0) {
+    managedTextureFilters[textureID] = {mipmaps, filter, maxMipLevel};
+  }
 }
 // frame buffer objects
 
@@ -2318,6 +2662,8 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
 
   if (name == "zphase") {
     mapping.glBindAttribLocation(shader.programID, 0, "position");
+    mapping.glBindAttribLocation(shader.programID, 5, "joints_0");
+    mapping.glBindAttribLocation(shader.programID, 6, "weights_0");
     mapping.glBindFragDataLocation(shader.programID, 0, "stdout");
   }
   if (name == "simple") {
@@ -2326,6 +2672,8 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     mapping.glBindAttribLocation(shader.programID, 2, "texcoord");
     mapping.glBindAttribLocation(shader.programID, 3, "tangent");
     mapping.glBindAttribLocation(shader.programID, 4, "bitangent");
+    mapping.glBindAttribLocation(shader.programID, 5, "joints_0");
+    mapping.glBindAttribLocation(shader.programID, 6, "weights_0");
     mapping.glBindFragDataLocation(shader.programID, 0, "stdout0");
     mapping.glBindFragDataLocation(shader.programID, 1, "stdout1");
     mapping.glBindFragDataLocation(shader.programID, 2, "stdout2");
@@ -2346,16 +2694,30 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     mapping.glBindAttribLocation(shader.programID, 0, "vertex");
     mapping.glBindFragDataLocation(shader.programID, 0, "stdout");
   }
+  if (name == "crowd") {
+    mapping.glBindAttribLocation(shader.programID, 0, "position");
+    mapping.glBindAttribLocation(shader.programID, 1, "normal");
+    mapping.glBindAttribLocation(shader.programID, 2, "partId");
+    mapping.glBindAttribLocation(shader.programID, 3, "instancePosScale");
+    mapping.glBindAttribLocation(shader.programID, 4, "instanceColorPhase");
+    mapping.glBindFragDataLocation(shader.programID, 0, "stdout0");
+    mapping.glBindFragDataLocation(shader.programID, 1, "stdout1");
+    mapping.glBindFragDataLocation(shader.programID, 2, "stdout2");
+  }
 
   mapping.glLinkProgram(shader.programID);
 
   mapping.glUseProgram(shader.programID);
 
+  if (name == "zphase") {
+    SetUniformInt("zphase", "useSkinning", 0);
+  }
   if (name == "simple") {
     SetUniformInt("simple", "map_albedo", 0);
     SetUniformInt("simple", "map_normal", 1);
     SetUniformInt("simple", "map_specular", 2);
     SetUniformInt("simple", "map_illumination", 3);
+    SetUniformInt("simple", "useSkinning", 0);
   }
   if (name == "ambient") {
     SetUniformInt("ambient", "map_albedo", 0);
@@ -2368,7 +2730,8 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     SetUniformFloat("ambient", "contextY", (float)0.0);
     SetUniformFloat("ambient", "contextWidth", (float)context_width);
     SetUniformFloat("ambient", "contextHeight", (float)context_height);
-    SetUniformFloat("ambient", "ssaoStrength", 1.0f);
+    SetUniformFloat("ambient", "ssaoStrength", 0.85f);
+    SetUniformInt("ambient", "ssaoSampleCount", 12);
     SetUniformFloat("ambient", "ssaoRadius", 0.18f);
 
     unsigned int kernelSize = 32;
@@ -2390,6 +2753,7 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     SetUniformFloat("lighting", "contextY", (float)0.0);
     SetUniformFloat("lighting", "contextWidth", (float)context_width);
     SetUniformFloat("lighting", "contextHeight", (float)context_height);
+    SetUniformInt("lighting", "shadowPcfSamples", 8);
   }
   if (name == "postprocess") {
     SetUniformInt("postprocess", "map_accumulation", 0);
@@ -2400,6 +2764,7 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     SetUniformFloat("postprocess", "contextY", (float)0.0);
     SetUniformFloat("postprocess", "contextWidth", (float)context_width);
     SetUniformFloat("postprocess", "contextHeight", (float)context_height);
+    SetUniformInt("postprocess", "bloomQuality", 1);
   }
 
   SetTextureUnit(0);
@@ -2422,6 +2787,7 @@ void OpenGLRenderer3D::UseShader(const std::string& name) {
 
     mapping.glUseProgram((*shaderIter).second.programID);
   } else {
+    currentShader = shaders.end();
     mapping.glUseProgram(0);
   }
 }
@@ -2558,6 +2924,35 @@ void OpenGLRenderer3D::SetUniformMatrix4(const std::string& shaderName, const st
   }
   // mapping.glUniformMatrix4fv(location, 1, false, (float*)mat.GetTransposed().elements);
   mapping.glUniformMatrix4fv(location, 1, true, (float*)mat.elements);  // true == transposed
+}
+
+void OpenGLRenderer3D::SetUniformMatrix4Array(const std::string& shaderName,
+                                              const std::string& varName,
+                                              const std::vector<Matrix4>& mats) {
+  if (mats.empty())
+    return;
+  std::map<std::string, Shader>::iterator shaderIter = shaders.find(shaderName);
+  assert(shaderIter != shaders.end());
+
+  std::map<std::string, GLint>::iterator iter = uniformCache.find(shaderName + "_var_" + varName);
+  GLint location;
+  if (iter != uniformCache.end()) {
+    location = iter->second;
+  } else {
+    location = mapping.glGetUniformLocation((*shaderIter).second.programID, varName.c_str());
+    if (location == -1)
+      Log(e_Error, "OpenGLRenderer3D", "SetUniformMatrix4Array",
+          "Uniform location for shader '" + shaderName + "' not found: " + varName);
+    uniformCache.insert(std::pair<std::string, GLint>(shaderName + "_var_" + varName, location));
+  }
+  const int count = static_cast<int>(std::min<size_t>(mats.size(), 32));
+  float packed[32 * 16];
+  for (int i = 0; i < count; ++i) {
+    for (int k = 0; k < 16; ++k) {
+      packed[i * 16 + k] = static_cast<float>(mats[i].elements[k]);
+    }
+  }
+  mapping.glUniformMatrix4fv(location, count, GL_TRUE, packed);
 }
 
 void OpenGLRenderer3D::HDRCaptureOverallBrightness() {

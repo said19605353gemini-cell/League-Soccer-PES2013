@@ -88,6 +88,7 @@ public:
 
   void OnClose();
 
+  void ApplyPreset(bool wasdLayout);
   void SetDefaults();
   void SetKey(int buttonID, const std::string& name);
   void SetKeyDone(int buttonID);
@@ -203,8 +204,26 @@ public:
 
 protected:
   void SetResolution(int resIndex);
+  void OnCycleTextureFiltering();
+  void OnCycleAnisotropy();
+  void OnCycleFpsCap();
+  void OnCycleMenuFpsCap();
+  void OnCycleSsaoQuality();
+  void OnCyclePcfQuality();
+  void OnCycleBloomQuality();
+  void OnToggleVsync();
+  void RefreshFilterCaptions();
+  void ApplyLiveGraphicsSettings();
 
   std::vector<Resolution> resolutions;
+  Gui2Button* texFilterButton = nullptr;
+  Gui2Button* anisotropyButton = nullptr;
+  Gui2Button* fpsCapButton = nullptr;
+  Gui2Button* menuFpsCapButton = nullptr;
+  Gui2Button* ssaoQualityButton = nullptr;
+  Gui2Button* pcfQualityButton = nullptr;
+  Gui2Button* bloomQualityButton = nullptr;
+  Gui2Button* vsyncButton = nullptr;
 
   Gui2Frame* bg;
   Gui2Caption *restartCaption1, *restartCaption2, *restartCaption3;

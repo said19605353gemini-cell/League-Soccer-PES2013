@@ -18,6 +18,7 @@
 #include "../ball.hpp"
 #include "../match.hpp"
 #include "../player/humanoid/humanoid_utils.hpp"
+#include "../shotaim.hpp"
 #include "../player/player.hpp"
 #include "../team.hpp"
 #include "mentalimage.hpp"
@@ -511,13 +512,16 @@ void AI_GetBestDribbleMovement(Match* match, int thisPlayerID, const MentalImage
     }
   }
 
-  // sideline / backline
+  // sideline / backline — keep dribblers from walking out of bounds
   {
+    const bool nearSide = fabs(myPos.coords[1]) > (pitchHalfH - 6.0f);
+    const bool nearEnd = fabs(myPos.coords[0]) > (pitchHalfW - 6.0f);
+
     ForceSpot spot;
     spot.origin = Vector3(myPos.coords[0], (pitchHalfH + 5.0f) * signSide(myPos.coords[1]), 0);
     spot.magnetType = e_MagnetType_Repel;
     spot.decayType = e_DecayType_Variable;
-    spot.power = 4.0f * powerMultiplier;
+    spot.power = (nearSide ? 7.0f : 4.0f) * powerMultiplier;
     spot.scale = 20.0f;
     spot.exp = 0.7f;
     forceField.push_back(spot);
@@ -525,7 +529,7 @@ void AI_GetBestDribbleMovement(Match* match, int thisPlayerID, const MentalImage
     spot.origin = Vector3((pitchHalfW + 5.0f) * signSide(myPos.coords[0]), myPos.coords[1], 0);
     spot.magnetType = e_MagnetType_Repel;
     spot.decayType = e_DecayType_Variable;
-    spot.power = 4.0f * powerMultiplier;
+    spot.power = (nearEnd ? 7.0f : 4.0f) * powerMultiplier;
     spot.scale = 20.0f;
     spot.exp = 0.7f;
     forceField.push_back(spot);
@@ -1262,9 +1266,9 @@ Player* AI_GetBestSwitchTargetPlayer(Match* match, Team* team, const Vector3& de
 
 void AI_GetAutoPass(e_FunctionType passType, const Vector3& vector, Vector3& resultingDirection,
                     float& resultingPower) {
-  float heightOffset = 0.11f;
-  float powerFactor = 1.8f;  // 1.6f
-  float distanceExp = 1.4f;
+  float heightOffset = 0.10f;
+  float powerFactor = 2.02f;
+  float distanceExp = 1.32f;
   if (passType == e_FunctionType_HighPass) {
     heightOffset = 0.45f - NormalizedClamp(vector.GetLength(), 0.0f, 60.0f) * 0.15f;  // 0.37f;
     powerFactor = 1.15f;                                                              // 1.75
@@ -1433,26 +1437,9 @@ void AI_GetPass(Player* player, e_FunctionType passType, const Vector3& inputDir
 
 Vector3 AI_GetShotDirection(Player* player, const Vector3& inputDirection,
                             float autoDirectionBias) {
-  Vector3 manualDirection = inputDirection;
-
-  Vector3 goalPos = Vector3(player->GetTeam()->GetSide() * -pitchHalfW, 0, 0);
-  Vector3 toGoal =
-      (goalPos - (player->GetPosition() + player->GetMovement() * 0.12f)).GetNormalized(0);
-  // if inputDirection ~== toGoal, it is considered as aiming 'through the middle'. so, get the
-  // deviation from inputDirection to toGoal, and make 90 degrees the maximum
-  radian relAngle = toGoal.GetAngle2D(inputDirection);
-  float sideFactor = clamp((relAngle / pi) / 0.5f, -1.0f, 1.0f);
-  // more attenuation towards the sides
-  sideFactor = std::pow(fabs(sideFactor), 0.7f) * signSide(sideFactor);
-
-  goalPos.coords[1] = sideFactor * goalHalfWidth * 0.9f * player->GetTeam()->GetSide();
-  Vector3 autoDirection =
-      (goalPos - (player->GetPosition() + player->GetMovement() * 0.12f)).GetNormalized(0);
-
-  // SetYellowDebugPilon(goalPos);
-
-  return (manualDirection * (1.0f - autoDirectionBias) + autoDirection * autoDirectionBias)
-      .GetNormalized(inputDirection);
+  return ComputeAssistedShotDirection(player->GetPosition(), player->GetMovement(), inputDirection,
+                                      player->GetTeam()->GetSide(), pitchHalfW, goalHalfWidth,
+                                      autoDirectionBias);
 }
 
 // get the offensiveness of a role

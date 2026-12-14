@@ -42,15 +42,11 @@ void SetActiveController(int side, bool keyboard) {
   }
 
   GetMenuTask()->SetActiveJoystickID(menuControllerID);
-  if (keyboard) {
-    if (keyboardActive) {
-      GetMenuTask()->EnableKeyboard();
-    } else {
-      GetMenuTask()->DisableKeyboard();
-    }
-  } else {
-    GetMenuTask()->EnableKeyboard();
-  }
+  (void)keyboard;
+  (void)keyboardActive;
+  // Always keep keyboard navigation active so arrow keys and Enter work in
+  // Team Select and Match Options even when a gamepad is plugged in.
+  GetMenuTask()->EnableKeyboard();
 }
 
 MenuTask::MenuTask(float aspectRatio, float margin, TTF_Font* defaultFont,
@@ -75,14 +71,12 @@ MenuTask::MenuTask(float aspectRatio, float margin, TTF_Font* defaultFont,
   style->SetFont(e_TextType_Title, defaultFont);
   style->SetFont(e_TextType_ToolTip, defaultFont);
 
-  // Classic PES 5/6 Theme: Deep Navy, Silver, and Broadcast Gold
-  style->SetColor(e_DecorationType_Dark1, Vector3(12, 22, 45));  // Deep navy blue (backgrounds)
-  style->SetColor(e_DecorationType_Dark2,
-                  Vector3(45, 55, 80));  // Cool silver-blue (borders/inactive)
-  style->SetColor(e_DecorationType_Bright1, Vector3(255, 255, 255));  // Pure crisp white (text)
-  style->SetColor(e_DecorationType_Bright2,
-                  Vector3(255, 215, 0));  // Classic PES broadcast gold (hover/focus)
-  style->SetColor(e_DecorationType_Toggled, Vector3(210, 40, 40));  // PES Red (active/toggled)
+  // PES 2013 Theme: Obsidian Navy, Steel Blue, Electric Cyan, Broadcast Gold
+  style->SetColor(e_DecorationType_Dark1, Vector3(10, 18, 34));      // Deep metallic navy
+  style->SetColor(e_DecorationType_Dark2, Vector3(36, 62, 102));     // Steel blue border/inactive
+  style->SetColor(e_DecorationType_Bright1, Vector3(248, 252, 255)); // Crisp white text
+  style->SetColor(e_DecorationType_Bright2, Vector3(0, 198, 255));   // PES 2013 electric cyan
+  style->SetColor(e_DecorationType_Toggled, Vector3(255, 196, 0));   // PES broadcast gold
 
   windowManager->SetTimeStep_ms(10);
 
@@ -162,6 +156,28 @@ void MenuTask::ProcessPhase() {
     quitAt_ms = 0;
     QuitGame();
   }
+
+  if (GetScheduler() && GetConfiguration()) {
+    const int matchFrameMs = std::clamp(GetConfiguration()->GetInt("graphics3d_frametime_ms", 16), 0, 100);
+    const int menuFpsCap = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
+    bool isLivePlaying = false;
+    if (auto gameTask = GetGameTask()) {
+      std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
+      if (Match* match = gameTask->GetMatch()) {
+        isLivePlaying = !match->GetPause();
+      }
+    }
+    int desiredFrameMs = matchFrameMs;
+    if (!isLivePlaying && menuFpsCap > 0) {
+      const int menuFrameMs = std::clamp(1000 / menuFpsCap, 1, 100);
+      desiredFrameMs = (matchFrameMs == 0) ? menuFrameMs : std::max(matchFrameMs, menuFrameMs);
+    }
+    if (desiredFrameMs != lastGraphicsFrametime_ms) {
+      GetScheduler()->SetTaskSequenceTime("graphics", desiredFrameMs);
+      lastGraphicsFrametime_ms = desiredFrameMs;
+    }
+  }
+
   HandleRemovedControllers();
   Gui2Task::ProcessPhase();
 
@@ -182,7 +198,11 @@ void MenuTask::ProcessPhase() {
       const int hubPage = CareerHubPageID(save);
       windowManager->GetPageFactory()->CreatePage(hubPage, properties, 0);
     } else if (!QuickStart()) {
-      if (!IsReleaseVersion()) {
+      const bool smokeBypassIntro =
+          GetConfiguration()->GetBool("menu_smoke_test_quick_match", false) ||
+          GetConfiguration()->GetBool("menu_smoke_test_full_match", false) ||
+          !GetConfiguration()->Get("menu_smoke_test_page", "").empty();
+      if (!IsReleaseVersion() || smokeBypassIntro) {
         windowManager->GetPageFactory()->CreatePage((int)e_PageID_MainMenu, properties, 0);
       } else {
         windowManager->GetPageFactory()->CreatePage((int)e_PageID_Intro, properties, 0);

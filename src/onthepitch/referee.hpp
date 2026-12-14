@@ -41,6 +41,7 @@ public:
   void Process();
 
   void PrepareSetPiece(e_SetPiece setPiece);
+  void ClearBufferForAcademy();
 
   const RefereeBuffer& GetBuffer() { return buffer; };
 

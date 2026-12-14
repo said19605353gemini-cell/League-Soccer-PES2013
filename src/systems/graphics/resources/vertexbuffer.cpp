@@ -6,7 +6,12 @@
 namespace blunted {
 
 VertexBuffer::VertexBuffer()
-    : vertices(0), verticesDataSize(0), vertexCount(0), dynamicBuffer(false), sizeChanged(false) {
+    : vertices(0),
+      verticesDataSize(0),
+      skinningDirty(false),
+      vertexCount(0),
+      dynamicBuffer(false),
+      sizeChanged(false) {
   // printf("CREATING VertexBufferID\n");
   assert(vertexBufferID.bufferID == -1);
 }
@@ -33,6 +38,13 @@ void VertexBuffer::SetTriangleMesh(float* vertices, unsigned int verticesDataSiz
     delete[] this->vertices;
   this->vertices = vertices;
   TriangleMeshWasUpdatedExternally(verticesDataSize, indices);
+}
+
+void VertexBuffer::SetSkinningData(const std::vector<float>& joints,
+                                   const std::vector<float>& weights) {
+  skinJoints = joints;
+  skinWeights = weights;
+  skinningDirty = true;
 }
 
 void VertexBuffer::TriangleMeshWasUpdatedExternally(unsigned int verticesDataSize,
@@ -66,7 +78,9 @@ VertexBufferID VertexBuffer::CreateOrUpdateVertexBuffer(Renderer3D* renderer3D,
     // printf("deletele\n");
   }
 
+  bool justCreated = false;
   if (vertexBufferID.bufferID == -1) {
+    justCreated = true;
     this->dynamicBuffer = dynamicBuffer;
     // if (dynamicBuffer == true) printf("DYNAMIEK OLE!\n\n\n");
     e_VertexBufferUsage usage = e_VertexBufferUsage_StaticDraw;
@@ -92,6 +106,14 @@ VertexBufferID VertexBuffer::CreateOrUpdateVertexBuffer(Renderer3D* renderer3D,
         ->Wait();  // todo: make the vertices* stuff lockable so we don't have to wait here
 
     // printf("updatele\n");
+  }
+
+  if (!skinJoints.empty() && !skinWeights.empty() && (justCreated || skinningDirty)) {
+    boost::intrusive_ptr<Renderer3DMessage_SetVertexBufferSkinning> setSkinning(
+        new Renderer3DMessage_SetVertexBufferSkinning(vertexBufferID, skinJoints, skinWeights));
+    renderer3D->messageQueue.PushMessage(setSkinning);
+    setSkinning->Wait();
+    skinningDirty = false;
   }
 
   sizeChanged = false;

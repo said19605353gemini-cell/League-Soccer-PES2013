@@ -24,6 +24,8 @@ public:
   Vector3 GetPosition() const;
   virtual void SetRotation(const Quaternion& newRotation);
   Quaternion GetRotation() const;
+  void SetSkinMatrices(const std::vector<Matrix4>& matrices);
+  std::vector<Matrix4> GetSkinMatrices() const;
 
   std::list<VertexBufferIndex> vertexBufferIndices;
   boost::intrusive_ptr<Resource<VertexBuffer>> vertexBuffer;
@@ -31,6 +33,8 @@ public:
 protected:
   Vector3 position;
   Quaternion rotation;
+  mutable std::mutex skinMatricesMutex;
+  std::vector<Matrix4> skinMatrices;
 };
 
 class GraphicsGeometry_GeometryInterpreter : public IGeometryInterpreter {
@@ -40,6 +44,7 @@ public:
   virtual e_SystemType GetSystemType() const { return e_SystemType_Graphics; }
   virtual void OnLoad(boost::intrusive_ptr<Geometry> geometry);
   virtual void OnUpdateGeometry(boost::intrusive_ptr<Geometry> geometry, bool updateMaterials);
+  virtual void OnUpdateSkinMatrices(const std::vector<Matrix4>& matrices);
   virtual void OnUnload();
   inline virtual void OnMove(const Vector3& position);
   inline virtual void OnRotate(const Quaternion& rotation);

@@ -103,8 +103,10 @@ void Initialize(Properties& config) {
   aseLoader = new ASELoader();
   geometryDataResourceManager->RegisterLoader("ase", aseLoader);
   imageLoader = new ImageLoader();
+  surfaceResourceManager->RegisterLoader("ktx2", imageLoader);
   surfaceResourceManager->RegisterLoader("jpg", imageLoader);
   surfaceResourceManager->RegisterLoader("png", imageLoader);
+  surfaceResourceManager->RegisterLoader("bmp", imageLoader);
   wavLoader = new WAVLoader();
   soundBufferResourceManager->RegisterLoader("wav", wavLoader);
 

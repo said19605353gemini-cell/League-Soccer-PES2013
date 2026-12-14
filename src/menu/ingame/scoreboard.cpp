@@ -4,6 +4,8 @@
 
 #include <filesystem>
 
+#include "../../loaders/ktx2loader.hpp"
+#include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
@@ -11,23 +13,25 @@ using namespace blunted;
 
 namespace {
 
-const char* kScoreboardFallbackLogo = "media/menu/league.png";
+const char* kScoreboardFallbackLogo = "media/menu/league.ktx2";
 
 std::string ResolveScoreboardTeamLogo(const TeamData* teamData) {
   if (!teamData) {
-    return kScoreboardFallbackLogo;
+    return ResolveImagePathWithKtx2(kScoreboardFallbackLogo);
   }
   const std::string& logoPath = teamData->GetLogoUrl();
   if (!logoPath.empty()) {
-    if (std::filesystem::exists(logoPath)) {
-      return logoPath;
+    const std::string resolved = ResolveImagePathWithKtx2(logoPath);
+    if (std::filesystem::exists(resolved)) {
+      return resolved;
     }
     std::filesystem::path dataPath = std::filesystem::path("data") / logoPath;
-    if (std::filesystem::exists(dataPath)) {
-      return dataPath.generic_string();
+    const std::string resolvedData = ResolveImagePathWithKtx2(dataPath.generic_string());
+    if (std::filesystem::exists(resolvedData)) {
+      return resolvedData;
     }
   }
-  return kScoreboardFallbackLogo;
+  return ResolveImagePathWithKtx2(kScoreboardFallbackLogo);
 }
 
 }  // namespace
@@ -150,6 +154,13 @@ Gui2ScoreBoard::Gui2ScoreBoard(Gui2WindowManager* windowManager, Match* match)
   SetGoalCount(0, 0);
   SetGoalCount(1, 0);
 
+  netStatusCaption = new Gui2Caption(windowManager, "game_scoreboard_netstatus", 2.0f, 4.4f,
+                                     44.0f, 2.2f, "");
+  netStatusCaption->SetColor(Vector3(120, 235, 255));
+  netStatusCaption->SetOutlineColor(textOutlineColor);
+  this->AddView(netStatusCaption);
+  UpdateOnlineStatus();
+
   this->Show();
 }
 
@@ -164,6 +175,36 @@ void Gui2ScoreBoard::Redraw() {}
 void Gui2ScoreBoard::SetTimeStr(const std::string& timeStr) {
   this->timeStr = timeStr;
   timeCaption->SetCaption(timeStr);
+  UpdateOnlineStatus();
+}
+
+void Gui2ScoreBoard::UpdateOnlineStatus() {
+  if (!netStatusCaption)
+    return;
+  auto& sess = online::OnlineSession::GetInstance();
+  if (!sess.IsInOnlineMatch()) {
+    if (!lastNetStatus.empty()) {
+      lastNetStatus.clear();
+      netStatusCaption->SetCaption("");
+      netStatusCaption->Hide();
+    }
+    return;
+  }
+  std::string text;
+  if (sess.IsReconnecting()) {
+    text = "ONLINE | YENIDEN BAGLANIYOR...";
+    netStatusCaption->SetColor(Vector3(255, 195, 65));
+  } else {
+    const int ping = sess.GetPingMs();
+    text = sess.IsSpectator() ? "ONLINE [SEYIRCI]" : "ONLINE";
+    text += (ping >= 0) ? (" | PING: " + int_to_str(ping) + " ms") : " | P2P BAGLI";
+    netStatusCaption->SetColor(ping > 140 ? Vector3(255, 185, 65) : Vector3(95, 245, 165));
+  }
+  if (text != lastNetStatus) {
+    lastNetStatus = text;
+    netStatusCaption->SetCaption(text);
+  }
+  netStatusCaption->Show();
 }
 
 void Gui2ScoreBoard::SetGoalCount(int teamID, int goalCount) {

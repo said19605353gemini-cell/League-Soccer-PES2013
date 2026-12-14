@@ -28,6 +28,14 @@ bool AudioRendererMessage_PlayAudioSoundBuffer::Execute(void* caller) {
   return true;
 }
 
+bool AudioRendererMessage_StopAudioSoundBuffer::Execute(void* caller) {
+  AudioRenderer* renderer = static_cast<AudioRenderer*>(caller);
+
+  renderer->StopAudioSoundBuffer(audioSoundBufferID);
+
+  return true;
+}
+
 bool AudioRendererMessage_ConfigAudioSoundBuffer::Execute(void* caller) {
   AudioRenderer* renderer = static_cast<AudioRenderer*>(caller);
 

@@ -1,0 +1,126 @@
+#ifndef _HPP_ONLINE_SESSION
+#define _HPP_ONLINE_SESSION
+
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "eos_manager.hpp"
+#include "firebase_client.hpp"
+#include "online_hid.hpp"
+#include "online_types.hpp"
+#include "udp_p2p_transport.hpp"
+
+class IHIDevice;
+
+namespace online {
+
+class OnlineSession {
+public:
+  static OnlineSession& GetInstance();
+
+  OnlineSession(const OnlineSession&) = delete;
+  OnlineSession& operator=(const OnlineSession&) = delete;
+
+  void EnsureInitialized();
+  void Shutdown();
+
+  // Async user / lobby actions (non-blocking for 60 FPS UI)
+  void SignInGuestAsync(const std::string& desiredName);
+  void RegisterMemberAsync(const std::string& username, const std::string& password);
+  void LoginMemberAsync(const std::string& username, const std::string& password);
+  void SignOut();
+
+  void RefreshRoomsAsync();
+  void CreateRoomAsync(const std::string& roomName, const std::string& password, int hostTeamId);
+  void JoinRoomAsync(const OnlineRoom& room, const std::string& password, int guestTeamId);
+  void JoinRoomByKeyAsync(const std::string& roomKey, const std::string& password, int guestTeamId);
+  void PollCurrentRoomAsync();
+  void UpdateMyTeamAsync(int teamId);
+  void StartMatchAsync();
+  void LeaveRoomAsync();
+
+  // Game loop hooks
+  void TickGameLoop(IHIDevice* localController);
+  bool ConsumePendingMatchLaunch(int& outTeam1Id, int& outTeam2Id, bool& outIsHost);
+  void OnMatchEnded();
+
+  // Thread-safe state inspection for UI
+  bool IsBusy() const { return busy_.load(); }
+  bool IsSignedIn() const;
+  bool IsInRoom() const;
+  bool IsHost() const;
+  bool IsInOnlineMatch() const { return inOnlineMatch_.load(); }
+  bool IsPeerConnected() const;
+  uint64_t GetStateVersion() const { return stateVersion_.load(); }
+
+  OnlineConfig GetConfig() const;
+  OnlineUser GetUser() const;
+  std::vector<OnlineRoom> GetRooms() const;
+  OnlineRoom GetCurrentRoom() const;
+  std::string GetStatusMessage() const;
+  std::string GetErrorMessage() const;
+  std::string GetEosStatusText() const;
+  std::string GetLocalEndpoint() const;
+  void ClearMessages();
+
+  // Side selection & live telemetry
+  void SetLocalSideSelection(int side);  // -1: Home, 0: Spectator, 1: Away
+  int GetLocalSideSelection() const { return localSideSelection_.load(); }
+  bool IsSpectator() const { return localSideSelection_.load() == 0; }
+  int GetPingMs() const { return pingMs_.load(); }
+  bool IsReconnecting() const { return reconnecting_.load(); }
+
+  NetworkHIDevice* GetRemoteController() { return remoteHid_; }
+
+private:
+  OnlineSession();
+  ~OnlineSession();
+
+  void RunAsync(const std::string& pendingStatus, std::function<void()> task);
+  void SyncPeerEndpointFromRoomLocked(const OnlineRoom& room, const OnlineUser& user);
+  void SendP2PControlPacket(uint8_t packetType, int32_t teamId = 0);
+
+  mutable std::mutex mutex_;
+  OnlineConfig config_;
+  EosManager eos_;
+  UdpP2PTransport udp_;
+  NetworkHIDevice* remoteHid_ = nullptr;
+
+  OnlineUser user_;
+  std::vector<OnlineRoom> rooms_;
+  OnlineRoom currentRoom_;
+  std::string statusMessage_;
+  std::string errorMessage_;
+
+  std::atomic<bool> initialized_{false};
+  std::atomic<bool> busy_{false};
+  std::atomic<bool> inOnlineMatch_{false};
+  std::atomic<bool> pendingMatchLaunch_{false};
+  std::atomic<uint64_t> stateVersion_{1};
+  std::atomic<int> localSideSelection_{-1};
+  std::atomic<int> pingMs_{-1};
+  std::atomic<bool> reconnecting_{false};
+
+  int launchTeam1Id_ = 201;
+  int launchTeam2Id_ = 202;
+  bool launchIsHost_ = false;
+
+  uint32_t sendSeq_ = 0;
+  int64_t lastPollMs_ = 0;
+  int64_t lastHeartbeatMs_ = 0;
+  int64_t lastInputSendMs_ = 0;
+  int64_t lastPeerRxMs_ = 0;
+  int64_t lastPingSentMs_ = 0;
+  int64_t lastReconnectProbeMs_ = 0;
+
+  std::mutex workerJoinMutex_;
+  std::thread worker_;
+};
+
+}  // namespace online
+
+#endif

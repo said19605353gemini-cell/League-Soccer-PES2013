@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "../data/teamdata.hpp"
+#include "football_academy.hpp"
 #include "humangamer.hpp"
 #include "kitclash.hpp"
 #include "player/player.hpp"
@@ -71,6 +72,9 @@ public:
   }
 
   void ResetSituation(const Vector3& focusPos);
+  void ApplyAcademyLineup(const std::vector<AcademyPlayerSpawn>& spawns,
+                          boost::intrusive_ptr<Node> fullbodyNode,
+                          std::map<Vector3, Vector3>& colorCoords);
 
   void HumanGamersSelectAnyone();
 
@@ -90,6 +94,8 @@ public:
   void UpdateSwitch();
 
   Player* GetGoalie();
+  bool HasActiveTalisman() const { return hasActiveTalisman; }
+  void UpdateTalismanCache();
 
   void SetKitNumber(int num);
   int GetKitNumber() const { return kitNumber; }
@@ -131,6 +137,7 @@ protected:
 
   boost::intrusive_ptr<Resource<Surface>> kit;
   int kitNumber = 1;
+  bool hasActiveTalisman = false;
 };
 
 #endif

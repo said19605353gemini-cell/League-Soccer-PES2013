@@ -82,6 +82,7 @@ TEST_F(BundledDatabase, PlayersHaveUsableNamesAndStats) {
   EXPECT_EQ(Count("SELECT COUNT(*) FROM players WHERE height < 1.5 OR height > 2.1"), 0);
   // PlayerData asserts every stat it is asked for exists in the profile.
   for (const auto& player : Rows("SELECT lastname, profile_xml FROM players")) {
+    EXPECT_EQ(player[1].find("/>"), std::string::npos) << player[0] << " has self-closing XML tag";
     for (const char* stat : {"physical_velocity", "technical_shot", "mental_vision"}) {
       EXPECT_NE(player[1].find(std::string("<") + stat + ">"), std::string::npos)
           << player[0] << " lacks " << stat;
@@ -95,9 +96,44 @@ TEST_F(BundledDatabase, ImagesExist) {
   for (const auto& row : Rows("SELECT logo_url FROM leagues UNION ALL SELECT logo_url FROM teams"))
     EXPECT_TRUE(fs::exists(root / row[0])) << row[0];
   for (const auto& row : Rows("SELECT kit_url FROM teams")) {
-    for (const char* kit : {"_kit_01.png", "_kit_02.png"})
+    for (const char* kit : {"_kit_01.ktx2", "_kit_02.ktx2"})
       EXPECT_TRUE(fs::exists(root / (row[0] + kit))) << row[0] << kit;
   }
+}
+
+TEST_F(BundledDatabase, Pes13CardsPopulateEveryCategoryCleanly) {
+  std::set<std::string> seenSkills;
+  std::set<std::string> seenStyles;
+  auto splitCsv = [](const std::string& csv, std::set<std::string>& out) {
+    size_t pos = 0;
+    while (pos < csv.size()) {
+      size_t comma = csv.find(',', pos);
+      std::string tok = (comma == std::string::npos) ? csv.substr(pos) : csv.substr(pos, comma - pos);
+      if (!tok.empty())
+        out.insert(tok);
+      if (comma == std::string::npos)
+        break;
+      pos = comma + 1;
+    }
+  };
+  for (const auto& row : Rows("SELECT lastname, skill_cards, style_cards FROM players")) {
+    std::set<std::string> playerSkills;
+    splitCsv(row[1], playerSkills);
+    for (const auto& code : playerSkills) {
+      EXPECT_EQ(code.size(), 3u) << row[0] << " invalid skill card " << code;
+      EXPECT_EQ(code[0], 'S') << row[0] << " invalid skill card " << code;
+      seenSkills.insert(code);
+    }
+    std::set<std::string> playerStyles;
+    splitCsv(row[2], playerStyles);
+    for (const auto& code : playerStyles) {
+      EXPECT_EQ(code.size(), 3u) << row[0] << " invalid style card " << code;
+      EXPECT_EQ(code[0], 'P') << row[0] << " invalid style card " << code;
+      seenStyles.insert(code);
+    }
+  }
+  EXPECT_EQ(seenSkills.size(), 21u);
+  EXPECT_EQ(seenStyles.size(), 18u);
 }
 
 }  // namespace

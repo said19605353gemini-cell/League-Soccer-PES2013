@@ -71,6 +71,17 @@ protected:
   int audioSoundBufferID;
 };
 
+class AudioRendererMessage_StopAudioSoundBuffer : public Command {
+public:
+  AudioRendererMessage_StopAudioSoundBuffer(int audioSoundBufferID)
+      : Command("audiomsg_StopAudioSoundBuffer"), audioSoundBufferID(audioSoundBufferID){};
+
+protected:
+  virtual bool Execute(void* caller = nullptr);
+
+  int audioSoundBufferID;
+};
+
 class AudioRendererMessage_ConfigAudioSoundBuffer : public Command {
 public:
   AudioRendererMessage_ConfigAudioSoundBuffer(int audioSoundBufferID, float gain = 0.1,

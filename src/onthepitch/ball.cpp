@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 #include "../main.hpp"
 #include "ballphysics.hpp"
@@ -34,7 +35,18 @@ Ball::Ball(Match* match) : match(match) {
   Log(e_Notice, "Ball", "Ball", "Loading ball object");
 
   ObjectLoader loader;
-  ballNode = loader.LoadObject(scene3D, "media/objects/balls/generic.object");
+  const int ballChoice = clamp(GetConfiguration()->GetInt("match_ball", 0), 0, 4);
+  static const char* kBallObjects[5] = {
+      "media/objects/balls/classic.object",
+      "media/objects/balls/champions.object",
+      "media/objects/balls/winter.object",
+      "media/objects/balls/superlig.object",
+      "media/objects/balls/generic.object",
+  };
+  std::string ballObjPath = kBallObjects[ballChoice];
+  if (!std::filesystem::exists(ballObjPath))
+    ballObjPath = "media/objects/balls/generic.object";
+  ballNode = loader.LoadObject(scene3D, ballObjPath);
   match->GetDynamicNode()->AddNode(ballNode);
 
   std::list<boost::intrusive_ptr<Geometry>> children;
@@ -61,7 +73,7 @@ Ball::Ball(Match* match) : match(match) {
 
   soundBufferRes = ResourceManagerPool::GetInstance()
                        .GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)
-                       ->Fetch("media/sounds/goalpost.wav", true, true);
+                       ->Fetch("media/sounds/goalpost_clang.wav", true, true);
   goalpostsound = boost::static_pointer_cast<Sound>(
       ObjectFactory::GetInstance().CreateObject("goalpostsound", e_ObjectType_Sound));
   scene3D->CreateSystemObjects(goalpostsound);
@@ -70,6 +82,30 @@ Ball::Ball(Match* match) : match(match) {
   goalpostsound->SetLoop(false);
   scene3D->AddObject(goalpostsound);
 
+  // net swish sound
+  soundBufferRes = ResourceManagerPool::GetInstance()
+                       .GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)
+                       ->Fetch("media/sounds/net_swish.wav", true, true);
+  netSwishSound = boost::static_pointer_cast<Sound>(
+      ObjectFactory::GetInstance().CreateObject("netswishsound", e_ObjectType_Sound));
+  scene3D->CreateSystemObjects(netSwishSound);
+  netSwishSound->SetSoundBuffer(soundBufferRes);
+  netSwishSound->SetGain(0.65f * GetConfiguration()->GetReal("audio_volume", 0.5f));
+  netSwishSound->SetLoop(false);
+  scene3D->AddObject(netSwishSound);
+
+  // power kick sound
+  soundBufferRes = ResourceManagerPool::GetInstance()
+                       .GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)
+                       ->Fetch("media/sounds/kick_power.wav", true, true);
+  kickPowerSound = boost::static_pointer_cast<Sound>(
+      ObjectFactory::GetInstance().CreateObject("kickpowersound", e_ObjectType_Sound));
+  scene3D->CreateSystemObjects(kickPowerSound);
+  kickPowerSound->SetSoundBuffer(soundBufferRes);
+  kickPowerSound->SetGain(0.65f * GetConfiguration()->GetReal("audio_volume", 0.5f));
+  kickPowerSound->SetLoop(false);
+  scene3D->AddObject(kickPowerSound);
+
   CalculatePrediction();
 }
 
@@ -77,8 +113,12 @@ Ball::~Ball() {
   match->GetDynamicNode()->DeleteNode(ballNode);
   scene3D->DeleteObject(sound);
   scene3D->DeleteObject(goalpostsound);
+  scene3D->DeleteObject(netSwishSound);
+  scene3D->DeleteObject(kickPowerSound);
   sound.reset();
   goalpostsound.reset();
+  netSwishSound.reset();
+  kickPowerSound.reset();
 }
 
 void Ball::GetPredictionArray(Vector3* target) {
@@ -94,6 +134,7 @@ void Ball::Touch(const Vector3& target) {
   if (positionBuffer.coords[2] < 0.11f)
     positionBuffer.coords[2] = 0.11f;
 
+  knuckleIntensity = 0.0f;
   SetMomentum(target);
 
   // recalculate prediction
@@ -107,6 +148,7 @@ void Ball::Touch(const Vector3& target) {
 void Ball::SetPosition(const Vector3& target) {
   positionBuffer.Set(target);
   momentum.Set(0);
+  knuckleIntensity = 0.0f;
   SetRotation(0, 0, 0, 1.0);
   ballPosHistory.clear();
   previousMomentum = momentum;
@@ -141,6 +183,12 @@ void Ball::SetRotation(radian x, radian y, radian z,
 
 void Ball::SetRotation(const Vector3& rot, float bias) {  // radians per second for each axis
   SetRotation(rot.coords[0], rot.coords[1], rot.coords[2], bias);
+}
+
+void Ball::SetKnuckleShot(float intensity, float seed) {
+  knuckleIntensity = clamp(intensity, 0.0f, 1.0f);
+  knuckleSeed = seed;
+  CalculatePrediction();
 }
 
 BallSpatialInfo Ball::CalculatePrediction() {
@@ -301,6 +349,7 @@ BallSpatialInfo Ball::CalculatePrediction() {
                                GetConfiguration()->GetReal("audio_volume", 0.5f));
         goalpostsound->Poke(e_SystemType_Audio);
         match->AddExcitementBoost(0.85f, 3000);
+        match->TriggerCommentary(CommentaryEvent::Post);
 
         const float rumbleIntensity = clamp(momentumPredict.GetLength() * 0.05f, 0.2f, 1.0f);
         match->RumblePlayingPads(rumbleIntensity, rumbleIntensity, 250);
@@ -310,82 +359,95 @@ BallSpatialInfo Ball::CalculatePrediction() {
     // netting
 
     if (predictTime_ms <= 10 && netting_enabled) {
-      bool ballIsInGoal = match->IsBallInGoal();
-      signed int inGoal = ballIsInGoal ? 1 : -1;
+      const bool ballIsInGoal = match->IsBallInGoal();
+      const bool goalScored = match->IsGoalScored();
+      const signed int inGoal = ballIsInGoal ? 1 : -1;
 
-      bool behindBackline = fabs(nextPos.coords[0]) > pitchHalfW + 0.11f;
-      bool behindGoalBack = fabs(nextPos.coords[0]) > pitchHalfW + goalDepth + 0.11f;
-      bool beforeGoalBack = fabs(nextPos.coords[0]) < pitchHalfW + goalDepth - 0.11f;
-      bool belowGoalHeight = nextPos.coords[2] < goalHeight + 0.11f;
-      bool aboveGoalHeight = nextPos.coords[2] > goalHeight - 0.11f;
-      bool betweenGoalWidth = fabs(nextPos.coords[1]) < goalHalfWidth - 0.11f;
-      bool asideGoalWidth = fabs(nextPos.coords[1]) > goalHalfWidth + 0.11f;
+      const bool behindBackline = fabs(nextPos.coords[0]) > pitchHalfW + 0.11f;
+      const bool pastRearNet = fabs(nextPos.coords[0]) > pitchHalfW + goalDepth - 0.11f;
+      const bool pastSideNet = fabs(nextPos.coords[1]) > goalHalfWidth - 0.11f;
+      const bool pastTopNet = nextPos.coords[2] > goalHeight - 0.11f;
 
-      // side netting
-
-      if ((ballIsInGoal && !betweenGoalWidth && behindBackline)) {
-        float netDist;
-        netDist = fabs(fabs(nextPos.coords[1]) - goalHalfWidth);
-        netDist = clamp(netDist, 0, 1);
-        float power = std::pow(netDist, powFactor) * -signSide(nextPos.coords[1]) * inGoal;
-
-        // net is stuck to woodwork so lay off there
-        float woodworkTensionBiasInv =
-            clamp((fabs(momentumPredict.coords[0]) - pitchHalfW) * 2.0f, 0.0f, 1.0f);
-        float adaptedPowerFac = powerFac + (1.0f - woodworkTensionBiasInv) * 3.0f;
-
-        momentumPredict.coords[1] =
-            momentumPredict.coords[1] * netAbsorbInv +
-            power * adaptedPowerFac * (100 * timeStep);  // + -momentumPredict.coords[1] * netDist;
-
+      // Side netting: absorb outward Y momentum and cradle ball softly inside goal
+      if (ballIsInGoal && pastSideNet && behindBackline) {
+        const float signY = static_cast<float>(signSide(nextPos.coords[1]));
+        const float maxSideY = goalHalfWidth + 0.14f;
+        if (fabs(nextPos.coords[1]) > maxSideY) {
+          nextPos.coords[1] = signY * maxSideY;
+        }
+        if (momentumPredict.coords[1] * signY > 0.0f) {
+          const float reboundY = std::min(1.25f, fabs(momentumPredict.coords[1]) * 0.14f);
+          momentumPredict.coords[1] = -signY * reboundY;
+          momentumPredict.coords[0] *= 0.56f;
+          momentumPredict.coords[2] *= 0.52f;
+        } else {
+          momentumPredict *= 0.88f;
+        }
         if (predictTime_ms == 10)
           ballTouchesNet = true;
       }
 
-      // rear netting
-
-      //      if ((fabs(nextPos.coords[0]) > (pitchHalfW + 2.5) - 0.11 && ballIsInGoal)/* ||
-      //          (fabs(nextPos.coords[0]) < (pitchHalfW + 2.5) + 0.11 && !ballIsInGoal) todo
-      //          disabled: too hard to code :p */) {
-
-      if (( ballIsInGoal && !beforeGoalBack && behindBackline)/* ||
-          (!ballIsInGoal && !asideGoalWidth && behindBackline && !behindGoalBack && belowGoalHeight ** todo disabled: too hard to code :p */) {
-        float netDist;
-        netDist = fabs(fabs(nextPos.coords[0]) - (pitchHalfW + goalDepth));
-        netDist = clamp(netDist, 0, 1);
-        float power = std::pow(netDist, powFactor) * -signSide(nextPos.coords[0]) * inGoal;
-        momentumPredict.coords[0] =
-            momentumPredict.coords[0] * netAbsorbInv + power * powerFac * (100 * timeStep);
-
+      // Rear netting: cloth bulge + ~88% absorption so fast shots settle inside the net
+      if (ballIsInGoal && pastRearNet && behindBackline) {
+        const float signX = static_cast<float>(signSide(nextPos.coords[0]));
+        const float maxRearX = pitchHalfW + goalDepth + 0.28f;
+        if (fabs(nextPos.coords[0]) > maxRearX) {
+          nextPos.coords[0] = signX * maxRearX;
+        }
+        if (momentumPredict.coords[0] * signX > 0.0f) {
+          const float reboundX = std::min(1.45f, fabs(momentumPredict.coords[0]) * 0.11f);
+          momentumPredict.coords[0] = -signX * reboundX;
+          momentumPredict.coords[1] *= 0.50f;
+          momentumPredict.coords[2] *= 0.42f;
+        } else {
+          momentumPredict.coords[0] *= 0.85f;
+          momentumPredict.coords[1] *= 0.88f;
+        }
         if (predictTime_ms == 10)
           ballTouchesNet = true;
       }
 
-      // top netting
-
-      //      if (((nextPos.coords[2] > 2.5 - 0.11 && ballIsInGoal)/*( ||
-      //           (nextPos.coords[2] < 2.5 + 0.11 && !ballIsInGoal) todo disabled: too hard to code
-      //           :p */) &&
-      //          fabs(nextPos.coords[0]) > pitchHalfW) {
-
-      if ((ballIsInGoal && !belowGoalHeight &&
-           behindBackline)) {  // todo: from above. so hard to code. wow.
-
-        float netDist;
-        netDist = fabs(fabs(nextPos.coords[2]) - goalHeight);
-        netDist = clamp(netDist, 0, 1);
-        float power = std::pow(netDist, powFactor) * -inGoal;
-
-        // net is stuck to woodwork so lay off there
-        float woodworkTensionBiasInv =
-            clamp((fabs(momentumPredict.coords[0]) - pitchHalfW) * 2.0f, 0.0f, 1.0f);
-        float adaptedPowerFac = powerFac + (1.0f - woodworkTensionBiasInv) * 3.0f;
-
-        momentumPredict.coords[2] =
-            momentumPredict.coords[2] * netAbsorbInv + power * adaptedPowerFac * (100 * timeStep);
-
+      // Top netting: catch high shots hitting the roof of the net and drop downward
+      if (ballIsInGoal && pastTopNet && behindBackline) {
+        const float maxTopZ = goalHeight + 0.12f;
+        if (nextPos.coords[2] > maxTopZ) {
+          nextPos.coords[2] = maxTopZ;
+        }
+        if (momentumPredict.coords[2] > 0.0f) {
+          momentumPredict.coords[2] = -std::min(1.40f, momentumPredict.coords[2] * 0.16f);
+          momentumPredict.coords[0] *= 0.56f;
+          momentumPredict.coords[1] *= 0.56f;
+        }
         if (predictTime_ms == 10)
           ballTouchesNet = true;
+      }
+
+      // Prevent a scored ball from rolling back out across the goal line onto the pitch
+      if (ballIsInGoal && behindBackline) {
+        const float signX = static_cast<float>(signSide(nextPos.coords[0]));
+        if (momentumPredict.coords[0] * signX < 0.0f &&
+            fabs(nextPos.coords[0]) < pitchHalfW + 0.85f) {
+          momentumPredict.coords[0] *= 0.80f;
+        }
+        if (goalScored && fabs(nextPos.coords[0]) < pitchHalfW + 0.24f) {
+          nextPos.coords[0] = signX * (pitchHalfW + 0.24f);
+          if (momentumPredict.coords[0] * signX < 0.0f) {
+            momentumPredict.coords[0] = 0.0f;
+          }
+        }
+      } else if (!ballIsInGoal && behindBackline && !pastRearNet && !pastSideNet && !pastTopNet) {
+        (void)inGoal;
+      }
+
+      if (predictTime_ms == 10) {
+        if (ballTouchesNet && !wasTouchingNet && netSwishSound) {
+          netSwishSound->SetPosition(nextPos);
+          netSwishSound->SetGain(clamp(momentumPredict.GetLength() * 0.06f, 0.08f, 0.85f) *
+                                 GetConfiguration()->GetReal("audio_volume", 0.5f));
+          netSwishSound->Poke(e_SystemType_Audio);
+          match->RumblePlayingPads(0.35f, 0.25f, 160);
+        }
+        wasTouchingNet = ballTouchesNet;
       }
 
     }  // </goal collisions>
@@ -488,6 +550,18 @@ BallSpatialInfo Ball::CalculatePrediction() {
       momentumPredict += swerve * timeStep;
     }
 
+    // S13 Knuckle Shot aerodynamic wobble & late dip when airborne with low spin
+    if (knuckleIntensity > 0.01f && nextPos.coords[2] > ballRadius + grassHeight &&
+        momentumPredict.GetLength() > 14.0f) {
+      const Vector3 dir2D = momentumPredict.Get2D().GetNormalized(Vector3(1, 0, 0));
+      const Vector3 lateral(-dir2D.coords[1], dir2D.coords[0], 0.0f);
+      const float flightT = predictTime_ms * 0.001f;
+      const float wobble = std::sin(flightT * 11.5f + knuckleSeed);
+      const float dip = -0.35f + 0.55f * std::cos(flightT * 15.0f + knuckleSeed * 1.3f);
+      const float amp = knuckleIntensity * NormalizedClamp(momentumPredict.GetLength(), 14.0f, 38.0f) * 9.5f;
+      momentumPredict += (lateral * wobble + Vector3(0.0f, 0.0f, dip)) * (amp * timeStep);
+    }
+
     // predict next ms
 
     nextPos += momentumPredict * timeStep;
@@ -552,6 +626,15 @@ void Ball::TriggerBallTouchSound(float gain) {
     sound->SetPitch(0.9f + random(0.0f, 0.2f));
     sound->SetGain(finalGain);
     sound->Poke(e_SystemType_Audio);
+    if (gain >= 0.72f && kickPowerSound) {
+      kickPowerSound->SetPosition(positionBuffer);
+      kickPowerSound->SetPitch(0.94f + random(0.0f, 0.12f));
+      kickPowerSound->SetGain(finalGain * 0.85f);
+      kickPowerSound->Poke(e_SystemType_Audio);
+      if (match) {
+        match->RumblePlayingPads(0.28f * gain, 0.45f * gain, 95);
+      }
+    }
   }
 }
 

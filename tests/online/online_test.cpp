@@ -1,0 +1,194 @@
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "online/eos_manager.hpp"
+#include "online/http_json.hpp"
+#include "online/online_hid.hpp"
+#include "online/online_types.hpp"
+
+TEST(OnlineTest, Sha256MatchesNistVectors) {
+  EXPECT_EQ(online::Sha256Hex(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  EXPECT_EQ(online::Sha256Hex("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}
+
+TEST(OnlineTest, RoomPasswordHashingAndVerification) {
+  const std::string key = "LS-A7B9C2";
+  const std::string hash = online::HashRoomPassword(key, "fener1907");
+  EXPECT_EQ(hash.size(), 64u);
+  EXPECT_TRUE(online::VerifyRoomPassword(key, "fener1907", hash));
+  EXPECT_FALSE(online::VerifyRoomPassword(key, "wrongpass", hash));
+  EXPECT_FALSE(online::VerifyRoomPassword("LS-OTHER1", "fener1907", hash));
+  EXPECT_TRUE(online::HashRoomPassword(key, "").empty());
+  EXPECT_TRUE(online::VerifyRoomPassword(key, "", ""));
+}
+
+TEST(OnlineTest, RoomKeyFormatAndUniqueness) {
+  const std::string k1 = online::GenerateRoomKey();
+  ASSERT_EQ(k1.size(), 9u);
+  EXPECT_EQ(k1.substr(0, 3), "LS-");
+  const std::string allowed = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (size_t i = 3; i < k1.size(); ++i) {
+    EXPECT_NE(allowed.find(k1[i]), std::string::npos);
+  }
+}
+
+TEST(OnlineTest, VersionCompatibilityCheck) {
+  EXPECT_TRUE(online::IsVersionCompatible(online::kOnlineGameVersion));
+  EXPECT_TRUE(online::IsVersionCompatible("0.4.0"));
+  EXPECT_FALSE(online::IsVersionCompatible("0.3.9"));
+  EXPECT_FALSE(online::IsVersionCompatible(""));
+}
+
+TEST(OnlineTest, UsernameValidationAndNormalization) {
+  EXPECT_TRUE(online::IsValidMemberUsername("Alex_10.tr-9"));
+  EXPECT_FALSE(online::IsValidMemberUsername("ab"));
+  EXPECT_FALSE(online::IsValidMemberUsername("bad user name"));
+  EXPECT_EQ(online::NormalizeUsername("Fener_1907"), "fener_1907");
+  EXPECT_EQ(online::UsernameToFirebaseEmail("Fener_1907"), "fener_1907@leaguesoccer.app");
+}
+
+TEST(OnlineTest, JsonParseAndSerializeRoundTrip) {
+  online::JsonValue root = online::JsonValue::MakeObject();
+  root.objectVal["name"] = online::JsonValue::MakeString("Super \"Lig\" \n Arena");
+  root.objectVal["version"] = online::JsonValue::MakeInt(4);
+  root.objectVal["locked"] = online::JsonValue::MakeBool(true);
+  online::JsonValue arr = online::JsonValue::MakeArray();
+  arr.arrayVal.push_back(online::JsonValue::MakeString("GS"));
+  arr.arrayVal.push_back(online::JsonValue::MakeString("FB"));
+  root.objectVal["teams"] = std::move(arr);
+
+  const std::string json = online::SerializeJson(root);
+  online::JsonValue parsed;
+  ASSERT_TRUE(online::ParseJson(json, parsed));
+  EXPECT_EQ(parsed.GetString("name"), "Super \"Lig\" \n Arena");
+  EXPECT_EQ(parsed.GetInt("version"), 4);
+  EXPECT_TRUE(parsed.GetBool("locked"));
+  const online::JsonValue* teams = parsed.Get("teams");
+  ASSERT_NE(teams, nullptr);
+  ASSERT_EQ(teams->arrayVal.size(), 2u);
+  EXPECT_EQ(teams->arrayVal[0].strVal, "GS");
+  EXPECT_EQ(teams->arrayVal[1].strVal, "FB");
+}
+
+TEST(OnlineTest, PacketRoundTripAndNetworkHidReadback) {
+  online::OnlineInputPacket tx;
+  tx.type = online::OnlineInputPacket::kTypeInput;
+  tx.sequence = 42;
+  tx.dirX = -0.75f;
+  tx.dirY = 0.5f;
+  tx.buttonMask = (1u << e_ButtonFunction_ShortPass) | (1u << e_ButtonFunction_Sprint);
+  tx.teamId = 201;
+
+  std::vector<uint8_t> bytes;
+  online::SerializePacket(tx, bytes);
+  ASSERT_EQ(bytes.size(), online::OnlineInputPacket::kSerializedSize);
+
+  online::OnlineInputPacket rx;
+  ASSERT_TRUE(online::DeserializePacket(bytes.data(), bytes.size(), rx));
+  EXPECT_EQ(rx.type, tx.type);
+  EXPECT_EQ(rx.sequence, 42u);
+  EXPECT_FLOAT_EQ(rx.dirX, -0.75f);
+  EXPECT_FLOAT_EQ(rx.dirY, 0.5f);
+  EXPECT_EQ(rx.buttonMask, tx.buttonMask);
+  EXPECT_EQ(rx.teamId, 201);
+
+  online::NetworkHIDevice hid;
+  hid.ApplyRemoteInput(rx);
+  hid.Process();
+  EXPECT_FLOAT_EQ(hid.GetDirection().coords[0], -0.75f);
+  EXPECT_FLOAT_EQ(hid.GetDirection().coords[1], 0.5f);
+  EXPECT_TRUE(hid.GetButton(e_ButtonFunction_ShortPass));
+  EXPECT_TRUE(hid.GetButton(e_ButtonFunction_Sprint));
+  EXPECT_FALSE(hid.GetButton(e_ButtonFunction_Shot));
+
+  // Corrupt magic must be rejected cleanly
+  bytes[0] = 0;
+  EXPECT_FALSE(online::DeserializePacket(bytes.data(), bytes.size(), rx));
+}
+
+TEST(OnlineTest, PongAndLateJoinSyncPacketsAndRoomFlag) {
+  online::OnlineRoom room;
+  EXPECT_TRUE(room.allowLateJoin);
+
+  online::OnlineInputPacket pingTx;
+  pingTx.type = online::OnlineInputPacket::kTypePing;
+  pingTx.sequence = 77;
+  std::vector<uint8_t> bytes;
+  online::SerializePacket(pingTx, bytes);
+
+  online::OnlineInputPacket pingRx;
+  ASSERT_TRUE(online::DeserializePacket(bytes.data(), bytes.size(), pingRx));
+  EXPECT_EQ(pingRx.type, online::OnlineInputPacket::kTypePing);
+  EXPECT_EQ(pingRx.sequence, 77u);
+
+  online::OnlineInputPacket pongTx;
+  pongTx.type = online::OnlineInputPacket::kTypePong;
+  pongTx.sequence = 77;
+  online::SerializePacket(pongTx, bytes);
+
+  online::OnlineInputPacket pongRx;
+  ASSERT_TRUE(online::DeserializePacket(bytes.data(), bytes.size(), pongRx));
+  EXPECT_EQ(pongRx.type, online::OnlineInputPacket::kTypePong);
+  EXPECT_EQ(pongRx.sequence, 77u);
+
+  online::OnlineInputPacket lateTx;
+  lateTx.type = online::OnlineInputPacket::kTypeLateJoinSync;
+  lateTx.teamId = 1;
+  online::SerializePacket(lateTx, bytes);
+
+  online::OnlineInputPacket lateRx;
+  ASSERT_TRUE(online::DeserializePacket(bytes.data(), bytes.size(), lateRx));
+  EXPECT_EQ(lateRx.type, online::OnlineInputPacket::kTypeLateJoinSync);
+  EXPECT_EQ(lateRx.teamId, 1);
+}
+
+TEST(OnlineTest, ConfigLoadsLiveFirebaseAndEosCredentials) {
+  online::OnlineConfig cfg;
+  ASSERT_TRUE(cfg.LoadFromFile("data/online_config.json"));
+  EXPECT_TRUE(cfg.HasFirebaseConfig());
+  EXPECT_TRUE(cfg.HasEosCredentials());
+  EXPECT_EQ(cfg.gameVersion, online::kOnlineGameVersion);
+}
+
+TEST(OnlineTest, EosManagerSafeAcrossMultipleThreads) {
+  online::OnlineConfig cfg;
+  ASSERT_TRUE(cfg.LoadFromFile("data/online_config.json"));
+
+  online::EosManager eos;
+  ASSERT_TRUE(eos.Initialize(cfg));
+  EXPECT_TRUE(eos.IsSdkLinked());
+
+  std::atomic<bool> stop{false};
+  std::vector<std::thread> workers;
+  for (int i = 0; i < 4; ++i) {
+    workers.emplace_back([&eos, &stop]() {
+      char buf[256] = {};
+      std::string sender;
+      while (!stop.load()) {
+        eos.Tick();
+        (void)eos.GetStatusText();
+        (void)eos.GetLocalPuidString();
+        (void)eos.GetCurrentLobbyId();
+        (void)eos.ReceiveP2PPacket(buf, sizeof(buf), sender);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    });
+  }
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  stop.store(true);
+  for (auto& w : workers) {
+    w.join();
+  }
+
+  eos.Shutdown();
+  eos.Shutdown();  // Idempotent double shutdown check.
+}

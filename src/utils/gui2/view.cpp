@@ -197,7 +197,61 @@ bool Gui2View::ProcessEvent(Gui2Event* event) {
   return true;
 }
 
+namespace {
+
+void CollectFocusableControls(Gui2View* node, std::vector<Gui2View*>& out) {
+  if (!node || !node->IsVisible())
+    return;
+  const std::vector<Gui2View*> kids = node->GetChildren();
+  if (node->IsSelectable() && kids.empty()) {
+    out.push_back(node);
+    return;
+  }
+  // Treat interactive composite widgets (whose children are passive captions/images) as leaf controls
+  bool hasSelectableChild = false;
+  for (Gui2View* ch : kids) {
+    if (ch && ch->IsVisible() && ch->IsSelectable()) {
+      hasSelectableChild = true;
+      break;
+    }
+  }
+  if (node->IsSelectable() && !hasSelectableChild && node->GetParent() != nullptr &&
+      node->GetParent()->GetParent() != nullptr) {
+    out.push_back(node);
+    return;
+  }
+  for (Gui2View* ch : kids) {
+    CollectFocusableControls(ch, out);
+  }
+}
+
+}  // namespace
+
 void Gui2View::ProcessWindowingEvent(WindowingEvent* event) {
+  if (event && (event->IsTabNext() || event->IsTabPrev())) {
+    Gui2View* top = this;
+    while (top->GetParent() && top->GetParent()->GetParent()) {
+      top = top->GetParent();
+    }
+    std::vector<Gui2View*> controls;
+    CollectFocusableControls(top, controls);
+    if (controls.size() > 1) {
+      Gui2View* cur = windowManager->GetFocus();
+      int idx = 0;
+      for (int i = 0; i < static_cast<int>(controls.size()); ++i) {
+        if (controls[i] == cur) {
+          idx = i;
+          break;
+        }
+      }
+      const int n = static_cast<int>(controls.size());
+      const int next = ((idx + (event->IsTabNext() ? 1 : -1)) % n + n) % n;
+      controls[next]->SetFocus();
+      windowManager->PlayHoverSound();
+      event->Accept();
+      return;
+    }
+  }
   event->Ignore();
 }
 

@@ -64,31 +64,50 @@ void Gui2Button::Redraw() {
   int x, y, w, h;
   windowManager->GetCoordinates(x_percent, y_percent, width_percent, height_percent, x, y, w, h);
 
-  // Base background fill (always slightly transparent dark)
+  // PES 2013 metallic horizontal menu bar with left accent stripe
   Vector3 baseColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark1);
+  Vector3 borderColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark2);
   if (!active) {
-    baseColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark2);
-    image->DrawRectangle(0, 0, w, h, baseColor, 120);  // Disabled transparency
+    baseColor = borderColor;
+    image->DrawRectangle(0, 0, w, h, baseColor, 120);
   } else {
-    // Dynamic full-button highlight overlay (Modern flat style)
     float bias = IsFocussed() ? 0.0f : std::clamp(fadeOut_ms / (float)fadeOutTime_ms, 0.0f, 1.0f);
-    Vector3 highlightColor = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+    Vector3 accentColor = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
 
     if (toggleable && toggled) {
-      highlightColor = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
-      bias = 0.0f;  // Always highlight if toggled
+      accentColor = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+      bias = 0.0f;
     }
 
-    // Blend base and highlight based on focus/fade
-    Vector3 finalColor = highlightColor * (1.0f - bias) + baseColor * bias;
-    int finalAlpha = 200 + int(55.0f * (1.0f - bias));  // Fully opaque on hover
+    Vector3 activeTop = accentColor * 0.56f + baseColor * 0.44f;
+    Vector3 activeBottom = accentColor * 0.20f + baseColor * 0.80f;
+    Vector3 idleTop(20, 34, 62);
+    Vector3 idleBottom(9, 16, 32);
+    int finalAlpha = 216 + int(39.0f * (1.0f - bias));
 
-    image->DrawRectangle(0, 0, w, h, finalColor, finalAlpha);
+    for (int row = 0; row < h; row++) {
+      float t = (h > 1) ? static_cast<float>(row) / static_cast<float>(h - 1) : 0.0f;
+      // Glossy PES 2013 upper bevel in the top 42% of the bar
+      float gloss = (t < 0.42f) ? (1.0f - t / 0.42f) * 0.14f * (1.0f - bias * 0.6f) : 0.0f;
+      Vector3 rowActive = activeTop * (1.0f - t) + activeBottom * t;
+      Vector3 rowIdle = idleTop * (1.0f - t) + idleBottom * t;
+      Vector3 rowColor = rowActive * (1.0f - bias) + rowIdle * bias;
+      rowColor = rowColor * (1.0f - gloss) + Vector3(240, 250, 255) * gloss;
+      image->DrawRectangle(0, row, w, 1, rowColor, finalAlpha);
+    }
 
-    // Sleek border highlight for extra polish
+    int stripeW = std::min(6, std::max(2, w));
+    Vector3 stripeColor = accentColor * (1.0f - bias) + borderColor * bias;
+    image->DrawRectangle(0, 0, stripeW, h, stripeColor, 255);
+
     if (IsFocussed() || (toggleable && toggled)) {
-      image->DrawRectangle(0, 0, w, 2, highlightColor, 255);      // Top border
-      image->DrawRectangle(0, h - 2, w, 2, highlightColor, 255);  // Bottom border
+      image->DrawRectangle(0, 0, w, 1, accentColor, 255);
+      image->DrawRectangle(0, h - 1, w, 1, accentColor, 255);
+      if (w > 2)
+        image->DrawRectangle(w - 1, 0, 1, h, accentColor, 200);
+    } else {
+      image->DrawRectangle(0, 0, w, 1, borderColor, 140);
+      image->DrawRectangle(0, h - 1, w, 1, borderColor, 190);
     }
   }
 

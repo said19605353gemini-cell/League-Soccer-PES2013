@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <set>
 
 #include "../data/teamdata.hpp"
@@ -12,7 +13,9 @@
 #include "controllerselect.hpp"
 #include "credits.hpp"
 #include "layout_audit.hpp"
+#include "menuscene.hpp"
 #include "pagefactory.hpp"
+#include "pes13_ui.hpp"
 #include "settings.hpp"
 #include "utils/localization.hpp"
 
@@ -54,7 +57,7 @@ bool MenuSmokeAutoQuickMatchEnabled() {
 void AddMainMenuCaption(Gui2WindowManager* windowManager, Gui2View* panel, const std::string& name,
                         float y_percent, float height_percent, const std::string& text) {
   Gui2Caption* caption =
-      new Gui2Caption(windowManager, name, 2, y_percent, 46, height_percent, text);
+      new Gui2Caption(windowManager, name, 2, y_percent, 52, height_percent, text);
   panel->AddView(caption);
   caption->Show();
 }
@@ -166,133 +169,247 @@ MainMenuPage::MainMenuPage(Gui2WindowManager* windowManager, const Gui2PageData&
     : Gui2Page(windowManager, pageData),
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
-  // Back at the main menu, any career squad from an abandoned match is stale.
   ClearSquadOverride();
-  Gui2Frame* root = new Gui2Frame(windowManager, "frame_mm_root", 2, 3, 96, 94, true);
-  this->AddView(root);
-  root->Show();
+  isSelectable = true;
 
-  Gui2Frame* titlePanel = new Gui2Frame(windowManager, "frame_mm_title", 4, 2, 38, 24, true);
-  constexpr float kLogoAspectRatio = 512.0f / 180.0f;
-  constexpr float kLogoHeight = 18.0f;
-  const float logoWidth = windowManager->GetWidthPercentForHeight(kLogoHeight, kLogoAspectRatio);
-  Gui2Image* title = new Gui2Image(windowManager, "image_main_title", 19.0f - logoWidth * 0.5f, 2,
-                                   logoWidth, kLogoHeight);
-  title->LoadImage("media/menu/main/title01.png");
-  titlePanel->AddView(title);
-  title->Show();
-  root->AddView(titlePanel);
-  titlePanel->Show();
-
-  Gui2Frame* navPanel = new Gui2Frame(windowManager, "frame_mm_nav", 4, 28, 38, 50, true);
-  grid = new Gui2Grid(windowManager, "grid_main", 2, 2, 34, 46);
-
-  buttons.push_back(
-      new Gui2Button(windowManager, "button_main_start", 0, 0, 34, 5, TR("menu_quickmatch")));
-  buttons.push_back(
-      new Gui2Button(windowManager, "button_main_league", 0, 0, 34, 5, TR("menu_leaguemode")));
-  buttons.push_back(
-      new Gui2Button(windowManager, "button_main_career", 0, 0, 34, 5, TR("menu_careermode")));
-  buttons.push_back(
-      new Gui2Button(windowManager, "button_main_settings", 0, 0, 34, 5, TR("menu_settings")));
-  buttons.push_back(
-      new Gui2Button(windowManager, "button_main_credits", 0, 0, 34, 5, TR("menu_credits")));
-  buttons.push_back(
-      new Gui2Button(windowManager, "button_main_quit", 0, 0, 34, 5, TR("menu_quit")));
-
+  menuItems = {
+      {"pes13_title_match", "pes13_desc_match", "media/menu/pes13/icons/match.png", 0},
+      {"pes13_title_online", "pes13_desc_online", "media/menu/pes13/icons/online.png", 8},
+      {"pes13_title_league", "pes13_desc_league", "media/menu/pes13/icons/league.png", 1},
+      {"pes13_title_career", "pes13_desc_career", "media/menu/pes13/icons/career.png", 2},
+      {"pes13_title_academy", "pes13_desc_academy", "media/menu/pes13/icons/academy.png", 3},
+      {"pes13_title_settings", "pes13_desc_settings", "media/menu/pes13/icons/settings.png", 4},
+      {"pes13_title_credits", "pes13_desc_credits", "media/menu/pes13/icons/credits.png", 5},
+      {"pes13_title_quit", "pes13_desc_quit", "media/menu/pes13/icons/exit.png", 6},
+  };
   if (!IsReleaseVersion()) {
-    buttons.push_back(
-        new Gui2Button(windowManager, "button_main_import", 0, 0, 34, 5, TR("menu_import")));
+    menuItems.push_back({"menu_import", "pes13_desc_credits", "media/menu/pes13/icons/settings.png", 7});
   }
 
-  buttons.at(0)->sig_OnClick.connect([this](...) { GoControllerSelect(); });
-  buttons.at(1)->sig_OnClick.connect([this](...) { GoLeague(); });
-  buttons.at(2)->sig_OnClick.connect([this](...) { GoCareerMode(); });
-  buttons.at(3)->sig_OnClick.connect([this](...) { GoSettings(); });
-  buttons.at(4)->sig_OnClick.connect([this](...) { GoCredits(); });
-  if (!IsReleaseVersion()) {
-    buttons.at(5)->sig_OnClick.connect(std::bind(&MenuTask::QuitGame, GetMenuTask()));
-    buttons.at(6)->sig_OnClick.connect([this](...) { GoImportDB(); });
-  } else {
-    buttons.at(5)->sig_OnClick.connect([this](...) { GoOutro(); });
-  }
+  selectedIndex = clamp(pageData.properties->GetInt("selectedButtonID"), 0,
+                        static_cast<int>(menuItems.size()) - 1);
 
-  for (unsigned int i = 0; i < buttons.size(); i++) {
-    grid->AddView(buttons.at(i), i, 0);
-  }
-  grid->UpdateLayout(0.3, 0.3, 0.5, 0.5);
+  canvas = new Gui2Image(windowManager, "image_pes13_main_canvas", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
 
-  navPanel->AddView(grid);
-  grid->Show();
-  root->AddView(navPanel);
-  navPanel->Show();
-
-  Gui2Frame* infoPanel = new Gui2Frame(windowManager, "frame_mm_info", 46, 4, 50, 42, true);
-  CareerDatabase::GetInstance().Initialize("user/career");
-  CareerSave* activeSave = CareerDatabase::GetInstance().GetActiveSave();
-
-  if (activeSave) {
-    Gui2Caption* activeTitle = new Gui2Caption(windowManager, "caption_mm_active", 2, 2, 46, 3,
-                                               TR("mainmenu_resume_title"));
-    activeTitle->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-    infoPanel->AddView(activeTitle);
-    activeTitle->Show();
-
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_saveteam", 2, 8,
-                       TRF("mainmenu_save_team", {activeSave->name, activeSave->club.leagueName}));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_savemgr", 2, 12,
-                       TRF("mainmenu_save_manager", {activeSave->managerName}));
-    AddMainMenuCaption(
-        windowManager, infoPanel, "caption_mm_saveseason", 2, 16,
-        TRF("mainmenu_save_season", {std::to_string(activeSave->season.currentSeason),
-                                     std::to_string(activeSave->season.currentWeek)}));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_savedesc", 2, 22,
-                       TR("mainmenu_resume_hint"));
-  } else {
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_welcome", 2, 3, "League Soccer");
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_tagline_1", 6, 2.2f,
-                       TR("mainmenu_tagline_1"));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_tagline_2", 9, 2.2f,
-                       TR("mainmenu_tagline_2"));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_modes_quick", 14, 2.3f,
-                       TR("mainmenu_mode_quick"));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_modes_league", 18, 2.3f,
-                       TR("mainmenu_mode_league"));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_modes_career", 22, 2.2f,
-                       TR("mainmenu_mode_career"));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_hint_1", 28, 2.2f,
-                       TR("mainmenu_hint_nav"));
-    AddMainMenuCaption(windowManager, infoPanel, "caption_mm_hint_2", 31, 2.2f,
-                       TR("mainmenu_hint_select"));
-  }
-  root->AddView(infoPanel);
-  infoPanel->Show();
-
-  Gui2Frame* tipsPanel = new Gui2Frame(windowManager, "frame_mm_tips", 46, 50, 50, 34, true);
-  AddMainMenuCaption(windowManager, tipsPanel, "caption_mm_tips_title", 2, 2,
-                     TR("mainmenu_tips_title"));
-  AddMainMenuCaption(windowManager, tipsPanel, "caption_mm_tips_supercancel", 6, 2.2f,
-                     TR("mainmenu_tips_supercancel"));
-  AddMainMenuCaption(windowManager, tipsPanel, "caption_mm_tips_fakeshot", 10, 2.2f,
-                     TR("mainmenu_tips_fakeshot"));
-  AddMainMenuCaption(windowManager, tipsPanel, "caption_mm_tips_condition", 14, 2.2f,
-                     TR("mainmenu_tips_condition"));
-  AddMainMenuCaption(windowManager, tipsPanel, "caption_mm_tips_chip", 18, 2.2f,
-                     TR("mainmenu_tips_chip"));
-  root->AddView(tipsPanel);
-  tipsPanel->Show();
-
-  int selectedButtonID = pageData.properties->GetInt("selectedButtonID");
-  selectedButtonID = clamp(selectedButtonID, 0, (signed int)buttons.size() - 1);
-  buttons.at(selectedButtonID)->SetFocus();
-
+  this->SetFocus();
   this->Show();
+  RenderCanvas();
 }
 
 MainMenuPage::~MainMenuPage() {}
 
+void MainMenuPage::ActivateSelected() {
+  if (selectedIndex < 0 || selectedIndex >= static_cast<int>(menuItems.size()))
+    return;
+  windowManager->PlayClickSound();
+  switch (menuItems[selectedIndex].actionIndex) {
+    case 0:
+      GetConfiguration()->Set("academy_scenario", "");
+      GoControllerSelect();
+      break;
+    case 1:
+      GetConfiguration()->Set("academy_scenario", "");
+      GoLeague();
+      break;
+    case 2:
+      GetConfiguration()->Set("academy_scenario", "");
+      GoCareerMode();
+      break;
+    case 3:
+      GoAcademy();
+      break;
+    case 4:
+      GoSettings();
+      break;
+    case 5:
+      GoCredits();
+      break;
+    case 6:
+      if (!IsReleaseVersion()) {
+        GetMenuTask()->QuitGame();
+      } else {
+        GoOutro();
+      }
+      break;
+    case 7:
+      GoImportDB();
+      break;
+    case 8:
+      GoOnline();
+      break;
+    default:
+      break;
+  }
+}
+
+void MainMenuPage::RenderCanvas() {
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const int frameIdx = static_cast<int>((now_ms / 85) % 48);
+  lastDrawnVideoFrame = frameIdx;
+  lastCanvasRedraw_ms = now_ms;
+  needsRedraw = false;
+
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    const int W = dst->w;
+    const int H = dst->h;
+
+    pes13::ClearSurface(dst, 6, 14, 30, 255);
+
+    // 1. Live animated stadium video backdrop
+    char framePath[64];
+    snprintf(framePath, sizeof(framePath), "media/menu/pes13_video/frame_%02d.jpg", frameIdx);
+    pes13::BlitImage(dst, framePath, {0, 0, W, H}, false, 255);
+
+    // 2. PES 2013 blue hexagonal frosted overlay framing video
+    pes13::BlitImage(dst, "media/menu/pes13/hex_overlay.png", {0, 0, W, H}, false, 255);
+
+    // 3. Top-left metallic Music Pill (click or Tab/M switches popular tracks)
+    pes13::DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx);
+
+    // Top-right career badge if active save exists
+    CareerDatabase::GetInstance().Initialize("user/career");
+    if (CareerSave* activeSave = CareerDatabase::GetInstance().GetActiveSave()) {
+      const int bx = static_cast<int>(W * 0.72f);
+      const int bw = static_cast<int>(W * 0.245f);
+      const int by = static_cast<int>(H * 0.032f);
+      const int bh = static_cast<int>(H * 0.052f);
+      pes13::DrawBevelPill(dst, {bx, by, bw, bh}, {28, 52, 92, 225}, {10, 22, 42, 235},
+                           {0, 198, 255, 220}, 1);
+      pes13::DrawTextUTF8(dst, font, activeSave->name + " (" + activeSave->club.leagueName + ")",
+                          bx + 10, by + 6, std::max(12, bh - 14), {245, 220, 110, 255},
+                          bw - 20, false, true);
+    }
+
+    // 4. Iconic horizontal PES 2013 blue honeycomb mode ribbon
+    const int ribX = static_cast<int>(W * 0.025f);
+    const int ribY = static_cast<int>(H * 0.635f);
+    const int ribW = static_cast<int>(W * 0.950f);
+    const int ribH = static_cast<int>(H * 0.252f);
+    pes13::DrawGradientH(dst, {ribX, ribY, ribW, ribH}, {8, 66, 146, 228}, {8, 24, 58, 224});
+    pes13::DrawGradientV(dst, {ribX, ribY, ribW, ribH / 2}, {60, 165, 245, 45}, {0, 0, 0, 0});
+    pes13::DrawDotPattern(dst, {ribX + 4, ribY + 4, ribW - 8, ribH - 8}, 14, 2, 16, 86, 172, 72);
+    pes13::DrawRectBorder(dst, {ribX, ribY, ribW, ribH}, 2, 0, 198, 255, 235);
+
+    // Left hero badge showcase on ribbon
+    const int heroW = static_cast<int>(ribW * 0.165f);
+    const SDL_Rect heroRect{ribX + 6, ribY + 6, heroW, ribH - 12};
+    pes13::DrawBevelPill(dst, heroRect, {26, 128, 230, 235}, {10, 58, 134, 240},
+                         {130, 230, 255, 245}, 2);
+    const auto& cur = menuItems[selectedIndex];
+    const int heroIconSz = std::min(heroRect.w - 28, static_cast<int>(heroRect.h * 0.62f));
+    pes13::BlitImage(dst, cur.iconPath,
+                     {heroRect.x + (heroRect.w - heroIconSz) / 2, heroRect.y + 8, heroIconSz,
+                      heroIconSz},
+                     true, 255);
+    pes13::DrawTextUTF8(dst, font, TR(cur.titleKey), heroRect.x + heroRect.w / 2,
+                        heroRect.y + heroRect.h - std::max(18, static_cast<int>(H * 0.036f)),
+                        std::max(14, static_cast<int>(H * 0.030f)), {245, 252, 255, 255},
+                        heroRect.w - 14, true, true);
+
+    // Active mode large bold title on top of ribbon strip
+    const int stripX = heroRect.x + heroRect.w + static_cast<int>(W * 0.020f);
+    const int stripW = (ribX + ribW - 14) - stripX;
+    pes13::DrawTextUTF8(dst, font, TR(cur.titleKey), stripX, ribY + 10,
+                        std::max(22, static_cast<int>(H * 0.056f)), {255, 255, 255, 255},
+                        stripW, false, true);
+
+    // Horizontal mode icons row inside ribbon
+    const int count = static_cast<int>(menuItems.size());
+    const int iconAreaY = ribY + static_cast<int>(ribH * 0.34f);
+    const int iconAreaH = static_cast<int>(ribH * 0.60f);
+    const int slotW = stripW / std::max(1, count);
+    for (int i = 0; i < count; ++i) {
+      const bool active = (i == selectedIndex);
+      const bool hovered = (i == hoveredIndex);
+      const SDL_Rect slot{stripX + i * slotW + 4, iconAreaY, slotW - 8, iconAreaH};
+      if (active) {
+        pes13::DrawBevelPill(dst, slot, {24, 134, 232, 235}, {12, 64, 146, 238},
+                             {255, 210, 48, 255}, 2);
+      } else if (hovered) {
+        pes13::DrawBevelPill(dst, slot, {20, 92, 178, 170}, {10, 44, 96, 175},
+                             {0, 210, 255, 220}, 1);
+      }
+      const int icSz = std::min(slot.w - 18, static_cast<int>(slot.h * (active ? 0.60f : 0.52f)));
+      pes13::BlitImage(dst, menuItems[i].iconPath,
+                       {slot.x + (slot.w - icSz) / 2, slot.y + 4, icSz, icSz}, true,
+                       active ? 255 : (hovered ? 240 : 195));
+      pes13::DrawTextUTF8(dst, font, TR(menuItems[i].titleKey), slot.x + slot.w / 2,
+                          slot.y + slot.h - std::max(14, static_cast<int>(H * 0.028f)),
+                          std::max(11, static_cast<int>(H * 0.022f)),
+                          active ? SDL_Color{255, 236, 130, 255} : SDL_Color{216, 232, 250, 220},
+                          slot.w - 8, true, true);
+    }
+
+    // 5. Bottom description line below ribbon (matches Screenshot 1)
+    pes13::FillRectAlpha(dst, {0, ribY + ribH + 4, W, H - (ribY + ribH + 4)}, 4, 10, 20, 215);
+    pes13::DrawTextUTF8(dst, font, TR(cur.descKey), stripX, ribY + ribH + 10,
+                        std::max(14, static_cast<int>(H * 0.030f)), {242, 248, 255, 255},
+                        static_cast<int>(W * 0.72f), false, true);
+    pes13::DrawTextUTF8(dst, font, "[Tab / RS] " + trackTitle, static_cast<int>(W * 0.975f) - 180,
+                        ribY + ribH + 12, std::max(11, static_cast<int>(H * 0.022f)),
+                        {0, 210, 255, 235}, 180, false, true);
+  });
+}
+
 void MainMenuPage::Process() {
   Gui2Page::Process();
+
+  // Handle mouse hover and click directly over PES 2013 ribbon and music pill
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+    if (nowHoverMusic)
+      windowManager->PlayHoverSound();
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHoverIcon = -1;
+  if (mouse.inBounds && mouse.y >= 71.0f && mouse.y <= 88.5f) {
+    constexpr float kStripStartX = 20.5f;
+    constexpr float kStripEndX = 96.5f;
+    if (mouse.x >= kStripStartX && mouse.x <= kStripEndX) {
+      const float step = (kStripEndX - kStripStartX) /
+                         static_cast<float>(std::max<size_t>(1, menuItems.size()));
+      const int idx = static_cast<int>((mouse.x - kStripStartX) / step);
+      if (idx >= 0 && idx < static_cast<int>(menuItems.size()))
+        nowHoverIcon = idx;
+    }
+  }
+  if (nowHoverIcon != hoveredIndex) {
+    hoveredIndex = nowHoverIcon;
+    if (nowHoverIcon >= 0 && nowHoverIcon != selectedIndex) {
+      selectedIndex = nowHoverIcon;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverIcon >= 0) {
+    selectedIndex = nowHoverIcon;
+    ActivateSelected();
+    return;
+  }
+
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const int curFrame = static_cast<int>((now_ms / 85) % 48);
+  if (needsRedraw || curFrame != lastDrawnVideoFrame) {
+    RenderCanvas();
+  }
 
   const std::string auditRoute = GetConfiguration()->Get("menu_smoke_test_page", "");
   if (!autoAdvanceTriggered && !auditRoute.empty() &&
@@ -403,6 +520,16 @@ void MainMenuPage::GoControllerSelect() {
   delete this;
 }
 
+void MainMenuPage::GoOnline() {
+  this->Exit();
+
+  pageData.properties->Set("selectedButtonID", 1);
+  Properties properties;
+  windowManager->GetPageFactory()->CreatePage((int)e_PageID_Online, properties, 0);
+
+  delete this;
+}
+
 void MainMenuPage::GoLeague() {
   this->Exit();
 
@@ -423,10 +550,20 @@ void MainMenuPage::GoCareerMode() {
   delete this;
 }
 
-void MainMenuPage::GoSettings() {
+void MainMenuPage::GoAcademy() {
   this->Exit();
 
   pageData.properties->Set("selectedButtonID", 3);
+  Properties properties;
+  windowManager->GetPageFactory()->CreatePage((int)e_PageID_FootballAcademy, properties, 0);
+
+  delete this;
+}
+
+void MainMenuPage::GoSettings() {
+  this->Exit();
+
+  pageData.properties->Set("selectedButtonID", 4);
   Properties properties;
   windowManager->GetPageFactory()->CreatePage((int)e_PageID_Settings, properties, 0);
 
@@ -436,7 +573,7 @@ void MainMenuPage::GoSettings() {
 void MainMenuPage::GoCredits() {
   this->Exit();
 
-  pageData.properties->Set("selectedButtonID", 4);
+  pageData.properties->Set("selectedButtonID", 5);
   Properties properties;
   windowManager->GetPageFactory()->CreatePage((int)e_PageID_Credits, properties, 0);
 
@@ -1187,7 +1324,50 @@ bool MainMenuPage::GoImportDB() {
   return true;
 }
 
+void MainMenuPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  if (event->GetKeyOnce(SDLK_m)) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
+
 // inhibit 'back' button from closing the game
 void MainMenuPage::ProcessWindowingEvent(WindowingEvent* event) {
+  if (event->IsTabNext() || event->IsTabPrev()) {
+    const int delta = event->IsTabNext() ? 1 : -1;
+    const int n = static_cast<int>(menuItems.size());
+    selectedIndex = ((selectedIndex + delta) % n + n) % n;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[0]) > 0.5f || fabs(dir.coords[1]) > 0.5f) {
+    const int delta = (dir.coords[0] > 0.5f || dir.coords[1] > 0.5f) ? 1 : -1;
+    const int n = static_cast<int>(menuItems.size());
+    selectedIndex = ((selectedIndex + delta) % n + n) % n;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    ActivateSelected();
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    selectedIndex = static_cast<int>(menuItems.size()) - 1;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
   event->Ignore();
 }

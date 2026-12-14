@@ -1,5 +1,6 @@
 #include "iconselector.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "../../localization.hpp"
@@ -21,12 +22,15 @@ Gui2IconSelector::Gui2IconSelector(Gui2WindowManager* windowManager, const std::
   windowManager->GetCoordinates(x_percent, y_percent, width_percent, height_percent, x, y, w, h);
   image = windowManager->CreateImage2D(name + "bg", w, h, true);
 
-  titleCaption =
-      new Gui2Caption(windowManager, name + "caption", 1, 0.3, width_percent, 2.5, caption);
+  titleCaption = new Gui2Caption(windowManager, name + "caption", 1.0f, 0.4f,
+                                 std::max(1.0f, width_percent - 2.0f), 2.4f, caption);
+  titleCaption->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   this->AddView(titleCaption);
   titleCaption->Show();
-  selectedCaption = new Gui2Caption(windowManager, name + "selectedcaption", 1,
-                                    height_percent * 0.83, width_percent, 2.5, "empty");
+  selectedCaption =
+      new Gui2Caption(windowManager, name + "selectedcaption", 1.0f, height_percent * 0.83f,
+                      std::max(1.0f, width_percent - 2.0f), 2.4f, "empty");
+  selectedCaption->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
   this->AddView(selectedCaption);
   selectedCaption->Show();
 
@@ -78,18 +82,48 @@ void Gui2IconSelector::Process() {
 }
 
 void Gui2IconSelector::Redraw() {
-  // printf("redrawing %s\n", GetName().c_str());
-  int alpha = 0;
-  if (IsFocussed()) {
-    alpha = 200;
-  } else {
-    alpha = int(floor(200 - (clamp(fadeOut_ms, 0, fadeOutTime_ms) / (float)fadeOutTime_ms * 150)));
-  }
+  float bias = IsFocussed() ? 0.0f : std::clamp(fadeOut_ms / (float)fadeOutTime_ms, 0.0f, 1.0f);
 
   int x, y, w, h;
   windowManager->GetCoordinates(x_percent, y_percent, width_percent, height_percent, x, y, w, h);
-  image->DrawRectangle(0, 0, w, h, windowManager->GetStyle()->GetColor(e_DecorationType_Bright2),
-                       alpha);
+  Vector3 accentColor = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+  Vector3 borderColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark2);
+  Vector3 goldColor = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+
+  if (w > 0 && h > 0) {
+    Vector3 activeTop = accentColor * 0.34f + Vector3(14, 24, 48) * 0.66f;
+    Vector3 activeBottom = Vector3(8, 16, 34);
+    Vector3 idleTop(16, 28, 52);
+    Vector3 idleBottom(8, 14, 28);
+    int alpha = 212 + int(43.0f * (1.0f - bias));
+
+    for (int row = 0; row < h; row++) {
+      float t = (h > 1) ? static_cast<float>(row) / static_cast<float>(h - 1) : 0.0f;
+      Vector3 rowActive = activeTop * (1.0f - t) + activeBottom * t;
+      Vector3 rowIdle = idleTop * (1.0f - t) + idleBottom * t;
+      Vector3 rowColor = rowActive * (1.0f - bias) + rowIdle * bias;
+      image->DrawRectangle(0, row, w, 1, rowColor, alpha);
+    }
+
+    // Dark bottom title plate behind selectedCaption
+    int stripY = int(h * 0.78f);
+    image->DrawRectangle(0, stripY, w, h - stripY, Vector3(6, 12, 24), 220);
+
+    // Top accent & steel/cyan perimeter
+    Vector3 topCol = IsFocussed() ? accentColor : borderColor;
+    image->DrawRectangle(0, 0, w, std::min(3, h), topCol, 255);
+    image->DrawRectangle(0, h - 1, w, 1, topCol, 230);
+    image->DrawRectangle(0, 0, 1, h, topCol, 220);
+    image->DrawRectangle(w - 1, 0, 1, h, topCol, 220);
+
+    // Focus side chevrons/bars
+    if (IsFocussed() && h > 16) {
+      int barH = std::max(6, h / 5);
+      int barY = (h - barH) / 2;
+      image->DrawRectangle(2, barY, std::min(4, w), barH, goldColor, 255);
+      image->DrawRectangle(std::max(0, w - 6), barY, std::min(4, w), barH, goldColor, 255);
+    }
+  }
   image->OnChange();
 
   // calculate sizes and positions for each entry
@@ -177,17 +211,21 @@ void Gui2IconSelector::ProcessWindowingEvent(WindowingEvent* event) {
       selectedEntry = (signed int)entries.size() - 1;
     if (selectedEntry < 0)
       selectedEntry = 0;
-    if (selectedEntry != prevSelectedEntry)
+    if (selectedEntry != prevSelectedEntry) {
+      windowManager->PlayHoverSound();
       sig_OnChange();
+    }
   }
 
   if (event->IsActivate()) {
+    windowManager->PlayClickSound();
     sig_OnClick();
     event->Accept();
   }
 }
 
 void Gui2IconSelector::OnGainFocus() {
+  windowManager->PlayHoverSound();
   Redraw();
 }
 

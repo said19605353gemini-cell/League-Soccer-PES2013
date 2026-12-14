@@ -1,0 +1,11 @@
+{
+  "game_version": "0.4.0",
+  "firebase_project_id": "YOUR_FIREBASE_PROJECT_ID",
+  "firebase_api_key": "YOUR_FIREBASE_WEB_API_KEY",
+  "eos_product_id": "YOUR_EOS_PRODUCT_ID",
+  "eos_sandbox_id": "YOUR_EOS_SANDBOX_ID",
+  "eos_deployment_id": "YOUR_EOS_DEPLOYMENT_ID",
+  "eos_client_id": "YOUR_EOS_CLIENT_ID",
+  "eos_client_secret": "YOUR_EOS_CLIENT_SECRET",
+  "udp_port": 27450
+}

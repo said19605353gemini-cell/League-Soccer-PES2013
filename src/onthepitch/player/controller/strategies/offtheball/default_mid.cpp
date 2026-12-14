@@ -25,6 +25,8 @@ void DefaultMidfieldStrategy::RequestInput(const MentalImage* mentalImage, Vecto
   float staticPositionBias = curve(
       0.9f * actionDistance,
       1.0f);  // lower values = swap position with other players' formation positions more easily
+  if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P14_FreeRoaming))
+    staticPositionBias *= 0.58f;
   Vector3 desiredPosition = desiredPosition_static * staticPositionBias +
                             desiredPosition_dynamic * (1.0f - staticPositionBias);
 
@@ -32,6 +34,13 @@ void DefaultMidfieldStrategy::RequestInput(const MentalImage* mentalImage, Vecto
     // support position
     float attackBias =
         NormalizedClamp((controller->GetFadingTeamPossessionAmount() - 0.5f) * 1.0f, 0.1f, 0.7f);
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P02_AnchorMan)) {
+      attackBias *= 0.35f;
+    } else if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P08_BoxToBox)) {
+      attackBias = clamp(attackBias + 0.16f, 0.1f, 0.85f);
+    } else if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P01_ClassicNo10)) {
+      attackBias *= 0.78f;
+    }
     bool makeRun = false;
     if (attackBias > 0.9f) {
       if (team->GetController()->GetEndApplyAttackingRun_ms() > match->GetActualTime_ms() &&
@@ -39,16 +48,35 @@ void DefaultMidfieldStrategy::RequestInput(const MentalImage* mentalImage, Vecto
         makeRun = true;
       }
     }
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P04_DartingRun) && attackBias > 0.42f) {
+      makeRun = true;
+    }
     Vector3 supportPosition =
         controller->GetSupportPosition_ForceField(mentalImage, desiredPosition, makeRun);
     desiredPosition = desiredPosition * (1.0f - attackBias) + supportPosition * attackBias;
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P02_AnchorMan)) {
+      desiredPosition.coords[0] += team->GetSide() * 4.5f;  // hold deeper shield ahead of CBs
+    }
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P09_IncisiveRun)) {
+      desiredPosition.coords[1] *= 0.76f;
+    }
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P07_EarlyCross)) {
+      desiredPosition.coords[1] *= 1.10f;
+    }
   }
 
   if (defensiveComponents) {
     float mindset = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
-    controller->AddDefensiveComponent(
-        desiredPosition,
-        pow(clamp(1.5f - mindset - controller->GetFadingTeamPossessionAmount(), 0.0f, 1.0f), 0.7f));
+    float defWeight =
+        pow(clamp(1.5f - mindset - controller->GetFadingTeamPossessionAmount(), 0.0f, 1.0f), 0.7f);
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P02_AnchorMan) ||
+        CastPlayer()->HasPlayingStyle(PlayingStyleCard::P11_Enforcer)) {
+      defWeight = clamp(defWeight * 1.30f + 0.15f, 0.0f, 1.0f);
+    } else if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P08_BoxToBox) ||
+               CastPlayer()->HasPlayingStyle(PlayingStyleCard::P18_TrackBack)) {
+      defWeight = clamp(defWeight * 1.25f + 0.12f, 0.0f, 1.0f);
+    }
+    controller->AddDefensiveComponent(desiredPosition, defWeight);
 
     // offside trap (used to be applied before AddDefensiveComponent)
     team->GetController()->ApplyOffsideTrap(desiredPosition);

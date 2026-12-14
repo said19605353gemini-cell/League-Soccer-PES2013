@@ -55,15 +55,21 @@ public:
 
   bool IsActivate() { return activate; }
   bool IsEscape() { return escape; }
+  bool IsTabNext() const { return tabNext; }
+  bool IsTabPrev() const { return tabPrev; }
   Vector3 GetDirection() { return direction; }
 
   void SetActivate() { activate = true; }
   void SetEscape() { escape = true; }
+  void SetTabNext() { tabNext = true; }
+  void SetTabPrev() { tabPrev = true; }
   void SetDirection(const Vector3& direction) { this->direction = direction; }
 
 protected:
   bool activate;
   bool escape;
+  bool tabNext;
+  bool tabPrev;
   Vector3 direction;
 };
 

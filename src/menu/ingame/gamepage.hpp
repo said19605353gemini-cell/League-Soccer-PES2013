@@ -4,6 +4,8 @@
 #include <boost/signals2.hpp>
 
 #include "utils/gui2/page.hpp"
+#include "utils/gui2/widgets/caption.hpp"
+#include "utils/gui2/widgets/frame.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
 class Match;
@@ -31,6 +33,15 @@ protected:
   Match* match;
   unsigned long matchReadyTime_ms;
   bool autoQuitTriggered;
+
+  void UpdateTelemetryOverlay();
+  Gui2Frame* telemetryFrame = nullptr;
+  Gui2Caption* telemetryLines[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  bool telemetryVisible = false;
+  unsigned long telemetryLastFpsTime_ms = 0;
+  unsigned int telemetryFrameCounter = 0;
+  int telemetryCachedFps = 60;
+  unsigned long telemetryLastUpdate_ms = 0;
 
   boost::signals2::connection conn_MatchPhaseChange;
   boost::signals2::connection conn_ShortReplayMoment;

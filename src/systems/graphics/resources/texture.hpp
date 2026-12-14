@@ -3,6 +3,7 @@
 
 #include "base/sdl_surface.hpp"
 #include "defines.hpp"
+#include "scene/resources/surface.hpp"
 #include "systems/graphics/resources/textureformats.hpp"
 
 namespace blunted {
@@ -23,6 +24,9 @@ public:
   void ResizeTexture(SDL_Surface* image, e_InternalPixelFormat internalPixelFormat,
                      e_PixelFormat pixelFormat, bool alpha, bool mipmaps);
   void UpdateTexture(SDL_Surface* image, bool alpha, bool mipmaps);
+  void UploadMipChain(SDL_Surface* image, const std::vector<Surface::MipLevel>& mips,
+                      e_InternalPixelFormat internalPixelFormat, e_PixelFormat pixelFormat,
+                      bool alpha);
 
   void SetID(int value);
   int GetID();

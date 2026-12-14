@@ -3,7 +3,7 @@
 #include "../main.hpp"
 #include "hid/gamepad.hpp"
 #include "hid/keyboard.hpp"
-#include "mainmenu.hpp"
+#include "pes13_ui.hpp"
 #include "managers/usereventmanager.hpp"
 #include "pagefactory.hpp"
 #include "startmatch/teamselect.hpp"
@@ -62,12 +62,21 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
   inGame = pageData.properties->GetBool("isInGame");
+  onlineFlow = pageData.properties->GetBool("isOnline");
 
   // Elegant semi-transparent background frame
   Gui2Frame* ctrlFrame =
       new Gui2Frame(windowManager, "frame_controllerselect", 10, 5, 80, 85, true);
   this->AddView(ctrlFrame);
   ctrlFrame->Show();
+
+  Gui2Caption* ctrlTitle =
+      new Gui2Caption(windowManager, "caption_controllerselect_title", 2, 2.0f, 76, 3.2f,
+                      TR("ctrl_select_title"));
+  ctrlTitle->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
+  ctrlTitle->SetPosition(40.0f - ctrlTitle->GetTextWidthPercent() * 0.5f, 2.0f);
+  ctrlFrame->AddView(ctrlTitle);
+  ctrlTitle->Show();
 
   Gui2Caption* t1 =
       new Gui2Caption(windowManager, "caption_controllerselect_t1", 0, 0, 28, 3, TR("ctrl_home"));
@@ -82,7 +91,7 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
 
   t1->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   t2->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  tNeutral->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Dark2));
+  tNeutral->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
 
   ctrlFrame->AddView(t1);
   t1->Show();
@@ -92,6 +101,17 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
   tNeutral->Show();
 
   this->SetFocus();
+
+  // Mouse click on Home / Center (Spectator) / Away lanes
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  if (mouse.clicked && mouse.y >= 10.0f && mouse.y <= 78.0f) {
+    const int clickedLane = (mouse.x < 37.5f) ? -1 : ((mouse.x > 62.5f) ? 1 : 0);
+    if (!sides.empty()) {
+      sides[0].side = clickedLane;
+      SetImagePositions();
+      windowManager->PlayHoverSound();
+    }
+  }
 
   const std::vector<IHIDevice*>& controllers = GetControllers();
   if (controllers.empty()) {
@@ -111,10 +131,13 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
   }
   // With no gamepad at all, the keyboard is the only way to play; start it on
   // Home instead of silently defaulting to CPU vs CPU.
+  const bool virtualSmokePad = GetConfiguration()->GetBool("menu_smoke_virtual_gamepad", false);
   bool hasGamepad = false;
-  for (IHIDevice* device : controllers) {
-    if (device->GetDeviceType() == e_HIDeviceType_Gamepad)
-      hasGamepad = true;
+  if (virtualSmokePad) {
+    for (IHIDevice* device : controllers) {
+      if (device->GetDeviceType() == e_HIDeviceType_Gamepad)
+        hasGamepad = true;
+    }
   }
   for (unsigned int i = 0; i < controllers.size(); i++) {
     SideSelection side;
@@ -122,15 +145,16 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
     if (inGame && i < sides.size()) {
       side.side = sides.at(i).side;
     } else {
-      // Always start on No Team (side 0): no device should auto-participate.
-      // Only the first gamepad is auto-selected as Player 1; the keyboard never
-      // is, so it is not forced into every match (think gamepad-only testing).
+      // Assign Keyboard to Home (-1) by default unless virtual-gamepad smoke mode is active.
       side.side = 0;
       const e_HIDeviceType deviceType = controllers.at(i)->GetDeviceType();
-      const bool playerOneCandidate = deviceType == e_HIDeviceType_Gamepad ||
-                                      (!hasGamepad && deviceType == e_HIDeviceType_Keyboard);
+      const bool playerOneCandidate =
+          virtualSmokePad
+              ? (deviceType == e_HIDeviceType_Gamepad ||
+                 (!hasGamepad && deviceType == e_HIDeviceType_Keyboard))
+              : (deviceType == e_HIDeviceType_Keyboard);
       if (!autoAssignedPlayerOne && playerOneCandidate) {
-        side.side = -1;
+        side.side = onlineFlow ? online::OnlineSession::GetInstance().GetLocalSideSelection() : -1;
         autoAssignedPlayerOne = true;
       }
     }
@@ -169,6 +193,14 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
   hintKbd->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   ctrlFrame->AddView(hintKbd);
   hintKbd->Show();
+
+  if (!inGame) {
+    Gui2Button* continueBtn = new Gui2Button(windowManager, "button_controllerselect_confirm", 38,
+                                             81.5f, 24, 4.0f, TR("action_continue"));
+    continueBtn->sig_OnClick.connect([this](...) { ConfirmSelection(); });
+    this->AddView(continueBtn);
+    continueBtn->Show();
+  }
 
   Gui2Button* backButton =
       AddControllerSelectBackButton(this, windowManager, "button_controllerselect_back", 88.0f);
@@ -215,6 +247,20 @@ void ControllerSelectPage::ConfirmSelection() {
     }
 
     GetMenuTask()->SetControllerSetup(sides);
+    if (onlineFlow) {
+      int chosenSide = 0;
+      for (const auto& s : sides) {
+        if (s.side != 0) {
+          chosenSide = s.side;
+          break;
+        }
+      }
+      online::OnlineSession::GetInstance().SetLocalSideSelection(chosenSide);
+      Properties properties;
+      properties.SetBool("isOnline", true);
+      CreatePage(e_PageID_TeamSelect, properties);
+      return;
+    }
     printf("[menu-smoke] Controller select confirmed, opening team selection\n");
     CreatePage(e_PageID_TeamSelect);
   }
@@ -252,13 +298,24 @@ void ControllerSelectPage::Process() {
   // gamepad in a deadzone generates no joystick events). Polling every device
   // each frame puts the keyboard and every gamepad on equal, focus-independent
   // footing.
+  // Mouse click on Home / Center (Spectator) / Away lanes
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  if (mouse.clicked && mouse.y >= 10.0f && mouse.y <= 78.0f) {
+    const int clickedLane = (mouse.x < 37.5f) ? -1 : ((mouse.x > 62.5f) ? 1 : 0);
+    if (!sides.empty()) {
+      sides[0].side = clickedLane;
+      SetImagePositions();
+      windowManager->PlayHoverSound();
+    }
+  }
+
   const std::vector<IHIDevice*>& controllers = GetControllers();
   if (controllers.empty() || sides.empty() || delay.empty()) {
     return;
   }
   unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
   for (unsigned int i = 0; i < controllers.size() && i < sides.size() && i < delay.size(); i++) {
-    if (delay.at(i) >= now_ms - 250) {
+    if (delay.at(i) != 0 && now_ms < delay.at(i) + 250) {
       continue;
     }
 
@@ -307,7 +364,8 @@ void ControllerSelectPage::Process() {
         sides.at(i).side += 1;
         moved = true;
       }
-      if (pressedNow(e_ButtonFunction_ShortPass) || pressedNow(e_ButtonFunction_Start)) {
+      if ((now_ms >= pageCreatedTime_ms + 350) &&
+          (pressedNow(e_ButtonFunction_ShortPass) || pressedNow(e_ButtonFunction_Start))) {
         ConfirmSelection();
         return;
       }
@@ -345,15 +403,28 @@ void ControllerSelectPage::ProcessJoystickEvent(JoystickEvent* event) {
 }
 
 void ControllerSelectPage::ProcessWindowingEvent(WindowingEvent* event) {
+  if (event->IsTabNext() || event->IsTabPrev()) {
+    if (!sides.empty()) {
+      const int delta = event->IsTabNext() ? 1 : -1;
+      int next = sides[0].side + delta;
+      if (next > 1)
+        next = -1;
+      else if (next < -1)
+        next = 1;
+      sides[0].side = next;
+      SetImagePositions();
+      windowManager->PlayHoverSound();
+    }
+    event->Accept();
+    return;
+  }
   if (event->IsActivate()) {
+    if (EnvironmentManager::GetInstance().GetTime_ms() < pageCreatedTime_ms + 350) {
+      event->Accept();
+      return;
+    }
     if (!inGame) {
-      if (sides.empty()) {
-        event->Ignore();
-        return;
-      }
-      GetMenuTask()->SetControllerSetup(sides);
-
-      CreatePage(e_PageID_TeamSelect);
+      ConfirmSelection();
       return;
     }
     Gui2Page::ProcessWindowingEvent(event);

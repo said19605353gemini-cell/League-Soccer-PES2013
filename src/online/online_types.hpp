@@ -1,0 +1,110 @@
+#ifndef _HPP_ONLINE_TYPES
+#define _HPP_ONLINE_TYPES
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace online {
+
+inline constexpr const char* kOnlineGameVersion = "0.4.0";
+
+struct OnlineConfig {
+  std::string gameVersion = kOnlineGameVersion;
+  std::string firebaseProjectId;
+  std::string firebaseApiKey;
+  std::string eosProductId;
+  std::string eosSandboxId;
+  std::string eosDeploymentId;
+  std::string eosClientId;
+  std::string eosClientSecret;
+  int udpPort = 27450;
+
+  bool HasFirebaseConfig() const {
+    return !firebaseProjectId.empty() && !firebaseApiKey.empty();
+  }
+
+  bool HasEosCredentials() const {
+    return !eosProductId.empty() && !eosSandboxId.empty() && !eosDeploymentId.empty() &&
+           !eosClientId.empty() && !eosClientSecret.empty();
+  }
+
+  static std::string ResolveConfigPath();
+  bool LoadFromFile(const std::string& explicitPath = "");
+  bool SaveToFile(const std::string& explicitPath = "") const;
+};
+
+struct OnlineUser {
+  std::string uid;
+  std::string idToken;
+  std::string refreshToken;
+  std::string username;
+  std::string accountType;  // "guest" or "member"
+  std::string eosPuid;
+  int wins = 0;
+  int losses = 0;
+  int draws = 0;
+  bool signedIn = false;
+};
+
+struct OnlineRoom {
+  std::string roomId;
+  std::string roomKey;
+  std::string roomName;
+  std::string version = kOnlineGameVersion;
+  bool hasPassword = false;
+  std::string passwordHash;
+  std::string hostUid;
+  std::string hostName;
+  int hostTeamId = 201;  // Fenerbahçe default if available
+  std::string hostEndpoint;
+  std::string hostEosPuid;
+  std::string eosLobbyId;
+  std::string guestUid;
+  std::string guestName;
+  int guestTeamId = 202;  // Galatasaray / Away default
+  std::string guestEndpoint;
+  std::string guestEosPuid;
+  std::string status = "waiting";  // "waiting", "in_match", "closed"
+  bool allowLateJoin = true;
+  int64_t createdAtMs = 0;
+  int64_t updatedAtMs = 0;
+
+  int PlayerCount() const { return guestUid.empty() ? 1 : 2; }
+};
+
+struct OnlineInputPacket {
+  static constexpr uint32_t kMagic = 0x4C534E31u;  // "LSN1"
+  static constexpr uint8_t kTypeInput = 1;
+  static constexpr uint8_t kTypeHandshake = 2;
+  static constexpr uint8_t kTypeStartMatch = 3;
+  static constexpr uint8_t kTypePing = 4;
+  static constexpr uint8_t kTypePong = 5;
+  static constexpr uint8_t kTypeLateJoinSync = 6;
+  static constexpr size_t kSerializedSize = 28;
+
+  uint32_t magic = kMagic;
+  uint8_t type = kTypeInput;
+  uint32_t sequence = 0;
+  float dirX = 0.0f;
+  float dirY = 0.0f;
+  uint32_t buttonMask = 0;
+  int32_t teamId = 0;
+};
+
+void SerializePacket(const OnlineInputPacket& pkt, std::vector<uint8_t>& outBytes);
+bool DeserializePacket(const uint8_t* data, size_t len, OnlineInputPacket& outPkt);
+
+std::string HashRoomPassword(const std::string& roomKey, const std::string& password);
+bool VerifyRoomPassword(const std::string& roomKey, const std::string& password,
+                        const std::string& expectedHash);
+std::string GenerateRoomKey();
+std::string NormalizeUsername(const std::string& username);
+bool IsValidMemberUsername(const std::string& username);
+std::string UsernameToFirebaseEmail(const std::string& username);
+bool IsVersionCompatible(const std::string& roomVersion);
+int64_t CurrentEpochMs();
+
+}  // namespace online
+
+#endif

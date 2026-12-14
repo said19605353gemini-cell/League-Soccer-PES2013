@@ -239,7 +239,7 @@ TEST(LocalizationTest, EveryLanguageHasEveryEnglishKey) {
   };
   const auto english = read("en");
   ASSERT_GT(english.size(), 800u);
-  for (const std::string language : {"de", "es", "fr", "pt"}) {
+  for (const std::string language : {"de", "es", "fr", "pt", "tr"}) {
     const auto strings = read(language);
     for (const auto& [key, value] : english) {
       const auto it = strings.find(key);

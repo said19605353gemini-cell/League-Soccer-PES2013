@@ -129,6 +129,23 @@ void ElizaController::RequestCommand(PlayerCommandQueue& commandQueue) {
     return;
   }
 
+  else if (match->IsAcademyLazyPlayer(CastPlayer())) {
+    const float ballDist = (match->GetBall()->Predict(0).Get2D() - player->GetPosition()).GetLength();
+    if (ballDist > 3.5f && !CastPlayer()->HasPossession()) {
+      PlayerCommand command;
+      command.desiredFunctionType = e_FunctionType_Movement;
+      command.useDesiredMovement = true;
+      command.useDesiredLookAt = true;
+      command.desiredDirection =
+          (match->GetBall()->Predict(0).Get2D() - player->GetPosition())
+              .GetNormalized(player->GetDirectionVec());
+      command.desiredVelocityFloat = idleVelocity;
+      command.desiredLookAt = match->GetBall()->Predict(0).Get2D();
+      commandQueue.push_back(command);
+      return;
+    }
+  }
+
   // set piece taking
 
   else if ((match->IsInSetPiece() && team->GetController()->GetPieceTaker() == player) ||
@@ -198,13 +215,26 @@ void ElizaController::RequestCommand(PlayerCommandQueue& commandQueue) {
         }
 
       } else if (team->GetController()->GetSetPieceType() == e_SetPiece_ThrowIn) {
-        actionCommand.desiredFunctionType = e_FunctionType_ShortPass;
-        desiredTargetPosition = player->GetPosition();  // closest to player
+        if (CastPlayer()->HasSkillCard(SkillCard::S03_LongThrow)) {
+          actionCommand.desiredFunctionType = e_FunctionType_HighPass;
+          actionCommand.touchInfo.inputPower = 0.92f;
+          desiredTargetPosition =
+              player->GetPosition() + Vector3(-team->GetSide() * 18.0f,
+                                              -signSide(player->GetPosition().coords[1]) * 10.0f, 0.0f);
+        } else {
+          actionCommand.desiredFunctionType = e_FunctionType_ShortPass;
+          desiredTargetPosition = player->GetPosition();  // closest to player
+        }
 
       } else if (match->GetBallRetainer() == player) {  // keeper fetched ball, probably
         actionCommand.desiredFunctionType = e_FunctionType_HighPass;
-        desiredTargetPosition =
-            Vector3(pitchHalfW * team->GetSide(), random(-pitchHalfH, pitchHalfH), 0.0f);
+        if (CastPlayer()->HasSkillCard(SkillCard::S21_GkLongThrow)) {
+          actionCommand.touchInfo.inputPower = 0.95f;
+          desiredTargetPosition = Vector3(0.0f, random(-pitchHalfH * 0.7f, pitchHalfH * 0.7f), 0.0f);
+        } else {
+          desiredTargetPosition =
+              Vector3(pitchHalfW * team->GetSide(), random(-pitchHalfH, pitchHalfH), 0.0f);
+        }
         Player* targetPlayer =
             AI_GetClosestPlayer(team, desiredTargetPosition, false, CastPlayer());
 
@@ -396,6 +426,13 @@ void ElizaController::RequestCommand(PlayerCommandQueue& commandQueue) {
     if (CastPlayer() != match->GetDesignatedPossessionPlayer()) {
       float mindSet = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
       float huntDistanceThreshold = 10.0f + (1.0f - mindSet) * 10.0f;  // 10 + .. * 10
+      if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P11_Enforcer) ||
+          CastPlayer()->HasPlayingStyle(PlayingStyleCard::P18_TrackBack)) {
+        huntDistanceThreshold *= 1.32f;
+      } else if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P01_ClassicNo10) ||
+                 CastPlayer()->HasPlayingStyle(PlayingStyleCard::P16_FoxInTheBox)) {
+        huntDistanceThreshold *= 0.80f;
+      }
       huntDistanceThreshold *= 0.5f * CastPlayer()->GetFatigueFactorInv() +
                                0.5f * (1.0f - NormalizedClamp(CastPlayer()->GetAverageVelocity(10),
                                                               idleVelocity, sprintVelocity));
@@ -423,9 +460,9 @@ void ElizaController::RequestCommand(PlayerCommandQueue& commandQueue) {
 
         Player* opp = match->GetTeam(abs(team->GetID() - 1))->GetDesignatedTeamPossessionPlayer();
 
-        // PES 5/6: three players coordinate to close the ball-carrier rather
-        // than just two, creating tighter defensive pressure in central zones.
-        int huntingPlayersNum = 3;  // was 2; includes players with man marking id
+        // Smart defense: 1 defender presses closely and 1 covers rather than 3 defenders
+        // swarming the ball carrier and leaving wide open gaps behind.
+        int huntingPlayersNum = 2;
         std::vector<Player*> closestPlayers;
         AI_GetClosestPlayers(team, opp->GetPosition() + opp->GetMovement() * 0.1f, false,
                              closestPlayers, huntingPlayersNum);
@@ -543,6 +580,11 @@ float ElizaController::GetLazyVelocity(float desiredVelocityFloat) {
       NormalizedClamp(actionDistance, startLazinessDistance, endLazinessDistance);
 
   float lazyFactor = lazinessByPosition * (0.5f + lazinessByRole * 0.5f);
+  if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P08_BoxToBox) ||
+      CastPlayer()->HasPlayingStyle(PlayingStyleCard::P11_Enforcer) ||
+      CastPlayer()->HasPlayingStyle(PlayingStyleCard::P18_TrackBack)) {
+    lazyFactor *= 0.62f;
+  }
   float resultingVelocityFloat = adaptedDesiredVelocityFloat * (1.0f - lazyFactor);
 
   bool clampToDribble = false;
@@ -776,6 +818,8 @@ Vector3 ElizaController::GetSupportPosition_ForceField(const MentalImage* mental
     default:
       break;
   }
+  if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P14_FreeRoaming))
+    opponentRepelWeight *= 1.35f;
 
   float offsideX = AI_GetOffsideLine(match, _mentalImage, abs(team->GetID() - 1), 240);
   float adaptedMakeRun = makeRun;
@@ -942,6 +986,8 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
       (match->GetBall()->GetMovement() - CastPlayer()->GetMovement()).GetLength(), 0.0f, 10.0f);
   oneTouchIsHard =
       movementDiff - CastPlayer()->GetStat("technical_shortpass") * movementDiff * 0.8f;
+  if (CastPlayer()->HasSkillCard(SkillCard::S01_OneTouchPlay))
+    oneTouchIsHard *= 0.35f;
 
   std::vector<PlayerImage> opponentPlayerImages;
   _mentalImage->GetTeamPlayerImages(abs(team->GetID() - 1), -1, opponentPlayerImages);
@@ -979,6 +1025,13 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
   // PES 5/6: CPU holds the ball slightly more before forcing a pass,
   // preventing an endless chain of aimless one-touch passing.
   float passThreshold = 0.12f - longPossessionFactor * 0.06f;
+  if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P03_Trickster) ||
+      CastPlayer()->HasPlayingStyle(PlayingStyleCard::P05_MazingRun)) {
+    passThreshold += 0.045f;
+    passMinimum += 0.05f;
+  } else if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P01_ClassicNo10)) {
+    passThreshold -= 0.03f;
+  }
 
   // self rating
   const TacticalPlayerSituation& sit = CastPlayer()->GetTacticalSituation();
@@ -1017,7 +1070,13 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
 
       mateTacticalRating /= totalWeight1;
       if (mates.at(i)->GetFormationEntry().role == e_PlayerRole_GK)
-        mateTacticalRating *= 0.7f;  // don't like playing back to goalie
+        mateTacticalRating *= (sit.spaceRating > 0.38f ? 0.35f : 0.70f);
+      // Avoid unnecessary sideways/backward passes inside our own third unless pressured
+      const float selfGoalDist = fabs(player->GetPosition().coords[0] - team->GetSide() * pitchHalfW);
+      const float mateGoalDist =
+          fabs(mates.at(i)->GetPosition().coords[0] - team->GetSide() * pitchHalfW);
+      if (sit.spaceRating > 0.38f && mateGoalDist < 18.0f && mateGoalDist < selfGoalDist)
+        mateTacticalRating *= 0.65f;
 
       MateRating mateRating;
       mateRating.player = mates.at(i);
@@ -1043,6 +1102,17 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
             _GetPassingOdds(mates.at(i), e_FunctionType_LongPass, opponentPlayerImages);
         float passingOddsHigh =
             _GetPassingOdds(mates.at(i), e_FunctionType_HighPass, opponentPlayerImages);
+        if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P06_PinpointPass)) {
+          passingOddsLong = clamp(passingOddsLong + 0.14f, 0.0f, 1.0f);
+          passingOddsHigh = clamp(passingOddsHigh + 0.08f, 0.0f, 1.0f);
+        }
+        if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P07_EarlyCross) &&
+            fabs(player->GetPosition().coords[1]) > 14.0f &&
+            player->GetPosition().coords[0] * -team->GetSide() > 10.0f &&
+            fabs(mates.at(i)->GetPosition().coords[1]) < 12.0f &&
+            mates.at(i)->GetPosition().coords[0] * -team->GetSide() > 26.0f) {
+          passingOddsHigh = clamp(passingOddsHigh + 0.24f, 0.0f, 1.0f);
+        }
         if (passingOddsShort >= passingOddsLong && passingOddsShort >= passingOddsHigh) {
           mateRating.passRating = passingOddsShort;
           mateRating.passType = e_FunctionType_ShortPass;
@@ -1057,6 +1127,8 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
         float totalRating = mateRating.tacticalDiffRating * tacticalDiffWeight +
                             mateRating.passRating * passWeight + mateRating.supportRating -
                             oneTouchIsHard;
+        if (mateSit.forwardRating > sit.forwardRating && mateSit.spaceRating > 0.45f)
+          totalRating += 0.10f * tacticalDiffWeight;
 
         totalRating /= totalWeight2;
 
@@ -1071,7 +1143,11 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
     }  // !self
   }
 
-  // panic
+  // panic: only trigger clearance when an opponent is genuinely closing down
+  float closestOppDist = 999.0f;
+  for (const auto& oppImg : opponentPlayerImages) {
+    closestOppDist = std::min(closestOppDist, (oppImg.position - CastPlayer()->GetPosition()).GetLength());
+  }
   float mindSet = AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role);
   if (mindSet < 0.25f) {
     float panicProneness = 1.0f - mindSet * 2.0f;
@@ -1081,15 +1157,15 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
                                    .GetLength(),
                                2.0f, 16.0f);  // 8.0f, 32.0f);
     if (CastPlayer()->GetDynamicFormationEntry().role != e_PlayerRole_GK) {
-      if ((bestMateRating.player == 0 ||
-           bestMateRating.passRating < panicProneness * goalCloseness) &&
+      if (closestOppDist < 4.8f &&
+          (bestMateRating.player == 0 || bestMateRating.passRating < 0.32f) &&
           possessionAmount < 0.9f + panicProneness * goalCloseness * 0.8f) {
         _AddPanicPass(commandQueue);
         if (Verbose())
           printf("panic! %f, %f, %f\n", possessionAmount, panicProneness, goalCloseness);
       }
     } else {  // keeper
-      if (possessionAmount < 3.0f) {
+      if (closestOppDist < 6.0f && possessionAmount < 3.0f) {
         _AddPanicPass(commandQueue);
       }
     }
@@ -1100,6 +1176,11 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
   }
 
   // shoot?
+  const float maxShotRange =
+      (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P10_LongRanger) ||
+       CastPlayer()->HasSkillCard(SkillCard::S05_LongRangeDrive))
+          ? 27.0f
+          : 16.0f;
   float goalDist = NormalizedClamp(
       (Vector3(pitchHalfW * -team->GetSide(), 0, 0) - player->GetPosition()).GetLength(), 0.0f,
       32.0f);
@@ -1107,7 +1188,7 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
       1.0f - NormalizedClamp(
                  (Vector3((pitchHalfW - 7.0f) * -team->GetSide(), 0, 0) - player->GetPosition())
                      .GetLength(),
-                 0.0f, 16.0f);
+                 0.0f, maxShotRange);
   idealShotPosFactor = curve(idealShotPosFactor, 1.0f);
   if (idealShotPosFactor > 0.1f) {
     float odds1 = _GetPassingOdds(Vector3((pitchHalfW + 1.0f) * -team->GetSide(), -3.6f, 0),
@@ -1131,9 +1212,21 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
     if (Verbose())
       printf("ODDS: %f\n", odds);
 
-    // PES 5/6 polish: reduce random luck in shot decisions — CPU should wait for
-    // a genuinely good angle before pulling the trigger.
-    if (odds + random(0.0f, 0.28f) > 0.55f) {
+    // PES 5/6 polish: pick the wider corner away from the opponent goalkeeper cleanly.
+    const float shotWillingnessBonus =
+        (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P10_LongRanger) ? 0.10f : 0.0f) +
+        (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P09_IncisiveRun) ? 0.06f : 0.0f);
+    if (odds + random(0.0f, 0.28f) + shotWillingnessBonus > 0.55f) {
+      Team* oppTeam = match->GetTeam(abs(team->GetID() - 1));
+      Player* oppGk = oppTeam ? oppTeam->GetGoalie() : nullptr;
+      float targetY = y;
+      if (oppGk) {
+        const float cornerY = goalHalfWidth * 0.84f;
+        targetY = (oppGk->GetPosition().coords[1] >= 0.0f) ? -cornerY : cornerY;
+      }
+      const float jitter = (1.0f - player->GetStat("technical_shot")) * 0.65f;
+      targetY = clamp(targetY + random(-jitter, jitter), -goalHalfWidth * 0.90f, goalHalfWidth * 0.90f);
+
       PlayerCommand command;
       command.desiredFunctionType = e_FunctionType_Shot;
       command.useDesiredMovement = false;
@@ -1141,20 +1234,12 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
       command.desiredVelocityFloat =
           rawInputVelocityFloat;  // this is so we can use sprint/dribble buttons as shot modifiers
       command.touchInfo.desiredDirection =
-          (Vector3((pitchHalfW + 1.0f) * -team->GetSide(),
-                   y + random(-1.0f + player->GetStat("technical_shot"),
-                              1.0f - player->GetStat("technical_shot")),
-                   0) -
-           (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.2f))
+          (Vector3(pitchHalfW * -team->GetSide(), targetY, 0.0f) -
+           (CastPlayer()->GetPosition() + CastPlayer()->GetMovement() * 0.16f))
               .GetNormalized(Vector3(-team->GetSide(), 0, 0));
-      command.touchInfo.desiredDirection =
-          (command.touchInfo.desiredDirection * 0.7f +
-           -CastPlayer()->GetDirectionVec() * (CastPlayer()->GetFloatVelocity() / sprintVelocity) *
-               0.3f)
-              .GetNormalized();
       command.touchInfo.autoDirectionBias = 1.0f;
       command.touchInfo.desiredPower =
-          random(0.7f * (0.6f + goalDist * 0.4f), 1.0f * (0.6f + goalDist * 0.4f));
+          random(0.50f * (0.7f + goalDist * 0.3f), 0.94f * (0.75f + goalDist * 0.25f));
       commandQueue.push_back(command);
     }
   }
@@ -1162,6 +1247,13 @@ void ElizaController::GetOnTheBallCommands(std::vector<PlayerCommand>& commandQu
   e_Velocity enumVelocity = e_Velocity_Idle;
   AI_GetBestDribbleMovement(match, player->GetID(), _mentalImage, rawInputDirection,
                             rawInputVelocityFloat, team->GetTeamData()->GetTactics());
+  if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P05_MazingRun) &&
+      player->GetPosition().coords[0] * -team->GetSide() > 0.0f) {
+    const Vector3 toGoal =
+        (Vector3(pitchHalfW * -team->GetSide(), 0.0f, 0.0f) - player->GetPosition())
+            .GetNormalized(rawInputDirection);
+    rawInputDirection = (rawInputDirection * 0.78f + toGoal * 0.22f).GetNormalized(rawInputDirection);
+  }
 }
 
 void ElizaController::_AddPass(std::vector<PlayerCommand>& commandQueue, Player* target,
@@ -1188,11 +1280,14 @@ void ElizaController::_AddPanicPass(std::vector<PlayerCommand>& commandQueue) {
   // PES 5/6: panic clearances bias more strongly away from our goal (forward bias 0.9 vs 0.7)
   // and less laterally — defenders clear the danger area instead of hoofing sideways.
   Vector3 sensibleAwayDir =
-      ((player->GetDirectionVec() * Vector3(0.8f, 1.0f, 0.0f)).GetNormalized() +
-       Vector3(-team->GetSide() * 0.9f, yside * 0.35f, 0))
-          .GetNormalized(0) +
-      Vector3(0, 0, 0.25f);
-  sensibleAwayDir.Normalize(player->GetDirectionVec());
+      ((player->GetDirectionVec() * Vector3(0.6f, 0.8f, 0.0f)).GetNormalized() +
+       Vector3(-team->GetSide() * 1.15f, yside * 0.35f, 0))
+          .GetNormalized(Vector3(-team->GetSide(), 0, 0));
+  if (sensibleAwayDir.coords[0] * -team->GetSide() < 0.45f) {
+    sensibleAwayDir.coords[0] = -team->GetSide() * 0.45f;
+  }
+  sensibleAwayDir += Vector3(0, 0, 0.28f);
+  sensibleAwayDir.Normalize(Vector3(-team->GetSide(), 0, 0));
 
   PlayerCommand command;
   command.useDesiredMovement = false;
@@ -1310,10 +1405,12 @@ void ElizaController::_AddCelebration(std::vector<PlayerCommand>& commandQueue) 
   int madeGoal = 1;
   if (celebrationType == 1) {
     if (team->GetLastTouchPlayer() == player) {
-      madeGoal = 2;
+      const int styleSeed =
+          std::abs(match->GetScore(0) + match->GetScore(1) + player->GetID()) % 5;
+      madeGoal = 2 + styleSeed;  // 2: extreme, 3: knee slide, 4: jump siu, 5: airplane, 6: fistpump
       desiredVelocityFloat = sprintVelocity;
     } else {
-      madeGoal = 1;
+      madeGoal = (player->GetID() % 2 == 0) ? 1 : 6;
       if (team->GetLastTouchPlayer() != 0) {
         if ((team->GetLastTouchPlayer()->GetPosition() - player->GetPosition()).GetLength() < 20) {
           celebrationPosition = team->GetLastTouchPlayer()->GetPosition();
@@ -1334,8 +1431,8 @@ void ElizaController::_AddCelebration(std::vector<PlayerCommand>& commandQueue) 
 
   // celebration
 
-  if (match->GetActualTime_ms() - match->GetReferee()->GetBuffer().stopTime > 2000 &&
-      match->GetActualTime_ms() - match->GetReferee()->GetBuffer().stopTime < 4000) {
+  if (match->GetActualTime_ms() - match->GetReferee()->GetBuffer().stopTime > 1100 &&
+      match->GetActualTime_ms() - match->GetReferee()->GetBuffer().stopTime < 5200) {
     PlayerCommand command;
     command.desiredFunctionType = e_FunctionType_Special;
     command.useSpecialVar1 = true;

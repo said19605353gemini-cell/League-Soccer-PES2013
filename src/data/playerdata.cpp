@@ -5,6 +5,7 @@
 #include "../main.hpp"
 #include "base/utils.hpp"
 #include "dbroles.hpp"
+#include "json_mod_loader.hpp"
 #include "utils/database.hpp"
 
 PlayerData::PlayerData(int playerDatabaseID) : PlayerData() {
@@ -13,12 +14,12 @@ PlayerData::PlayerData(int playerDatabaseID) : PlayerData() {
   databaseID = playerDatabaseID;
 
   auto result = GetDB()->Query(
-      "select firstname, lastname, role, base_stat, profile_xml, age, skincolor, hairstyle, "
-      "haircolor, height from players where id = " +
-      int_to_str(databaseID) + " limit 1");
+      "select * from players where id = " + int_to_str(databaseID) + " limit 1");
 
   std::string roleString;
   std::string profileString;
+  std::string skillCardsStr;
+  std::string styleCardsStr;
   float baseStat = 0.0f;
   int age = 15;
 
@@ -51,7 +52,13 @@ PlayerData::PlayerData(int playerDatabaseID) : PlayerData() {
       hairColor = result->data.at(0).at(c);
     if (result->header.at(c).compare("height") == 0)
       height = atof(result->data.at(0).at(c).c_str());
+    if (result->header.at(c).compare("skill_cards") == 0)
+      skillCardsStr = result->data.at(0).at(c);
+    if (result->header.at(c).compare("style_cards") == 0)
+      styleCardsStr = result->data.at(0).at(c);
   }
+  skillCardMask = ParseSkillCardMask(skillCardsStr);
+  playingStyleMask = ParsePlayingStyleMask(styleCardsStr);
 
   // Football Manager notation ("D C, DM"); splitting it on spaces made almost
   // every outfielder a CM.
@@ -70,6 +77,16 @@ PlayerData::PlayerData(int playerDatabaseID) : PlayerData() {
   // printf("player: %s, %s (age %i)\n", lastName.c_str(), firstName.c_str(), age);
   map_XMLTree::const_iterator iter = tree.children.begin();
   while (iter != tree.children.end()) {
+    if ((*iter).first == "skill_cards") {
+      skillCardMask |= ParseSkillCardMask((*iter).second.value);
+      iter++;
+      continue;
+    }
+    if ((*iter).first == "style_cards") {
+      playingStyleMask |= ParsePlayingStyleMask((*iter).second.value);
+      iter++;
+      continue;
+    }
     float profileStat = atof((*iter).second.value.c_str());  // profile value
 
     float value = CalculateStat(baseStat, profileStat, age, e_DevelopmentCurveType_Normal);
@@ -77,6 +94,32 @@ PlayerData::PlayerData(int playerDatabaseID) : PlayerData() {
 
     stats.Set((*iter).first.c_str(), value);
     iter++;
+  }
+
+  if (auto mod = JsonModLoader::GetInstance().GetPlayerOverride(
+          databaseID, firstName.empty() ? lastName : (firstName + " " + lastName))) {
+    if (std::abs(mod->baseStatScale - 1.0f) > 1e-4f) {
+      static const char* const kStatKeys[] = {
+          "physical_reaction",          "physical_acceleration",      "physical_velocity",
+          "physical_stamina",           "physical_agility",           "physical_shotpower",
+          "technical_standingtackle",   "technical_slidingtackle",    "technical_ballcontrol",
+          "technical_dribble",          "technical_shortpass",        "technical_highpass",
+          "technical_header",           "technical_shot",             "technical_volley",
+          "mental_calmness",            "mental_workrate",            "mental_resilience",
+          "mental_defensivepositioning", "mental_offensivepositioning", "mental_vision"};
+      for (const char* k : kStatKeys) {
+        stats.Set(k, clamp(stats.GetReal(k, 0.6f) * mod->baseStatScale, 0.01f, 1.0f));
+      }
+    }
+    for (const auto& kv : mod->statOverrides) {
+      stats.Set(kv.first.c_str(), clamp(kv.second, 0.01f, 1.0f));
+    }
+    if (!mod->skillCards.empty()) {
+      skillCardMask |= ParseSkillCardMask(mod->skillCards);
+    }
+    if (!mod->styleCards.empty()) {
+      playingStyleMask |= ParsePlayingStyleMask(mod->styleCards);
+    }
   }
 
   condition = e_PlayerCondition_Normal;
@@ -91,6 +134,36 @@ PlayerData::PlayerData(int playerDatabaseID, const std::string& firstName,
   this->firstName = firstName;
   this->lastName = lastName;
   roles.push_back(GetRoleFromString(role));
+  if (!roles.empty() && baseStat >= 0.60f) {
+    switch (roles.front()) {
+      case e_PlayerRole_GK:
+        skillCardMask |= SkillBit(SkillCard::S19_GkOneOnOne);
+        break;
+      case e_PlayerRole_LB:
+      case e_PlayerRole_RB:
+        playingStyleMask |= PlayingStyleBit(PlayingStyleCard::P17_OffensiveFullback);
+        break;
+      case e_PlayerRole_DM:
+        playingStyleMask |= PlayingStyleBit(PlayingStyleCard::P02_AnchorMan);
+        break;
+      case e_PlayerRole_CM:
+        playingStyleMask |= PlayingStyleBit(PlayingStyleCard::P08_BoxToBox);
+        break;
+      case e_PlayerRole_AM:
+        skillCardMask |= SkillBit(SkillCard::S01_OneTouchPlay);
+        playingStyleMask |= PlayingStyleBit(PlayingStyleCard::P14_FreeRoaming);
+        break;
+      case e_PlayerRole_LM:
+      case e_PlayerRole_RM:
+        playingStyleMask |= PlayingStyleBit(PlayingStyleCard::P04_DartingRun);
+        break;
+      case e_PlayerRole_CF:
+        playingStyleMask |= PlayingStyleBit(PlayingStyleCard::P12_GoalPoacher);
+        break;
+      default:
+        break;
+    }
+  }
   // An average profile (0.5) for every stat the default constructor defines.
   const map_Properties* defaults = stats.GetProperties();
   std::vector<std::string> names;

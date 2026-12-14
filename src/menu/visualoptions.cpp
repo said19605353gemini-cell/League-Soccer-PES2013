@@ -7,27 +7,28 @@ using namespace blunted;
 
 VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_visualoptions", 20, 25, 60, 50, true);
+  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_visualoptions", 16, 18, 68, 64, true);
   this->AddView(frame);
   frame->Show();
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_visualoptions", 2, 2, 56, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_visualoptions", 2, 2, 64, 3.2f,
                                        TR("visualoptions_title"));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   frame->AddView(title);
   title->Show();
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "grid_visualoptions", 2, 8, 56, 36);
+  Gui2Grid* grid = new Gui2Grid(windowManager, "grid_visualoptions", 2, 8, 64, 50);
 
   kitSelectionPulldown[0] =
-      new Gui2Pulldown(windowManager, "pulldown_visualoptions_kitselection_t1", 0, 0, 30, 3);
+      new Gui2Pulldown(windowManager, "pulldown_visualoptions_kitselection_t1", 0, 0, 32, 3);
   Gui2Caption* kitSelectionCaption1 =
-      new Gui2Caption(windowManager, "caption_visualoptions_kitselection_t1", 0, 0, 20, 3,
+      new Gui2Caption(windowManager, "caption_visualoptions_kitselection_t1", 0, 0, 26, 3,
                       TRF("visualoptions_team_kit",
                           {GetGameTask()->GetMatch()->GetTeam(0)->GetTeamData()->GetName()}));
   kitSelectionPulldown[1] =
-      new Gui2Pulldown(windowManager, "pulldown_visualoptions_kitselection_t2", 0, 0, 30, 3);
+      new Gui2Pulldown(windowManager, "pulldown_visualoptions_kitselection_t2", 0, 0, 32, 3);
   Gui2Caption* kitSelectionCaption2 =
-      new Gui2Caption(windowManager, "caption_visualoptions_kitselection_t2", 0, 0, 20, 3,
+      new Gui2Caption(windowManager, "caption_visualoptions_kitselection_t2", 0, 0, 26, 3,
                       TRF("visualoptions_team_kit",
                           {GetGameTask()->GetMatch()->GetTeam(1)->GetTeamData()->GetName()}));
 
@@ -42,12 +43,22 @@ VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui
   kitSelectionPulldown[1]->sig_OnChange.connect(
       std::bind(&VisualOptionsPage::OnChangeKit, this, kitSelectionPulldown[1]));
 
+  Gui2Caption* timeOfDayCaption = new Gui2Caption(windowManager, "caption_visualoptions_timeofday",
+                                                  0, 0, 26, 3, TR("match_timeofday"));
+  timeOfDayButton = new Gui2Button(windowManager, "button_visualoptions_timeofday", 0, 0, 32, 3, "");
+  timeOfDayButton->sig_OnClick.connect([this](...) { OnCycleTimeOfDay(); });
+
+  Gui2Caption* weatherCaption = new Gui2Caption(windowManager, "caption_visualoptions_weather", 0, 0,
+                                                26, 3, TR("match_weather"));
+  weatherButton = new Gui2Button(windowManager, "button_visualoptions_weather", 0, 0, 32, 3, "");
+  weatherButton->sig_OnClick.connect([this](...) { OnCycleWeather(); });
+
   Gui2Button* randomizeSunButton =
-      new Gui2Button(windowManager, "button_visualoptions_randomizesun", 0, 0, 20, 3,
+      new Gui2Button(windowManager, "button_visualoptions_randomizesun", 0, 0, 32, 3,
                      TR("visualoptions_randomize_sun"));
   randomizeSunButton->sig_OnClick.connect([this](...) { OnRandomizeSun(); });
 
-  Gui2Button* backButton = new Gui2Button(windowManager, "button_visualoptions_back", 0, 0, 20, 3,
+  Gui2Button* backButton = new Gui2Button(windowManager, "button_visualoptions_back", 0, 0, 32, 3,
                                           Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
 
@@ -55,12 +66,18 @@ VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui
   grid->AddView(kitSelectionPulldown[0], 0, 1);
   grid->AddView(kitSelectionCaption2, 1, 0);
   grid->AddView(kitSelectionPulldown[1], 1, 1);
-  grid->AddView(randomizeSunButton, 2, 1);
-  grid->AddView(backButton, 3, 1);
+  grid->AddView(timeOfDayCaption, 2, 0);
+  grid->AddView(timeOfDayButton, 2, 1);
+  grid->AddView(weatherCaption, 3, 0);
+  grid->AddView(weatherButton, 3, 1);
+  grid->AddView(randomizeSunButton, 4, 1);
+  grid->AddView(backButton, 5, 1);
 
   frame->AddView(grid);
-  grid->UpdateLayout(0.5f);
+  grid->UpdateLayout(0.6f);
   grid->Show();
+
+  RefreshEnvironmentButtons();
 
   kitSelectionPulldown[0]->SetFocus();
 
@@ -68,6 +85,42 @@ VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui
 }
 
 VisualOptionsPage::~VisualOptionsPage() {}
+
+void VisualOptionsPage::RefreshEnvironmentButtons() {
+  Match* match = GetGameTask()->GetMatch();
+  if (!match)
+    return;
+  const int tod = match->GetTimeOfDay();
+  const int w = match->GetWeather();
+  const char* todKey = tod == 1 ? "match_time_sunset" : (tod == 2 ? "match_time_night" : "match_time_day");
+  const char* wKey = w == 1 ? "match_weather_overcast" : (w == 2 ? "match_weather_rainy" : "match_weather_clear");
+  if (timeOfDayButton)
+    timeOfDayButton->GetCaptionWidget()->SetCaption(TR(todKey));
+  if (weatherButton)
+    weatherButton->GetCaptionWidget()->SetCaption(TR(wKey));
+}
+
+void VisualOptionsPage::OnCycleTimeOfDay() {
+  Match* match = GetGameTask()->GetMatch();
+  if (!match)
+    return;
+  const int next = (match->GetTimeOfDay() + 1) % 3;
+  match->SetMatchEnvironment(next, match->GetWeather());
+  GetConfiguration()->SetInt("match_timeofday", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshEnvironmentButtons();
+}
+
+void VisualOptionsPage::OnCycleWeather() {
+  Match* match = GetGameTask()->GetMatch();
+  if (!match)
+    return;
+  const int next = (match->GetWeather() + 1) % 3;
+  match->SetMatchEnvironment(match->GetTimeOfDay(), next);
+  GetConfiguration()->SetInt("match_weather", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshEnvironmentButtons();
+}
 
 void VisualOptionsPage::OnRandomizeSun() {
   GetGameTask()->GetMatch()->SetRandomSunParams();

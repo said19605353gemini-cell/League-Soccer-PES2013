@@ -4,15 +4,57 @@
 #include <cmath>
 #include <string>
 
+#include <filesystem>
+
 #include "../../data/playerdata.hpp"
 #include "../../onthepitch/humangamer.hpp"
 #include "../../onthepitch/match.hpp"
 #include "../../onthepitch/player/controller/humancontroller.hpp"
 #include "../../onthepitch/player/player.hpp"
 #include "../../onthepitch/team.hpp"
+#include "../../utils.hpp"
+#include "base/sdl_surface.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
 using namespace blunted;
+
+namespace {
+
+std::string BuildOverheadFullName(const PlayerData* pd) {
+  if (!pd)
+    return "";
+  std::string first = pd->GetFirstName();
+  std::string last = pd->GetLastName();
+  while (!first.empty() && first.front() == ' ')
+    first.erase(first.begin());
+  while (!first.empty() && first.back() == ' ')
+    first.pop_back();
+  while (!last.empty() && last.front() == ' ')
+    last.erase(last.begin());
+  while (!last.empty() && last.back() == ' ')
+    last.pop_back();
+  if (!first.empty() && !last.empty())
+    return first + " " + last;
+  return !last.empty() ? last : first;
+}
+
+TTF_Font* LoadPes13OverheadFont() {
+  const char* candidates[] = {
+      "C:/Windows/Fonts/segoeuib.ttf",
+      "C:/Windows/Fonts/arialbd.ttf",
+      "media/fonts/alegreya/AlegreyaSans-ExtraBold.ttf",
+  };
+  for (const char* p : candidates) {
+    if (std::filesystem::exists(p)) {
+      TTF_Font* f = TTF_OpenFont(p, 21);
+      if (f)
+        return f;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
 
 Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
     : Gui2View(windowManager, "player_hud", 0, 0, 100, 100), match(match) {
@@ -32,12 +74,18 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
       Vector3 bgSize = bgImg->GetSize();
       int w = static_cast<int>(bgSize.coords[0]);
       int h = static_cast<int>(bgSize.coords[1]);
-      if (w > 2 && h > 2) {
-        bgImg->DrawRectangle(0, 0, w, h, Vector3(10, 16, 24), 160);
-        bgImg->DrawRectangle(0, 0, w, 1, Vector3(60, 110, 160), 180);
-        bgImg->DrawRectangle(0, h - 1, w, 1, Vector3(20, 30, 45), 220);
-        bgImg->DrawRectangle(0, 0, 1, h, Vector3(40, 75, 110), 180);
-        bgImg->DrawRectangle(w - 1, 0, 1, h, Vector3(40, 75, 110), 180);
+      if (w > 4 && h > 2) {
+        Vector3 topPlate(18, 32, 56);
+        Vector3 bottomPlate(8, 14, 24);
+        for (int row = 0; row < h; row++) {
+          float frac = (h > 1) ? static_cast<float>(row) / static_cast<float>(h - 1) : 0.0f;
+          bgImg->DrawRectangle(0, row, w, 1, topPlate * (1.0f - frac) + bottomPlate * frac, 210);
+        }
+        Vector3 accent = (t == 0) ? Vector3(0, 198, 255) : Vector3(255, 196, 0);
+        bgImg->DrawRectangle(0, 0, 4, h, accent, 255);
+        bgImg->DrawRectangle(0, 0, w, 1, accent, 230);
+        bgImg->DrawRectangle(0, h - 1, w, 1, Vector3(36, 62, 102), 230);
+        bgImg->DrawRectangle(w - 1, 0, 1, h, Vector3(36, 62, 102), 200);
         bgImg->OnChange();
       }
     }
@@ -45,7 +93,7 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
 
   // Left Player Panel (Team 0)
   roleCaption[0] = new Gui2Caption(windowManager, "hud_player0_role", 2.2f, 92.2f, 4.5f, 2.8f, "");
-  roleCaption[0]->SetColor(Vector3(200, 200, 200));
+  roleCaption[0]->SetColor(Vector3(255, 210, 40));
   roleCaption[0]->SetOutlineColor(textOutlineColor);
   this->AddView(roleCaption[0]);
   roleCaption[0]->Show();
@@ -73,7 +121,7 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
 
   // Right Player Panel (Team 1)
   roleCaption[1] = new Gui2Caption(windowManager, "hud_player1_role", 74.2f, 92.2f, 4.5f, 2.8f, "");
-  roleCaption[1]->SetColor(Vector3(200, 200, 200));
+  roleCaption[1]->SetColor(Vector3(255, 210, 40));
   roleCaption[1]->SetOutlineColor(textOutlineColor);
   this->AddView(roleCaption[1]);
   roleCaption[1]->Show();
@@ -99,7 +147,12 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   this->AddView(powerGaugeImage[1]);
   powerGaugeImage[1]->Hide();
 
+  overheadFont = LoadPes13OverheadFont();
   for (int i = 0; i < 2; i++) {
+    overheadCursorImage[i] =
+        new Gui2Image(windowManager, "hud_overhead_cursor_" + int_to_str(i), 0.0f, 0.0f, 24.0f, 5.8f);
+    this->AddView(overheadCursorImage[i]);
+    overheadCursorImage[i]->Hide();
     lastStamina[i] = -1.0f;
     lastPowerGauge[i] = -1.0f;
   }
@@ -107,7 +160,103 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   this->Show();
 }
 
-Gui2PlayerHUD::~Gui2PlayerHUD() {}
+Gui2PlayerHUD::~Gui2PlayerHUD() {
+  if (overheadFont) {
+    TTF_CloseFont(overheadFont);
+    overheadFont = nullptr;
+  }
+}
+
+void Gui2PlayerHUD::RenderOverheadCursorBitmap(int teamIndex, const std::string& fullName) {
+  if (teamIndex < 0 || teamIndex > 1 || !overheadCursorImage[teamIndex])
+    return;
+  boost::intrusive_ptr<Image2D> img = overheadCursorImage[teamIndex]->GetImage2D();
+  if (!img)
+    return;
+
+  auto surfaceRes = img->GetImage();
+  if (!surfaceRes)
+    return;
+  surfaceRes->resourceMutex.lock();
+  SDL_Surface* dst = surfaceRes->GetResource() ? surfaceRes->GetResource()->GetData() : nullptr;
+  if (!dst || dst->w < 16 || dst->h < 16) {
+    surfaceRes->resourceMutex.unlock();
+    return;
+  }
+
+  SDL_LockSurface(dst);
+  const Uint32 clearPx = SDL_MapRGBA(dst->format, 0, 0, 0, 0);
+  Uint32* px = static_cast<Uint32*>(dst->pixels);
+  const int pitchWords = dst->pitch / 4;
+  for (int y = 0; y < dst->h; ++y) {
+    for (int x = 0; x < dst->w; ++x) {
+      px[y * pitchWords + x] = clearPx;
+    }
+  }
+  SDL_UnlockSurface(dst);
+
+  TTF_Font* font = overheadFont ? overheadFont : windowManager->GetStyle()->GetFont(e_TextType_Default);
+  int textH = 0;
+  if (font && !fullName.empty()) {
+    SDL_Surface* outlineSurf = TTF_RenderUTF8_Blended(font, fullName.c_str(), {0, 0, 0, 255});
+    SDL_Surface* fgSurf = TTF_RenderUTF8_Blended(font, fullName.c_str(), {252, 254, 255, 255});
+    if (outlineSurf && fgSurf) {
+      const float scale = std::min(1.0f, static_cast<float>(dst->w - 14) /
+                                             std::max(1, fgSurf->w));
+      const int drawW = std::max(1, static_cast<int>(fgSurf->w * scale));
+      const int drawH = std::max(12, static_cast<int>(fgSurf->h * scale));
+      const int tx = (dst->w - drawW) / 2;
+      const int ty = std::max(2, (dst->h - drawH - 12) / 2);
+      textH = ty + drawH;
+
+      const int offsets[8][2] = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0},
+                                 {1, 0},   {-1, 1}, {0, 1},  {1, 1}};
+      for (int o = 0; o < 8; ++o) {
+        SDL_Rect r{tx + offsets[o][0], ty + offsets[o][1], drawW, drawH};
+        SDL_BlitScaled(outlineSurf, nullptr, dst, &r);
+      }
+      SDL_Rect mainR{tx, ty, drawW, drawH};
+      SDL_BlitScaled(fgSurf, nullptr, dst, &mainR);
+    }
+    if (outlineSurf)
+      SDL_FreeSurface(outlineSurf);
+    if (fgSurf)
+      SDL_FreeSurface(fgSurf);
+  }
+
+  // Thin horizontal PES 2013 glowing cursor bar directly under the name
+  const Uint8 br = (teamIndex == 0) ? 72 : 255;
+  const Uint8 bg = (teamIndex == 0) ? 204 : 84;
+  const Uint8 bb = (teamIndex == 0) ? 255 : 84;
+  const int barW = std::min(dst->w - 24, std::max(54, dst->w / 4));
+  const int barX0 = (dst->w - barW) / 2;
+  const int barY = std::clamp((textH > 0 ? textH + 1 : dst->h / 2), 8, dst->h - 7);
+
+  SDL_LockSurface(dst);
+  for (int dy = -2; dy <= 3; ++dy) {
+    const int py = barY + dy;
+    if (py < 0 || py >= dst->h)
+      continue;
+    for (int dx = 0; dx < barW; ++dx) {
+      const int x = barX0 + dx;
+      const float edgeDist = std::fabs((static_cast<float>(dx) / std::max(1, barW - 1)) * 2.0f - 1.0f);
+      const float xFade = std::clamp(1.0f - std::pow(edgeDist, 2.2f), 0.0f, 1.0f);
+      float yFade = (dy == 0 || dy == 1) ? 1.0f : (dy == -1 || dy == 2 ? 0.55f : 0.22f);
+      if (dy == 3 && std::abs(dx - barW / 2) > 4)
+        yFade = 0.0f;
+      const Uint8 a = static_cast<Uint8>(245.0f * xFade * yFade);
+      if (a > 0) {
+        const Uint8 cr = (dy == 0 && xFade > 0.6f) ? static_cast<Uint8>(std::min(255, br + 95)) : br;
+        const Uint8 cg = (dy == 0 && xFade > 0.6f) ? static_cast<Uint8>(std::min(255, bg + 50)) : bg;
+        const Uint8 cb = (dy == 0 && xFade > 0.6f) ? static_cast<Uint8>(std::min(255, bb + 40)) : bb;
+        px[py * pitchWords + x] = SDL_MapRGBA(dst->format, cr, cg, cb, a);
+      }
+    }
+  }
+  SDL_UnlockSurface(dst);
+  surfaceRes->resourceMutex.unlock();
+  img->OnChange();
+}
 
 void Gui2PlayerHUD::Put() {
   if (!match)
@@ -227,6 +376,38 @@ void Gui2PlayerHUD::Put() {
         powerGaugeImage[t]->Hide();
         lastPowerGauge[t] = 0.0f;
       }
+    }
+
+    // Update PES 2013 floating overhead player name + thin glowing cursor bar
+    Player* humanSelected = nullptr;
+    if (!gamers.empty() && gamers[0]->GetSelectedPlayerID() >= 0) {
+      humanSelected = team->GetPlayer(gamers[0]->GetSelectedPlayerID());
+    }
+    if (humanSelected && humanSelected->IsActive() && humanSelected->GetPlayerData() &&
+        match->GetCamera() && !match->GetPause()) {
+      const std::string fullName = BuildOverheadFullName(humanSelected->GetPlayerData());
+      if (!fullName.empty()) {
+        if (fullName != lastOverheadName[t]) {
+          lastOverheadName[t] = fullName;
+          RenderOverheadCursorBitmap(t, fullName);
+        }
+        const float pHeight = humanSelected->GetPlayerData()->GetHeight();
+        const Vector3 worldHead =
+            humanSelected->GetGeomPosition() + Vector3(0.0f, 0.0f, pHeight + 0.42f);
+        const Vector3 screenPos = GetProjectedCoord(worldHead, match->GetCamera());
+        if (screenPos.coords[0] >= 2.0f && screenPos.coords[0] <= 98.0f &&
+            screenPos.coords[1] >= 4.0f && screenPos.coords[1] <= 96.0f) {
+          overheadCursorImage[t]->SetPosition(screenPos.coords[0] - 12.0f,
+                                              screenPos.coords[1] - 5.4f);
+          overheadCursorImage[t]->Show();
+        } else {
+          overheadCursorImage[t]->Hide();
+        }
+      } else {
+        overheadCursorImage[t]->Hide();
+      }
+    } else if (overheadCursorImage[t]) {
+      overheadCursorImage[t]->Hide();
     }
   }
 }

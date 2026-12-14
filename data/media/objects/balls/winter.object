@@ -1,0 +1,10 @@
+<object>
+
+	<geometry>
+		<filename>winter.ase</filename>
+		<name>winter ball</name>
+		<position>0, 0, 0</position>
+		<localmode>absolute</localmode>
+	</geometry>
+
+</object>

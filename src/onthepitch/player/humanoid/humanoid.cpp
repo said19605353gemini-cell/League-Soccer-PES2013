@@ -461,6 +461,7 @@ void Humanoid::Process() {
     team->SetLastTouchPlayer(CastPlayer(), GetTouchTypeForBodyPart(currentAnim->anim->GetVariable(
                                                "touch_bodypart")));  //, e_TouchType_Accidental);
     CastPlayer()->UpdatePossessionStats(false);
+    match->TriggerPlayerCommentary(CastPlayer(), false);
   }
   // ---------------------- / EXPERIMENTAL ------------------------------------------------
 
@@ -472,6 +473,15 @@ void Humanoid::Process() {
     float desiredBallHeight = desiredBallPosition.coords[2];
 
     float touchableDistance = 0.4f;
+    if (currentAnim->functionType == e_FunctionType_Sliding &&
+        CastPlayer()->HasSkillCard(SkillCard::S17_SlidingTackle)) {
+      touchableDistance += 0.18f;
+    }
+    if (currentAnim->functionType == e_FunctionType_Deflect &&
+        (CastPlayer()->HasSkillCard(SkillCard::S19_GkOneOnOne) ||
+         CastPlayer()->HasSkillCard(SkillCard::S20_PenaltySaver))) {
+      touchableDistance += 0.16f;
+    }
 
     float fullBallDistance =
         (match->GetBall()->Predict(0) - (currentAnim->touchPos + currentAnim->positionOffset))
@@ -518,6 +528,14 @@ void Humanoid::Process() {
                           currentAnim->frameNum, spatialState, decayingPositionOffset, xRot, yRot);
         if (currentAnim->originatingCommand.modifier & e_PlayerCommandModifier_KnockOn) {
           touchVec *= 1.35f;
+          if (CastPlayer()->HasSkillCard(SkillCard::S04_SpeedMerchant) ||
+              CastPlayer()->HasSkillCard(SkillCard::S09_FlickingSkills)) {
+            touchVec *= 1.08f;
+          }
+        }
+        if (CastPlayer()->HasSkillCard(SkillCard::S09_FlickingSkills) &&
+            match->GetBall()->Predict(0).coords[2] > 0.25f) {
+          bumpyRideBias *= 0.55f;
         }
 
         touchVec = touchVec * (1.0f - bumpyRideBias) + currentBallVec * bumpyRideBias;
@@ -543,6 +561,14 @@ void Humanoid::Process() {
             spatialState, decayingPositionOffset, xRot, yRot);
         if (currentAnim->originatingCommand.modifier & e_PlayerCommandModifier_KnockOn) {
           touchVec *= 1.35f;
+          if (CastPlayer()->HasSkillCard(SkillCard::S04_SpeedMerchant) ||
+              CastPlayer()->HasSkillCard(SkillCard::S09_FlickingSkills)) {
+            touchVec *= 1.08f;
+          }
+        }
+        if (CastPlayer()->HasSkillCard(SkillCard::S09_FlickingSkills) &&
+            match->GetBall()->Predict(0).coords[2] > 0.25f) {
+          bumpyRideBias *= 0.55f;
         }
 
         touchVec = touchVec * (1.0f - bumpyRideBias) + currentBallVec * bumpyRideBias;
@@ -615,6 +641,25 @@ void Humanoid::Process() {
         float zcurve = 0.0f;
         Vector3 touchVec = ballDirection * 36 * (ballPower + 0.3f);
 
+        const bool isOneTouchPass = !CastPlayer()->HasPossession();
+        if (isOneTouchPass && CastPlayer()->HasSkillCard(SkillCard::S01_OneTouchPlay)) {
+          bumpyRideBias *= 0.42f;
+        }
+
+        // S03 Long Throw / S21 GK Long Throw range boost on hand restarts
+        const bool isThrowRestart =
+            match->IsInSetPiece() &&
+            match->GetTeam(CastPlayer()->GetTeamID())->GetController()->GetSetPieceType() ==
+                e_SetPiece_ThrowIn;
+        if (isThrowRestart && CastPlayer()->HasSkillCard(SkillCard::S03_LongThrow)) {
+          touchVec *= 1.40f;
+        }
+        if (CastPlayer()->GetFormationEntry().role == e_PlayerRole_GK &&
+            currentAnim->functionType == e_FunctionType_HighPass &&
+            CastPlayer()->HasSkillCard(SkillCard::S21_GkLongThrow)) {
+          touchVec *= 1.28f;
+        }
+
         if (_PassFiddlingEnabled()) {
           // SetGreenDebugPilon(match->GetBall()->Predict(0).Get2D() + touchVec.Get2D() * 0.4f);
 
@@ -629,9 +674,18 @@ void Humanoid::Process() {
           radian amount = bodyTouchAngle * 0.25f;
           if (currentAnim->functionType == e_FunctionType_HighPass)
             amount *= 0.2f;
+          if (CastPlayer()->HasSkillCard(SkillCard::S02_OutsideCurve) && fabs(bodyTouchAngle) > 0.12f)
+            amount *= 1.32f;
+          if (CastPlayer()->HasSkillCard(SkillCard::S16_HeelFlick) &&
+              fabs(spatialState.bodyDirectionVec.GetAngle2D(touchVec)) > 0.55f * pi) {
+            bumpyRideBias *= 0.45f;
+            touchVec *= 1.10f;
+          }
           touchVec.Rotate2D(amount *
                             (0.4f + 0.6f * NormalizedClamp(touchVec.GetLength(), 0.0f, 70.0f)));
           zcurve = amount * -340;  //-600;
+          if (CastPlayer()->HasSkillCard(SkillCard::S02_OutsideCurve))
+            zcurve *= 1.45f;
 
           // SetRedDebugPilon(match->GetBall()->Predict(0).Get2D() + touchVec.Get2D() * 0.4f);
         }
@@ -664,6 +718,18 @@ void Humanoid::Process() {
         CastPlayer()->UpdatePossessionStats(false);
         if (targetPlayer)
           targetPlayer->UpdatePossessionStats(false);
+        if (currentAnim->functionType == e_FunctionType_HighPass &&
+            fabs(CastPlayer()->GetPosition().coords[0]) > pitchHalfW * 0.42f &&
+            touchVec.coords[0] * -team->GetSide() > 1.0f) {
+          match->TriggerCommentary(CommentaryEvent::Cross);
+        } else if ((currentAnim->functionType == e_FunctionType_LongPass ||
+                    (currentAnim->functionType == e_FunctionType_ShortPass &&
+                     touchVec.GetLength() > 16.0f)) &&
+                   touchVec.coords[0] * -team->GetSide() > 4.0f) {
+          match->TriggerCommentary(CommentaryEvent::GoodPass);
+        } else {
+          match->TriggerPlayerCommentary(CastPlayer(), false);
+        }
       }
 
       else if (currentAnim->functionType == e_FunctionType_Shot) {
@@ -678,8 +744,11 @@ void Humanoid::Process() {
 
         // GetShotVector reads the command, so commit the bounded aim correction
         // before calculating trajectory, difficulty and spin.
+        const float refineLimit =
+            (currentAnim->originatingCommand.touchInfo.autoDirectionBias >= 0.5f) ? (0.22f * pi)
+                                                                                 : (0.1f * pi);
         currentAnim->originatingCommand.touchInfo.desiredDirection =
-            RefineShotDirection(ballDirection, ballDirectionAltered, 0.1f * pi);
+            RefineShotDirection(ballDirection, ballDirectionAltered, refineLimit);
         radian xRot = 0;
         radian yRot = 0;
         radian zRot = 0;
@@ -694,7 +763,20 @@ void Humanoid::Process() {
           printf("bumpyridebias (shot): %f\n", bumpyRideBias);
 
         match->GetBall()->Touch(touchVec);
-        match->GetBall()->SetRotation(xRot, yRot, zRot, 0.7f * (1.0f - bumpyRideBias));
+        const bool triggerKnuckle =
+            CastPlayer()->HasSkillCard(SkillCard::S13_KnuckleShot) &&
+            (currentAnim->originatingCommand.modifier &
+             (e_PlayerCommandModifier_Finesse | e_PlayerCommandModifier_Chip)) == 0 &&
+            currentAnim->originatingCommand.touchInfo.desiredPower > 0.68f;
+        if (triggerKnuckle) {
+          match->GetBall()->SetRotation(xRot * 0.14f, yRot * 0.14f, zRot * 0.14f,
+                                        0.7f * (1.0f - bumpyRideBias));
+          match->GetBall()->SetKnuckleShot(
+              0.85f, static_cast<float>(CastPlayer()->GetID()) * 1.7f +
+                         static_cast<float>(match->GetActualTime_ms()) * 0.002f);
+        } else {
+          match->GetBall()->SetRotation(xRot, yRot, zRot, 0.7f * (1.0f - bumpyRideBias));
+        }
         match->GetBall()->TriggerBallTouchSound(
             pow(NormalizedClamp(touchVec.GetLength(), 4.0f, 40.0f), 0.7f));
 
@@ -704,7 +786,9 @@ void Humanoid::Process() {
         match->GetMatchData()->AddShot(team->GetID());
         match->AddExcitementBoost(0.35f, 2000);
 
-        // Detect shots on target via linear trajectory projection toward opposing goal
+        // Detect shots on target / close-to-frame strikes toward opposing goal
+        bool isOnTarget = false;
+        bool isNearFrame = false;
         {
           Vector3 ballPos = match->GetBall()->Predict(0);
           float goalX = pitchHalfW * -team->GetSide();
@@ -713,13 +797,18 @@ void Humanoid::Process() {
           if (fabs(shotVelX) > 0.1f && (dx * shotVelX > 0.0f)) {
             float t = dx / shotVelX;
             float y_at_goal = ballPos.coords[1] + touchVec.coords[1] * t;
-            float z_at_goal = ballPos.coords[2] + touchVec.coords[2] * t;
-            if (fabs(y_at_goal) < goalHalfWidth && z_at_goal > 0.0f && z_at_goal < goalHeight) {
+            float z_at_goal = ballPos.coords[2] + touchVec.coords[2] * t - 0.5f * 9.81f * t * t;
+            isOnTarget = (fabs(y_at_goal) < goalHalfWidth && z_at_goal > 0.0f && z_at_goal < goalHeight);
+            isNearFrame =
+                (fabs(y_at_goal) < goalHalfWidth + 1.35f && z_at_goal >= 0.35f && z_at_goal < goalHeight + 0.85f);
+            if (isOnTarget) {
               match->GetMatchData()->AddShotOnTarget(team->GetID());
               match->AddExcitementBoost(0.55f, 2500);
             }
           }
         }
+        match->TriggerCommentary((isOnTarget || isNearFrame) ? CommentaryEvent::GoodShot
+                                                            : CommentaryEvent::Shot);
       }
 
       else if (currentAnim->functionType == e_FunctionType_Interfere) {
@@ -747,15 +836,12 @@ void Humanoid::Process() {
       }
 
       else if (currentAnim->functionType == e_FunctionType_Deflect) {
-        bool canRetain = true;  // can we grab hold of the ball?
-        if (currentAnim->anim->GetVariable("outgoing_retain_state").compare("") == 0)
-          canRetain = false;  // not the right anim, hopeless!
-        if (match->GetBallRetainer() != 0)
-          canRetain = false;  // somebody is already holding the ball :( (dafuq, this should not
-                              // happen, right?)
+        const bool hasRetainAnim =
+            (currentAnim->anim->GetVariable("outgoing_retain_state").compare("") != 0);
+        bool canRetain = (match->GetBallRetainer() == 0);
 
-        float veloDifficulty = NormalizedClamp(
-            (match->GetBall()->GetMovement() - player->GetMovement()).GetLength(), 0.0f, 40.0f);
+        const float relSpeed = (match->GetBall()->GetMovement() - player->GetMovement()).GetLength();
+        float veloDifficulty = NormalizedClamp(relSpeed, 8.0f, 52.0f) * 0.78f;
         float reactionDifficulty = 0.0f;
         Player* lastTouchPlayer = match->GetTeam(abs(team->GetID() - 1))->GetLastTouchPlayer();
         if (lastTouchPlayer) {
@@ -763,39 +849,73 @@ void Humanoid::Process() {
               lastTouchPlayer->GetLastTouchBias(1200 - player->GetStat("physical_reaction") * 400),
               0.6f);
         }
-        if ((1.0f - veloDifficulty) * (1.0f - reactionDifficulty) < 0.3f)
-          canRetain = false;  // too hard!
+        const bool isPenaltySituation =
+            match->IsInSetPiece() &&
+            match->GetTeam(abs(team->GetID() - 1))->GetController()->GetSetPieceType() ==
+                e_SetPiece_Penalty;
+        if (CastPlayer()->HasSkillCard(SkillCard::S19_GkOneOnOne) && lastTouchPlayer &&
+            (lastTouchPlayer->GetPosition() - player->GetPosition()).GetLength() < 14.0f) {
+          veloDifficulty *= 0.72f;
+          reactionDifficulty *= 0.70f;
+        }
+        if (CastPlayer()->HasSkillCard(SkillCard::S20_PenaltySaver) && isPenaltySituation) {
+          reactionDifficulty *= 0.50f;
+          veloDifficulty *= 0.78f;
+        }
+        const float gkHandling = 0.5f * player->GetStat("physical_reaction") +
+                                 0.5f * player->GetStat("technical_ballcontrol");
+        const float catchEase =
+            (1.0f - veloDifficulty * (1.0f - gkHandling * 0.25f)) *
+            (1.0f - reactionDifficulty * 0.55f);
+        if (canRetain) {
+          canRetain = hasRetainAnim ? (catchEase >= 0.22f) : (catchEase >= 0.34f);
+        }
         if (Verbose())
-          printf("deflect: velodiff: %f, reactiondiff: %f, total diff inv: %f\n", veloDifficulty,
-                 reactionDifficulty, (1.0f - veloDifficulty) * (1.0f - reactionDifficulty));
+          printf("deflect: velodiff: %f, reactiondiff: %f, catchEase: %f\n", veloDifficulty,
+                 reactionDifficulty, catchEase);
 
         if (canRetain) {
-          match->SetBallRetainer(CastPlayer());
+          if (hasRetainAnim) {
+            match->SetBallRetainer(CastPlayer());
+          } else {
+            SelectRetainAnim();
+          }
+          match->TriggerCommentary(CommentaryEvent::Save);
+          team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Intentional_Nonkicked);
         } else {
           Vector3 currentBallMovement = match->GetBall()->GetMovement().Get2D();
           Vector3 playerMovement = spatialState.movement;
-          Vector3 touchVec =
-              (-currentBallMovement * 0.1f + playerMovement * 2.0f +
-               Vector3(-team->GetSide(), 0, 0) * 4.0f + Vector3(0, random(-1, 1), 0))
-                  .GetNormalized(0) *
-              (currentBallMovement.GetLength() * 0.3f + playerMovement.GetLength() * 2.5f);
-          touchVec.coords[2] += 1.2f;
+          const float sideSign = (match->GetBall()->Predict(0).coords[1] >= 0.0f) ? 1.0f : -1.0f;
+          Vector3 parryDir = (Vector3(-team->GetSide() * 0.75f,
+                                      sideSign * 1.15f + random(-0.25f, 0.25f), 0.0f) +
+                              playerMovement * 0.15f)
+                                 .GetNormalized(Vector3(-team->GetSide(), sideSign, 0.0f));
+          const float parrySpeed = clamp(currentBallMovement.GetLength() * 0.24f + 2.5f, 3.0f, 11.0f);
+          Vector3 touchVec = parryDir * parrySpeed;
+          touchVec.coords[2] = clamp(1.2f + currentBallMovement.GetLength() * 0.05f, 1.2f, 3.2f);
 
-          touchVec = touchVec * (1.0f - bumpyRideBias) + currentBallVec * bumpyRideBias;
+          const float deflectBumpyBias = std::min(bumpyRideBias, 0.12f);
+          touchVec = touchVec * (1.0f - deflectBumpyBias) + currentBallVec * deflectBumpyBias;
           if (Verbose() && bumpyRideBias > 0.01f)
-            printf("bumpyridebias (deflect): %f\n", bumpyRideBias);
+            printf("bumpyridebias (deflect): %f\n", deflectBumpyBias);
 
           match->GetBall()->Touch(touchVec);
-          match->GetBall()->SetRotation(0, 0, 0, 0.2f * (1.0f - bumpyRideBias));
+          match->GetBall()->SetRotation(0, 0, 0, 0.2f * (1.0f - deflectBumpyBias));
+          match->TriggerCommentary(CommentaryEvent::Save);
+          team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Accidental);
         }
-        team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Accidental);
       }
 
       else if (currentAnim->functionType == e_FunctionType_Sliding) {
         Vector3 touchVec = GetVectorFromString(currentAnim->anim->GetVariable("balldirection"))
                                .GetRotated2D(spatialState.angle);
         touchVec = touchVec * 6.0f + match->GetBall()->GetMovement() * -0.28f;
-        touchVec += Vector3(0, 0, 6);
+        if (CastPlayer()->HasSkillCard(SkillCard::S17_SlidingTackle)) {
+          touchVec = spatialState.directionVec * 5.5f + Vector3(0, 0, 2.2f);
+          bumpyRideBias *= 0.35f;
+        } else {
+          touchVec += Vector3(0, 0, 6);
+        }
 
         touchVec = touchVec * (1.0f - bumpyRideBias) + currentBallVec * bumpyRideBias;
         if (player->GetDebug() && bumpyRideBias > 0.01f)
@@ -1061,8 +1181,10 @@ void Humanoid::CalculateGeomOffsets() {
       // aim a bit towards ball
 
       if (adaptBodyToBallPosition && !CastPlayer()->HasPossession()) {
-        Vector3 toBall = (currentMentalImage->GetBallPrediction(10).Get2D() - spatialState.position)
-                             .GetNormalized(spatialState.directionVec);
+        const Vector3 ballPos2D = currentMentalImage
+                                      ? currentMentalImage->GetBallPrediction(10).Get2D()
+                                      : match->GetBall()->Predict(10).Get2D();
+        Vector3 toBall = (ballPos2D - spatialState.position).GetNormalized(spatialState.directionVec);
 
         radian angle = toBall.GetAngle2D(spatialState.relBodyDirectionVecNonquantized.GetRotated2D(
             spatialState.angle));  // FixAngle(toBall.GetAngle2D() - spatialState.bodyAngle);
@@ -1110,9 +1232,9 @@ void Humanoid::CalculateGeomOffsets() {
       // use arms to keep opponents away
 
       if (adaptArmsToOpp) {
-        Player* opp =
-            match->GetPlayer(match->GetTeam(abs(team->GetID() - 1))->GetBestPossessionPlayerID());
-        if ((opp->GetPosition() - spatialState.position).GetLength() < 1.4 &&
+        Team* oppTeam = match->GetTeam(abs(team->GetID() - 1));
+        Player* opp = oppTeam ? oppTeam->GetBestPossessionPlayer() : nullptr;
+        if (opp && (opp->GetPosition() - spatialState.position).GetLength() < 1.4 &&
             opp->GetDirectionVec().GetDotProduct(spatialState.directionVec) > 0.0) {
           Vector3 baseRotVec = Vector3(0, -1, 0)
                                    .GetRotated2D(spatialState.angle)
@@ -1330,7 +1452,8 @@ void Humanoid::SelectRetainAnim() {
   DataSet dataSet;
   anims->CrudeSelection(dataSet, query);
 
-  assert(dataSet.size() != 0);
+  if (dataSet.empty())
+    return;
 
 #ifdef dataSetSortable
   dataSet.sort([this](int a, int b) { return CompareMovementSimilarity(a, b); });
@@ -1339,13 +1462,22 @@ void Humanoid::SelectRetainAnim() {
                    [this](int a, int b) { return CompareMovementSimilarity(a, b); });
 #endif
 
+  startPos = spatialState.position;
   startAngle = FixAngle((Vector3(0) - startPos).GetAngle2D());  // 0.5 * pi; (facing right)
+  nextStartPos = startPos;
+  nextStartAngle = startAngle;
+  spatialState.angle = startAngle;
+  spatialState.directionVec = Vector3(0, -1, 0).GetRotated2D(startAngle);
+  spatialState.floatVelocity = 0.0f;
+  spatialState.enumVelocity = e_Velocity_Idle;
+  spatialState.movement = Vector3(0);
 
-  currentAnim->positions.clear();
   currentAnim->anim = anims->GetAnim(*dataSet.begin());
   currentAnim->id = *dataSet.begin();
+  currentAnim->positions = match->GetAnimPositionCache(currentAnim->anim);
   currentAnim->frameNum = 0;
   currentAnim->touchFrame = -1;
+  currentAnim->originatingInterrupt = e_InterruptAnim_None;
   currentAnim->fullActionSmuggle = Vector3(0);
   currentAnim->actionSmuggle = Vector3(0);
   currentAnim->actionSmuggleOffset = Vector3(0);

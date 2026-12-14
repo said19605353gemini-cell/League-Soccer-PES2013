@@ -37,7 +37,8 @@ public:
   // --- new & improved
 
   // init & exit
-  virtual bool CreateContext(int width, int height, int bpp, bool fullscreen);
+  virtual bool CreateContext(int width, int height, int bpp, bool fullscreen, bool vsync = true,
+                             int textureFiltering = 2, float maxAnisotropy = 8.0f);
   virtual void Exit();
 
   virtual int CreateView(float x_percent, float y_percent, float width_percent,
@@ -69,9 +70,15 @@ public:
                                             e_VertexBufferUsage usage);
   virtual void UpdateVertexBuffer(VertexBufferID vertexBufferID, float* vertices,
                                   unsigned int verticesDataSize);
+  virtual void SetVertexBufferSkinning(VertexBufferID vertexBufferID,
+                                       const std::vector<float>& joints,
+                                       const std::vector<float>& weights);
   virtual void DeleteVertexBuffer(VertexBufferID vertexBufferID);
   virtual void RenderVertexBuffer(const std::deque<VertexBufferQueueEntry>& vertexBufferQueue,
                                   e_RenderMode renderMode = e_RenderMode_Full);
+  virtual void RenderInstancedCrowd(const Matrix4& projectionMatrix, const Matrix4& viewMatrix,
+                                    float timeSec);
+  virtual int GetInstancedCrowdCount() const { return crowdInstanceCount; }
   virtual void RenderAABB(std::list<VertexBufferQueueEntry>& vertexBufferQueue);
   virtual void RenderAABB(std::list<LightQueueEntry>& lightQueue);
 
@@ -88,7 +95,12 @@ public:
                              bool alpha = false, bool mipmaps = true);
   virtual void UpdateTexture(int textureID, SDL_Surface* source, bool alpha = false,
                              bool mipmaps = true);
+  virtual void UploadTextureWithMips(int textureID, SDL_Surface* baseImage,
+                                     const std::vector<Surface::MipLevel>& mips,
+                                     e_InternalPixelFormat internalPixelFormat,
+                                     e_PixelFormat pixelFormat, bool alpha);
   virtual void DeleteTexture(int textureID);
+  virtual void SetTextureFiltering(int textureFiltering, float maxAnisotropy);
   virtual void CopyFrameBufferToTexture(int textureID, int width, int height);
   virtual void BindTexture(int textureID);
   virtual void SetTextureUnit(int textureUnit);
@@ -137,6 +149,8 @@ public:
                                      int count, float* values);
   virtual void SetUniformMatrix4(const std::string& shaderName, const std::string& varName,
                                  const Matrix4& mat);
+  virtual void SetUniformMatrix4Array(const std::string& shaderName, const std::string& varName,
+                                      const std::vector<Matrix4>& mats);
 
   virtual void HDRCaptureOverallBrightness();
   virtual float HDRGetOverallBrightness();
@@ -168,13 +182,24 @@ protected:
   float overallBrightness;
 
   float largest_supported_anisotropy;
+  bool anisotropySupported = false;
+  int textureFilteringMode = 2;  // 1: Bilinear (GL_LINEAR_MIPMAP_NEAREST), 2: Trilinear (GL_LINEAR_MIPMAP_LINEAR)
+  float configuredAnisotropy = 8.0f;
+  struct TexFilterState {
+    bool mipmaps = false;
+    bool filter = true;
+    int maxMipLevel = -1;
+  };
+  std::map<int, TexFilterState> managedTextureFilters;
   void SetMaxAnisotropy();
+  void ApplyTextureFiltering(bool mipmaps, bool filter, int maxMipLevel = -1, int textureID = 0);
 
   std::map<std::string, int> uniformCache;
 
   std::map<int, int> VBOPingPongMap;
   std::map<int, int> VAOPingPongMap;
   std::map<int, int> VAOReadIndex;
+  std::map<int, unsigned int> VAOSkinBufferMap;
   // std::map<int, GLsync> VAOfence;
 
   signed int _cache_activeTextureUnit;
@@ -186,6 +211,14 @@ protected:
   VertexBufferID CreateSimpleVertexBuffer(float* vertices, unsigned int size);
   void DeleteSimpleVertexBuffer(VertexBufferID vertexBufferID);
   void InitializeOverlayAndQuadBuffers();
+  void InitializeCrowdBuffers();
+  void CleanupCrowdBuffers();
+
+  unsigned int crowdVAO = 0;
+  unsigned int crowdMeshVBO = 0;
+  unsigned int crowdInstanceVBO = 0;
+  int crowdVertexCount = 0;
+  int crowdInstanceCount = 0;
 };
 
 #ifdef WIN32

@@ -32,10 +32,14 @@ void GraphicsSystem::Initialize(const Properties& config) {
   height = config.GetInt("context_y", 720);
   bpp = config.GetInt("context_bpp", 32);
   bool fullscreen = config.GetBool("context_fullscreen", false);
+  bool vsync = config.GetBool("graphics_vsync", true);
+  int textureFiltering = config.GetInt("graphics_texture_filtering", 2);
+  float maxAnisotropy = static_cast<float>(config.GetReal("graphics_anisotropy", 8.0f));
   renderer3DTask->Run();
 
   boost::intrusive_ptr<Renderer3DMessage_CreateContext> createContext(
-      new Renderer3DMessage_CreateContext(width, height, bpp, fullscreen));
+      new Renderer3DMessage_CreateContext(width, height, bpp, fullscreen, vsync, textureFiltering,
+                                          maxAnisotropy));
   renderer3DTask->messageQueue.PushMessage(createContext);
   createContext->Wait();
 

@@ -21,6 +21,7 @@ public:
 
   void SetTimeStr(const std::string& timeStr);
   void SetGoalCount(int teamID, int goalCount);
+  void UpdateOnlineStatus();
 
 protected:
   Match* match;
@@ -36,6 +37,9 @@ protected:
   Gui2Image* teamLogo[2];
 
   Gui2Image* tvLogo;
+
+  Gui2Caption* netStatusCaption = nullptr;
+  std::string lastNetStatus;
 };
 
 #endif

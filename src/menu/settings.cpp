@@ -11,8 +11,11 @@
 
 #include "../main.hpp"
 #include "onthepitch/humanspeed.hpp"
+#include "onthepitch/match.hpp"
 #include "onthepitch/playercontrolsettings.hpp"
 #include "pagefactory.hpp"
+#include "systems/graphics/rendering/r3d_messages.hpp"
+#include "utils/gui2/widgets/text.hpp"
 #include "utils/localization.hpp"
 
 namespace {
@@ -155,30 +158,64 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     : Gui2Page(windowManager, pageData),
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
-  Gui2Frame* settingsFrame = new Gui2Frame(windowManager, "frame_settings", 15, 15, 70, 70, true);
+  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+
+  Gui2Frame* settingsFrame = new Gui2Frame(windowManager, "frame_settings", 8, 10, 84, 78, true);
   this->AddView(settingsFrame);
   settingsFrame->Show();
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings", 2, 2, 66, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings", 3, 2.2f, 78, 3.5f,
                                        Localization::GetInstance().Translate("settings_title"));
+  title->SetColor(cyan);
   settingsFrame->AddView(title);
   title->Show();
 
+  Gui2Caption* subtitle =
+      new Gui2Caption(windowManager, "caption_settings_subtitle", 3, 6.2f, 78, 2.3f,
+                      TR("settings_subtitle"));
+  subtitle->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright1));
+  settingsFrame->AddView(subtitle);
+  subtitle->Show();
+
+  // Right-side PES 2013 category description card
+  Gui2Frame* descPanel =
+      new Gui2Frame(windowManager, "frame_settings_info", 38, 11, 43, 56, true);
+  settingsFrame->AddView(descPanel);
+  descPanel->Show();
+
+  Gui2Caption* descTitle = new Gui2Caption(windowManager, "caption_settings_desc_title", 2.5f, 3,
+                                           38, 3.2f, TR("settings_desc_gameplay_title"));
+  descTitle->SetColor(gold);
+  descPanel->AddView(descTitle);
+  descTitle->Show();
+
+  Gui2Text* descText = new Gui2Text(windowManager, "text_settings_desc_body", 2.5f, 9, 38, 42,
+                                    2.5f, 38, TR("settings_desc_gameplay"));
+  descPanel->AddView(descText);
+  descText->Show();
+
+  auto updateDesc = [descTitle, descText](const char* titleKey, const char* bodyKey) {
+    descTitle->SetCaption(TR(titleKey));
+    descText->ClearText();
+    descText->AddText(TR(bodyKey));
+  };
+
   Gui2Button* buttonGameplay =
-      new Gui2Button(windowManager, "button_gameplay", 0, 0, 30, 4,
+      new Gui2Button(windowManager, "button_gameplay", 0, 0, 32, 4.5f,
                      Localization::GetInstance().Translate("settings_gameplay"));
   Gui2Button* buttonController =
-      new Gui2Button(windowManager, "button_controller", 0, 0, 30, 4,
+      new Gui2Button(windowManager, "button_controller", 0, 0, 32, 4.5f,
                      Localization::GetInstance().Translate("settings_controller"));
   Gui2Button* buttonGraphics =
-      new Gui2Button(windowManager, "button_graphics", 0, 0, 30, 4,
+      new Gui2Button(windowManager, "button_graphics", 0, 0, 32, 4.5f,
                      Localization::GetInstance().Translate("settings_graphics"));
-  Gui2Button* buttonAudio = new Gui2Button(windowManager, "button_audio", 0, 0, 30, 4,
+  Gui2Button* buttonAudio = new Gui2Button(windowManager, "button_audio", 0, 0, 32, 4.5f,
                                            Localization::GetInstance().Translate("settings_audio"));
   Gui2Button* buttonLanguage =
-      new Gui2Button(windowManager, "button_language", 0, 0, 30, 4,
+      new Gui2Button(windowManager, "button_language", 0, 0, 32, 4.5f,
                      Localization::GetInstance().Translate("settings_language"));
-  Gui2Button* buttonBack = new Gui2Button(windowManager, "button_settings_back", 0, 0, 30, 4,
+  Gui2Button* buttonBack = new Gui2Button(windowManager, "button_settings_back", 0, 0, 32, 4.5f,
                                           Localization::GetInstance().Translate("action_back"));
 
   buttonGameplay->sig_OnClick.connect([this](...) { GoGameplay(); });
@@ -188,7 +225,21 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   buttonLanguage->sig_OnClick.connect([this](...) { GoLanguage(); });
   buttonBack->sig_OnClick.connect([this](...) { GoBack(); });
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "settingsgrid", 2, 8, 66, 58);
+  buttonGameplay->sig_OnGainFocus.connect(
+      [updateDesc](...) { updateDesc("settings_desc_gameplay_title", "settings_desc_gameplay"); });
+  buttonController->sig_OnGainFocus.connect([updateDesc](...) {
+    updateDesc("settings_desc_controller_title", "settings_desc_controller");
+  });
+  buttonGraphics->sig_OnGainFocus.connect(
+      [updateDesc](...) { updateDesc("settings_desc_graphics_title", "settings_desc_graphics"); });
+  buttonAudio->sig_OnGainFocus.connect(
+      [updateDesc](...) { updateDesc("settings_desc_audio_title", "settings_desc_audio"); });
+  buttonLanguage->sig_OnGainFocus.connect(
+      [updateDesc](...) { updateDesc("settings_desc_language_title", "settings_desc_language"); });
+  buttonBack->sig_OnGainFocus.connect(
+      [updateDesc](...) { updateDesc("settings_desc_back_title", "settings_desc_back"); });
+
+  Gui2Grid* grid = new Gui2Grid(windowManager, "settingsgrid", 3, 11, 33, 56);
 
   grid->AddView(buttonGameplay, 0, 0);
   grid->AddView(buttonController, 1, 0);
@@ -197,11 +248,17 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   grid->AddView(buttonLanguage, 4, 0);
   grid->AddView(buttonBack, 5, 0);
 
-  grid->UpdateLayout(0.5);
+  grid->UpdateLayout(0.6f);
 
   settingsFrame->AddView(grid);
-  FitSettingsFrameToGrid(settingsFrame, grid);
   grid->Show();
+
+  Gui2Caption* footerCap =
+      new Gui2Caption(windowManager, "caption_settings_footer", 3, 72.5f, 78, 2.3f,
+                      TR("settings_footer_hints"));
+  footerCap->SetColor(cyan);
+  settingsFrame->AddView(footerCap);
+  footerCap->Show();
 
   buttonGameplay->SetFocus();
 
@@ -270,8 +327,9 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
       autoAdvanceTriggered(false) {
   Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_gameplay", 10, 4, 80, 92, true);
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_gameplay", 2, 2, 76, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_gameplay", 2, 2, 76, 3.2f,
                                        TR("gameplay_title"));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   frame->AddView(title);
   title->Show();
 
@@ -421,11 +479,14 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
       [this](Gui2Slider*) { UpdatePlayerSwitchCaption(); });
   slider_Quantization->sig_OnChange.connect([this](Gui2Slider*) { UpdateQuantizationCaption(); });
 
+  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
   Gui2Caption* assistanceHeader = new Gui2Caption(windowManager, "caption_gameplay_assistance", 2,
                                                   6, 36, 3, TR("gameplay_assistance_header"));
+  assistanceHeader->SetColor(gold);
   Gui2Caption* humanControlHeader =
       new Gui2Caption(windowManager, "caption_gameplay_human_control", 40, 6, 36, 3,
                       TR("gameplay_human_control_header"));
+  humanControlHeader->SetColor(gold);
   frame->AddView(assistanceHeader);
   frame->AddView(humanControlHeader);
   assistanceHeader->Show();
@@ -631,13 +692,17 @@ void GameplayPage::Exit() {
 
 ControllerPage::ControllerPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
+  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+
   Gui2Frame* frame =
-      new Gui2Frame(windowManager, "frame_settings_controller", 15, 15, 70, 70, true);
+      new Gui2Frame(windowManager, "frame_settings_controller", 8, 8, 84, 82, true);
   this->AddView(frame);
   frame->Show();
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_controller", 2, 2, 66, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_controller", 3, 2, 78, 3.5f,
                                        Localization::GetInstance().Translate("controller_title"));
+  title->SetColor(cyan);
   frame->AddView(title);
   title->Show();
 
@@ -655,17 +720,73 @@ ControllerPage::ControllerPage(Gui2WindowManager* windowManager, const Gui2PageD
   buttonGamepads->sig_OnClick.connect([this](...) { GoGamepads(); });
   buttonBack->sig_OnClick.connect([this](...) { GoBack(); });
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "controllersettingsgrid", 2, 8, 66, 58);
+  Gui2Grid* grid = new Gui2Grid(windowManager, "controllersettingsgrid", 3, 10, 32, 60);
 
   grid->AddView(buttonKeyboard, 0, 0);
   grid->AddView(buttonGamepads, 1, 0);
   grid->AddView(buttonBack, 2, 0);
 
-  grid->UpdateLayout(0.5);
-
+  grid->UpdateLayout(0.6f);
   frame->AddView(grid);
-  FitSettingsFrameToGrid(frame, grid);
   grid->Show();
+
+  // PES 2013 Attack & Defense control scheme panel on the right
+  Gui2Frame* schemePanel =
+      new Gui2Frame(windowManager, "frame_controller_scheme", 36, 10, 45, 68, true);
+  frame->AddView(schemePanel);
+  schemePanel->Show();
+
+  Gui2Caption* schemeTitle = new Gui2Caption(windowManager, "caption_ctrl_scheme_title", 2, 2, 41,
+                                             3.0f, TR("controller_scheme_title"));
+  schemeTitle->SetColor(cyan);
+  schemePanel->AddView(schemeTitle);
+  schemeTitle->Show();
+
+  const float diagHeight = 16.0f;
+  const float diagWidth =
+      windowManager->GetWidthPercentForHeight(diagHeight, kControllerDiagramAspectRatio);
+  Gui2Image* ctrlLeft = new Gui2Image(windowManager, "image_ctrl_overview_left",
+                                      22.5f - diagWidth - 1.0f, 6.0f, diagWidth, diagHeight);
+  ctrlLeft->LoadImage("media/menu/controller/controller_left.png");
+  schemePanel->AddView(ctrlLeft);
+  ctrlLeft->Show();
+
+  Gui2Image* ctrlRight = new Gui2Image(windowManager, "image_ctrl_overview_right", 23.5f, 6.0f,
+                                       diagWidth, diagHeight);
+  ctrlRight->LoadImage("media/menu/controller/controller_right.png");
+  schemePanel->AddView(ctrlRight);
+  ctrlRight->Show();
+
+  Gui2Caption* atkHeader = new Gui2Caption(windowManager, "caption_ctrl_atk_header", 2, 24.0f, 41,
+                                           2.6f, TR("controller_scheme_attack"));
+  atkHeader->SetColor(gold);
+  schemePanel->AddView(atkHeader);
+  atkHeader->Show();
+
+  const char* atkKeys[] = {"controller_scheme_shortpass", "controller_scheme_throughpass",
+                           "controller_scheme_highpass",  "controller_scheme_shot",
+                           "controller_scheme_sprint",    "controller_scheme_switch"};
+  for (int i = 0; i < 6; ++i) {
+    Gui2Caption* line = new Gui2Caption(windowManager, "caption_ctrl_atk_" + int_to_str(i), 2,
+                                        27.2f + i * 3.2f, 41, 2.3f, TR(atkKeys[i]));
+    schemePanel->AddView(line);
+    line->Show();
+  }
+
+  Gui2Caption* defHeader = new Gui2Caption(windowManager, "caption_ctrl_def_header", 2, 48.0f, 41,
+                                           2.6f, TR("controller_scheme_defense"));
+  defHeader->SetColor(gold);
+  schemePanel->AddView(defHeader);
+  defHeader->Show();
+
+  const char* defKeys[] = {"controller_scheme_pressure", "controller_scheme_teampressure",
+                           "controller_scheme_sliding", "controller_scheme_keeper"};
+  for (int i = 0; i < 4; ++i) {
+    Gui2Caption* line = new Gui2Caption(windowManager, "caption_ctrl_def_" + int_to_str(i), 2,
+                                        51.2f + i * 3.2f, 41, 2.3f, TR(defKeys[i]));
+    schemePanel->AddView(line);
+    line->Show();
+  }
 
   buttonKeyboard->SetFocus();
 
@@ -686,14 +807,23 @@ void ControllerPage::GoGamepads() {
 
 KeyboardPage::KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_keyboard", 15, 5, 70, 90, true);
+  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+
+  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_keyboard", 10, 4, 80, 92, true);
   this->AddView(frame);
   frame->Show();
 
   Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_controller_keyboard", 2, 2,
-                                       66, 3, TR("settings_keyboard_title"));
+                                       76, 3.2f, TR("settings_keyboard_title"));
+  title->SetColor(cyan);
   frame->AddView(title);
   title->Show();
+
+  Gui2Caption* hintCap = new Gui2Caption(windowManager, "caption_keyboard_hint", 2, 5.6f, 76, 2.2f,
+                                         TR("keyboard_hint_bar"));
+  hintCap->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright1));
+  frame->AddView(hintCap);
+  hintCap->Show();
 
   // Show the bindings the keyboard device resolved (saved physical keys on the
   // current layout), not raw config values.
@@ -708,10 +838,25 @@ KeyboardPage::KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData&
                                : HIDKeyboard::DefaultKey(i);
   }
 
+  Gui2Button* buttonPresetPes = new Gui2Button(windowManager, "button_keyboard_preset_pes", 0, 0,
+                                               24, 3, TR("keyboard_preset_pes2013"));
+  buttonPresetPes->sig_OnClick.connect([this](...) { ApplyPreset(false); });
+
+  Gui2Button* buttonPresetWasd = new Gui2Button(windowManager, "button_keyboard_preset_wasd", 0, 0,
+                                                24, 3, TR("keyboard_preset_wasd"));
+  buttonPresetWasd->sig_OnClick.connect([this](...) { ApplyPreset(true); });
+
   Gui2Button* buttonDefaults =
-      new Gui2Button(windowManager, "button_keyboard_defaults", 0, 0, 30, 3,
+      new Gui2Button(windowManager, "button_keyboard_defaults", 0, 0, 22, 3,
                      Localization::GetInstance().Translate("settings_reset_defaults"));
   buttonDefaults->sig_OnClick.connect([this](...) { SetDefaults(); });
+
+  Gui2Grid* presetGrid = new Gui2Grid(windowManager, "grid_keyboard_presets", 0, 0, 74, 4);
+  presetGrid->SetWrapping(false, true);
+  presetGrid->AddView(buttonPresetPes, 0, 0);
+  presetGrid->AddView(buttonPresetWasd, 0, 1);
+  presetGrid->AddView(buttonDefaults, 0, 2);
+  presetGrid->UpdateLayout(0.3f, 0.3f, 0.4f, 0.4f);
 
   Gui2Caption* captionNorth =
       new Gui2Caption(windowManager, "caption_keyboard_north", 0, 0, 44, 3, TR("control_move_up"));
@@ -839,7 +984,7 @@ KeyboardPage::KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData&
   keyButtons[17]->sig_OnClick.connect(
       std::bind(&KeyboardPage::SetKey, this, 17, TR("control_start")));
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "grid_keyboard_settings_keys", 0, 0, 60, 50);
+  Gui2Grid* grid = new Gui2Grid(windowManager, "grid_keyboard_settings_keys", 0, 0, 74, 54);
   grid->SetWrapping(false);
 
   grid->AddView(captionNorth, 0, 0);
@@ -884,10 +1029,10 @@ KeyboardPage::KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData&
   grid->AddView(keyButtons[17], 17, 1);
 
   Gui2Grid* wrapperGrid =
-      new Gui2Grid(windowManager, "grid_keyboard_settings_wrapper", 2, 7, 66, 80);
+      new Gui2Grid(windowManager, "grid_keyboard_settings_wrapper", 2, 9, 76, 80);
   wrapperGrid->SetWrapping(false);
 
-  wrapperGrid->AddView(buttonDefaults, 0, 0);
+  wrapperGrid->AddView(presetGrid, 0, 0);
   wrapperGrid->AddView(grid, 1, 0);
 
   Gui2Button* backButton = new Gui2Button(windowManager, "button_settings_keyboard_back", 0, 0, 30,
@@ -895,9 +1040,9 @@ KeyboardPage::KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData&
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
   wrapperGrid->AddView(backButton, 2, 0);
 
-  grid->SetMaxVisibleRows(12);
+  grid->SetMaxVisibleRows(11);
   grid->UpdateLayout(0.5);
-  wrapperGrid->UpdateLayout(0.0);
+  wrapperGrid->UpdateLayout(0.4f);
 
   frame->AddView(wrapperGrid);
   FitSettingsFrameToGrid(frame, wrapperGrid);
@@ -924,6 +1069,38 @@ void KeyboardPage::OnClose() {
   }
 
   controller->SaveConfig();
+}
+
+void KeyboardPage::ApplyPreset(bool wasdLayout) {
+  if (!wasdLayout) {
+    SetDefaults();
+    return;
+  }
+
+  const SDL_Keycode wasdMap[18] = {
+      SDLK_w,       // Up
+      SDLK_d,       // Right
+      SDLK_s,       // Down
+      SDLK_a,       // Left
+      SDLK_i,       // LongPass / Through
+      SDLK_l,       // HighPass / Cross
+      SDLK_k,       // ShortPass
+      SDLK_j,       // Shot
+      SDLK_i,       // KeeperRush
+      SDLK_l,       // Sliding
+      SDLK_k,       // Pressure
+      SDLK_j,       // TeamPressure
+      SDLK_u,       // Switch
+      SDLK_h,       // Special
+      SDLK_RSHIFT,  // Sprint
+      SDLK_o,       // Dribble
+      SDLK_SPACE,   // Select
+      SDLK_RETURN   // Start
+  };
+  for (int i = 0; i < 18; i++) {
+    keyIDs[i] = wasdMap[i];
+    keyButtons[i]->GetCaptionWidget()->SetCaption(KeyDisplayName(keyIDs[i]));
+  }
 }
 
 void KeyboardPage::SetDefaults() {
@@ -985,7 +1162,8 @@ GamepadsPage::GamepadsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   frame->Show();
 
   Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_controller_gamepads", 2, 2,
-                                       66, 3, TR("controller_gamepads"));
+                                       66, 3.2f, TR("controller_gamepads"));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   frame->AddView(title);
   title->Show();
 
@@ -1069,6 +1247,33 @@ std::string GamepadRumbleCaption(float strength) {
   return TRF("gamepad_rumble", {TR(key)});
 }
 
+std::string ControllerButtonShortLabel(e_ControllerButton btn) {
+  switch (btn) {
+    case e_ControllerButton_A:
+      return "A";
+    case e_ControllerButton_B:
+      return "B";
+    case e_ControllerButton_X:
+      return "X";
+    case e_ControllerButton_Y:
+      return "Y";
+    case e_ControllerButton_L1:
+      return "L1";
+    case e_ControllerButton_L2:
+      return "L2";
+    case e_ControllerButton_R1:
+      return "R1";
+    case e_ControllerButton_R2:
+      return "R2";
+    case e_ControllerButton_Select:
+      return "SEL";
+    case e_ControllerButton_Start:
+      return "START";
+    default:
+      return "-";
+  }
+}
+
 }  // namespace
 
 GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
@@ -1091,59 +1296,134 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
     return;
   }
 
+  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+
   Gui2Frame* frame =
-      new Gui2Frame(windowManager, "frame_settings_gamepadsetup", 15, 12, 70, 76, true);
+      new Gui2Frame(windowManager, "frame_settings_gamepadsetup", 6, 6, 88, 86, true);
   this->AddView(frame);
   frame->Show();
 
   Gui2Caption* title =
-      new Gui2Caption(windowManager, "caption_settings_controller_gamepadsetup", 2, 2, 66, 3,
+      new Gui2Caption(windowManager, "caption_settings_controller_gamepadsetup", 3, 2, 82, 3.2f,
                       TRF("gamepad_setup_title", {controller->GetDisplayName()}));
+  title->SetColor(cyan);
   frame->AddView(title);
   title->Show();
 
   std::string profileText = TRF("gamepad_hardware_profile", {controller->GetControllerTypeName()});
   Gui2Caption* profileCap =
-      new Gui2Caption(windowManager, "caption_gamepad_profile", 2, 6, 66, 2.5f, profileText);
-  profileCap->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
+      new Gui2Caption(windowManager, "caption_gamepad_profile", 3, 5.8f, 82, 2.4f, profileText);
+  profileCap->SetColor(gold);
   frame->AddView(profileCap);
   profileCap->Show();
 
+  // Right-side PES 2013 controller preview frame
+  Gui2Frame* previewFrame =
+      new Gui2Frame(windowManager, "frame_gamepad_preview", 45, 10, 40, 66, true);
+  frame->AddView(previewFrame);
+  previewFrame->Show();
+
+  Gui2Caption* previewTitle = new Gui2Caption(windowManager, "caption_gamepad_preview_title", 2, 2,
+                                              36, 2.8f, TR("gamepad_preview_title"));
+  previewTitle->SetColor(cyan);
+  previewFrame->AddView(previewTitle);
+  previewTitle->Show();
+
+  const float diagHeight = 16.0f;
+  const float diagWidth =
+      windowManager->GetWidthPercentForHeight(diagHeight, kControllerDiagramAspectRatio);
+  Gui2Image* previewLeft = new Gui2Image(windowManager, "image_gamepad_setup_left",
+                                         20.0f - diagWidth - 1.0f, 6.0f, diagWidth, diagHeight);
+  previewLeft->LoadImage("media/menu/controller/controller_left.png");
+  previewFrame->AddView(previewLeft);
+  previewLeft->Show();
+
+  Gui2Image* previewRight = new Gui2Image(windowManager, "image_gamepad_setup_right", 21.0f, 6.0f,
+                                          diagWidth, diagHeight);
+  previewRight->LoadImage("media/menu/controller/controller_right.png");
+  previewFrame->AddView(previewRight);
+  previewRight->Show();
+
+  Gui2Text* presetDesc = new Gui2Text(windowManager, "text_gamepad_preset_desc", 2, 25.0f, 36,
+                                      10.0f, 2.2f, 38, "");
+  presetDesc->SetColor(gold);
+  previewFrame->AddView(presetDesc);
+  presetDesc->Show();
+
+  Gui2Text* attackPreview =
+      new Gui2Text(windowManager, "text_gamepad_preview_attack", 2, 37.0f, 36, 10.0f, 2.1f, 38, "");
+  previewFrame->AddView(attackPreview);
+  attackPreview->Show();
+
+  Gui2Text* defensePreview = new Gui2Text(windowManager, "text_gamepad_preview_defense", 2, 49.0f,
+                                          36, 10.0f, 2.1f, 38, "");
+  defensePreview->SetColor(cyan);
+  previewFrame->AddView(defensePreview);
+  defensePreview->Show();
+
+  auto updatePreview = [controllerID, presetDesc, attackPreview, defensePreview]() {
+    HIDGamepad* pad = GetGamepadIfAvailable(controllerID);
+    if (!pad)
+      return;
+    presetDesc->ClearText();
+    presetDesc->AddText(
+        TR(pad->GetPreset() == controlpresets::GamepadPreset::Fifa ? "gamepad_layout_fifa_desc"
+                                                                   : "gamepad_layout_pes_desc"));
+
+    attackPreview->ClearText();
+    attackPreview->AddText(TRF(
+        "gamepad_preview_attack",
+        {ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_Shot)),
+         ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_ShortPass)),
+         ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_HighPass)),
+         ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_LongPass))}));
+
+    defensePreview->ClearText();
+    defensePreview->AddText(TRF(
+        "gamepad_preview_defense",
+        {ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_Sprint)),
+         ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_Dribble)),
+         ControllerButtonShortLabel(pad->GetFunctionMapping(e_ButtonFunction_Switch))}));
+  };
+  updatePreview();
+
   Gui2Button* buttonCalibration =
-      new Gui2Button(windowManager, "button_gamepadsetupmenu_calibration", 0, 0, 36, 3,
+      new Gui2Button(windowManager, "button_gamepadsetupmenu_calibration", 0, 0, 38, 3.2f,
                      TR("gamepad_axes_calibration"));
   buttonCalibration->sig_OnClick.connect(
       std::bind(&GamepadSetupPage::GoGamepadCalibrationPage, this, controllerID));
   Gui2Button* buttonMapping = new Gui2Button(windowManager, "button_gamepadsetupmenu_mapping", 0, 0,
-                                             36, 3, TR("gamepad_button_mapping"));
+                                             38, 3.2f, TR("gamepad_button_mapping"));
   buttonMapping->sig_OnClick.connect(
       std::bind(&GamepadSetupPage::GoGamepadMappingPage, this, controllerID));
   Gui2Button* buttonFunction = new Gui2Button(windowManager, "button_gamepadsetupmenu_function", 0,
-                                              0, 36, 3, TR("gamepad_function_setup"));
+                                              0, 38, 3.2f, TR("gamepad_function_setup"));
   buttonFunction->sig_OnClick.connect(
       std::bind(&GamepadSetupPage::GoGamepadFunctionPage, this, controllerID));
 
   Gui2Button* buttonReset =
-      new Gui2Button(windowManager, "button_gamepadsetupmenu_reset", 0, 0, 36, 3,
+      new Gui2Button(windowManager, "button_gamepadsetupmenu_reset", 0, 0, 38, 3.2f,
                      Localization::GetInstance().Translate("settings_reset_defaults"));
   buttonReset->sig_OnClick.connect(
       std::bind(&GamepadSetupPage::ResetToAutoDetectProfile, this, controllerID));
 
   // Layout preset and per-pad options. Each click cycles the value, saves it,
-  // and updates the button's own caption.
+  // and updates the button's own caption plus the live diagram summary.
   Gui2Button* buttonLayout = new Gui2Button(windowManager, "button_gamepadsetupmenu_layout", 0, 0,
-                                            36, 3, GamepadLayoutCaption(controller->GetPreset()));
-  buttonLayout->sig_OnClick.connect([controllerID, buttonLayout](...) {
+                                            38, 3.2f, GamepadLayoutCaption(controller->GetPreset()));
+  buttonLayout->sig_OnClick.connect([controllerID, buttonLayout, updatePreview](...) {
     if (HIDGamepad* pad = GetGamepadIfAvailable(controllerID)) {
       const auto next = pad->GetPreset() == controlpresets::GamepadPreset::Pes
                             ? controlpresets::GamepadPreset::Fifa
                             : controlpresets::GamepadPreset::Pes;
       pad->ApplyPreset(next);
       buttonLayout->GetCaptionWidget()->SetCaption(GamepadLayoutCaption(next));
+      updatePreview();
     }
   });
   Gui2Button* buttonInvert =
-      new Gui2Button(windowManager, "button_gamepadsetupmenu_invert", 0, 0, 36, 3,
+      new Gui2Button(windowManager, "button_gamepadsetupmenu_invert", 0, 0, 38, 3.2f,
                      GamepadInvertCaption(controller->GetInvertVertical()));
   buttonInvert->sig_OnClick.connect([controllerID, buttonInvert](...) {
     if (HIDGamepad* pad = GetGamepadIfAvailable(controllerID)) {
@@ -1152,7 +1432,7 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
     }
   });
   Gui2Button* buttonDeadzone =
-      new Gui2Button(windowManager, "button_gamepadsetupmenu_deadzone", 0, 0, 36, 3,
+      new Gui2Button(windowManager, "button_gamepadsetupmenu_deadzone", 0, 0, 38, 3.2f,
                      GamepadDeadzoneCaption(controller->GetStickDeadzone()));
   buttonDeadzone->sig_OnClick.connect([controllerID, buttonDeadzone](...) {
     if (HIDGamepad* pad = GetGamepadIfAvailable(controllerID)) {
@@ -1162,7 +1442,7 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
     }
   });
   Gui2Button* buttonRumble =
-      new Gui2Button(windowManager, "button_gamepadsetupmenu_rumble", 0, 0, 36, 3,
+      new Gui2Button(windowManager, "button_gamepadsetupmenu_rumble", 0, 0, 38, 3.2f,
                      GamepadRumbleCaption(controller->GetRumbleStrength()));
   buttonRumble->sig_OnClick.connect([controllerID, buttonRumble](...) {
     if (HIDGamepad* pad = GetGamepadIfAvailable(controllerID)) {
@@ -1174,7 +1454,7 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
   });
 
   Gui2Grid* grid =
-      new Gui2Grid(windowManager, "grid_settings_controller_gamepadsetup", 2, 10, 66, 56);
+      new Gui2Grid(windowManager, "grid_settings_controller_gamepadsetup", 3, 10, 40, 62);
 
   grid->AddView(buttonLayout, 0, 0);
   grid->AddView(buttonInvert, 1, 0);
@@ -1189,7 +1469,7 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
   frame->AddView(grid);
   grid->Show();
 
-  AddSettingsBackButton(this, windowManager, "button_gamepadsetup_back");
+  AddSettingsBackButton(this, windowManager, "button_gamepadsetup_back", 83.0f);
   buttonLayout->SetFocus();
 
   this->Show();
@@ -1225,6 +1505,7 @@ void GamepadSetupPage::ResetToAutoDetectProfile(int controllerID) {
   }
   Properties properties;
   properties.Set("controllerID", controllerID);
+  windowManager->GetPagePath()->Pop();
   CreatePage(e_PageID_GamepadSetup, properties);
 }
 
@@ -1403,9 +1684,15 @@ GamepadMappingPage::GamepadMappingPage(Gui2WindowManager* windowManager,
     return;
   }
 
+  Gui2Frame* frame =
+      new Gui2Frame(windowManager, "frame_settings_gamepadmapping", 4, 4, 92, 92, true);
+  this->AddView(frame);
+  frame->Show();
+
   Gui2Caption* title =
-      new Gui2Caption(windowManager, "caption_settings_controller_gamepadmapping", 10, 20, 80, 3,
+      new Gui2Caption(windowManager, "caption_settings_controller_gamepadmapping", 10, 8, 80, 3.2f,
                       TRF("gamepad_mapping_title", {controller->GetDisplayName()}));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   this->AddView(title);
   title->Show();
 
@@ -1645,6 +1932,11 @@ GamepadMappingPage::GamepadMappingPage(Gui2WindowManager* windowManager,
 GamepadMappingPage::~GamepadMappingPage() {}
 
 void GamepadMappingPage::OnClose() {
+  // Clear focus before FILO child teardown so OnLoseFocus signals cannot
+  // dereference already-freed controller diagram images inside wrapperGrid.
+  if (windowManager->GetFocus())
+    windowManager->SetFocus(0);
+
   HIDGamepad* controller = GetGamepadIfAvailable(controllerID);
   if (!controller) {
     return;
@@ -1654,7 +1946,7 @@ void GamepadMappingPage::OnClose() {
     controller->SetControllerMapping((e_ControllerButton)i, gpbuttonIDs[i]);
   }
 
-  if (controllerID == 1)
+  if (controllerID == 1 && GetMenuTask())
     GetMenuTask()->SetEventJoyButtons(controller->GetControllerMapping(e_ControllerButton_A),
                                       controller->GetControllerMapping(e_ControllerButton_B));
 
@@ -1751,9 +2043,15 @@ GamepadFunctionPage::GamepadFunctionPage(Gui2WindowManager* windowManager,
     return;
   }
 
+  Gui2Frame* frame =
+      new Gui2Frame(windowManager, "frame_settings_gamepadfunction", 4, 4, 92, 92, true);
+  this->AddView(frame);
+  frame->Show();
+
   Gui2Caption* title =
-      new Gui2Caption(windowManager, "caption_settings_controller_gamepadfunction", 10, 10, 80, 3,
+      new Gui2Caption(windowManager, "caption_settings_controller_gamepadfunction", 10, 8, 80, 3.2f,
                       TRF("gamepad_function_title", {controller->GetDisplayName()}));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   this->AddView(title);
   title->Show();
 
@@ -1806,8 +2104,11 @@ GamepadFunctionPage::GamepadFunctionPage(Gui2WindowManager* windowManager,
       new Gui2Grid(windowManager, "grid_gamepad_function_modifier", 0, 0, 20, 20);
   gridModifier->SetWrapping(false, false);
 
+  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+
   Gui2Caption* captionModifier = new Gui2Caption(windowManager, "caption_gamepadfunction_modifiers",
                                                  0, 0, 30, 3, TR("gamepad_modifiers"));
+  captionModifier->SetColor(gold);
 
   Gui2Caption* captionSwitch = new Gui2Caption(windowManager, "caption_gamepadfunction_switch", 0,
                                                0, 22, 3, TR("control_switch"));
@@ -1894,6 +2195,7 @@ GamepadFunctionPage::GamepadFunctionPage(Gui2WindowManager* windowManager,
   Gui2Caption* captionOnTheBall =
       new Gui2Caption(windowManager, "caption_gamepadfunction_ontheball", 0, 0, 30, 3,
                       TR("gamepad_on_ball_controls"));
+  captionOnTheBall->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
 
   Gui2Caption* captionLongPass = new Gui2Caption(windowManager, "caption_gamepadfunction_longpass",
                                                  0, 0, 22, 3, TR("control_through_pass"));
@@ -1976,6 +2278,7 @@ GamepadFunctionPage::GamepadFunctionPage(Gui2WindowManager* windowManager,
   Gui2Caption* captionOffTheBall =
       new Gui2Caption(windowManager, "caption_gamepadfunction_offtheball", 0, 0, 30, 3,
                       TR("gamepad_off_ball_controls"));
+  captionOffTheBall->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
 
   Gui2Caption* captionKeeper = new Gui2Caption(windowManager, "caption_gamepadfunction_keeper", 0,
                                                0, 22, 3, TR("control_keeper_rush"));
@@ -2093,7 +2396,13 @@ GamepadFunctionPage::GamepadFunctionPage(Gui2WindowManager* windowManager,
   this->AddView(wrapperGrid);
   wrapperGrid->Show();
 
-  AddSettingsBackButton(this, windowManager, "button_gamepadfunction_back", 92.0f);
+  Gui2Text* functionHint = new Gui2Text(windowManager, "text_gamepadfunction_hint", 54, 52, 38, 12,
+                                        2.3f, 40, TR("gamepad_function_hint"));
+  functionHint->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
+  this->AddView(functionHint);
+  functionHint->Show();
+
+  AddSettingsBackButton(this, windowManager, "button_gamepadfunction_back", 90.0f);
   modifierButtons[0]->SetFocus();
 
   this->Show();
@@ -2237,13 +2546,15 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   this->AddView(frame);
   frame->Show();
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_graphics", 2, 2, 66, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_graphics", 2, 2, 66, 3.2f,
                                        Localization::GetInstance().Translate("graphics_title"));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   frame->AddView(title);
   title->Show();
 
-  Gui2Caption* hint = new Gui2Caption(windowManager, "caption_settings_graphics_hint", 2, 6, 66, 3,
-                                      TR("graphics_choose_resolution"));
+  Gui2Caption* hint = new Gui2Caption(windowManager, "caption_settings_graphics_hint", 2, 6, 66,
+                                      2.5f, TR("graphics_choose_resolution"));
+  hint->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
   frame->AddView(hint);
   hint->Show();
 
@@ -2307,6 +2618,48 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   int row = 0;
   int col = 0;
 
+  texFilterButton =
+      new Gui2Button(windowManager, "button_graphics_texfilter", 0, 0, 30, 3, "");
+  texFilterButton->sig_OnClick.connect([this](...) { OnCycleTextureFiltering(); });
+  anisotropyButton =
+      new Gui2Button(windowManager, "button_graphics_anisotropy", 0, 0, 30, 3, "");
+  anisotropyButton->sig_OnClick.connect([this](...) { OnCycleAnisotropy(); });
+  grid->AddView(texFilterButton, row, 0);
+  grid->AddView(anisotropyButton, row, 1);
+  ++row;
+
+  fpsCapButton =
+      new Gui2Button(windowManager, "button_graphics_fpscap", 0, 0, 30, 3, "");
+  fpsCapButton->sig_OnClick.connect([this](...) { OnCycleFpsCap(); });
+  menuFpsCapButton =
+      new Gui2Button(windowManager, "button_graphics_menufps", 0, 0, 30, 3, "");
+  menuFpsCapButton->sig_OnClick.connect([this](...) { OnCycleMenuFpsCap(); });
+  grid->AddView(fpsCapButton, row, 0);
+  grid->AddView(menuFpsCapButton, row, 1);
+  ++row;
+
+  ssaoQualityButton =
+      new Gui2Button(windowManager, "button_graphics_ssao", 0, 0, 30, 3, "");
+  ssaoQualityButton->sig_OnClick.connect([this](...) { OnCycleSsaoQuality(); });
+  pcfQualityButton =
+      new Gui2Button(windowManager, "button_graphics_pcf", 0, 0, 30, 3, "");
+  pcfQualityButton->sig_OnClick.connect([this](...) { OnCyclePcfQuality(); });
+  grid->AddView(ssaoQualityButton, row, 0);
+  grid->AddView(pcfQualityButton, row, 1);
+  ++row;
+
+  bloomQualityButton =
+      new Gui2Button(windowManager, "button_graphics_bloom", 0, 0, 30, 3, "");
+  bloomQualityButton->sig_OnClick.connect([this](...) { OnCycleBloomQuality(); });
+  vsyncButton =
+      new Gui2Button(windowManager, "button_graphics_vsync", 0, 0, 30, 3, "");
+  vsyncButton->sig_OnClick.connect([this](...) { OnToggleVsync(); });
+  grid->AddView(bloomQualityButton, row, 0);
+  grid->AddView(vsyncButton, row, 1);
+  ++row;
+
+  RefreshFilterCaptions();
+
   bool fullscreen =
       (GetConfiguration()->Get("context_fullscreen", "false").compare("true") == 0) ? true : false;
 
@@ -2362,6 +2715,209 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   backButton->Show();
 
   this->Show();
+}
+
+void GraphicsPage::RefreshFilterCaptions() {
+  const int filt = GetConfiguration()->GetInt("graphics_texture_filtering", 2);
+  const float aniso = static_cast<float>(GetConfiguration()->GetReal("graphics_anisotropy", 8.0f));
+  const std::string filtLabel =
+      TR("graphics_texture_filtering") + ": " +
+      TR(filt >= 2 ? "graphics_filter_trilinear" : "graphics_filter_bilinear");
+  int anisoInt = static_cast<int>(std::lround(aniso));
+  if (anisoInt < 1)
+    anisoInt = 1;
+  const std::string anisoLabel = TR("graphics_anisotropy") + ": " + int_to_str(anisoInt) + "x";
+  if (texFilterButton && texFilterButton->GetCaptionWidget())
+    texFilterButton->GetCaptionWidget()->SetCaption(filtLabel);
+  if (anisotropyButton && anisotropyButton->GetCaptionWidget())
+    anisotropyButton->GetCaptionWidget()->SetCaption(anisoLabel);
+
+  const int frameMs = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
+  std::string fpsVal = TR("graphics_fps_unlimited");
+  if (frameMs >= 28)
+    fpsVal = "30 FPS";
+  else if (frameMs >= 13)
+    fpsVal = "60 FPS";
+  else if (frameMs > 0)
+    fpsVal = "120 FPS";
+  if (fpsCapButton && fpsCapButton->GetCaptionWidget())
+    fpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_fps_cap") + ": " + fpsVal);
+
+  const int menuFps = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
+  std::string menuVal =
+      (menuFps <= 0) ? TR("graphics_fps_unlimited") : (int_to_str(menuFps) + " FPS");
+  if (menuFpsCapButton && menuFpsCapButton->GetCaptionWidget())
+    menuFpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_menu_fps_cap") + ": " + menuVal);
+
+  const bool ssaoOn = GetConfiguration()->GetBool("graphics_ssao", true);
+  const int ssaoSamples = GetConfiguration()->GetInt("graphics_ssao_samples", 12);
+  std::string ssaoVal = TR("graphics_level_off");
+  if (ssaoOn && ssaoSamples > 0) {
+    if (ssaoSamples <= 12)
+      ssaoVal = TR("graphics_level_low") + " (12)";
+    else if (ssaoSamples <= 16)
+      ssaoVal = TR("graphics_level_med") + " (16)";
+    else
+      ssaoVal = TR("graphics_level_high") + " (32)";
+  }
+  if (ssaoQualityButton && ssaoQualityButton->GetCaptionWidget())
+    ssaoQualityButton->GetCaptionWidget()->SetCaption(TR("graphics_ssao_quality") + ": " + ssaoVal);
+
+  const bool shadowsOn = GetConfiguration()->GetBool("graphics_shadows", true);
+  const int pcfSamples = GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8);
+  std::string pcfVal = TR("graphics_level_off");
+  if (shadowsOn) {
+    pcfVal = (pcfSamples <= 8) ? (TR("graphics_level_low") + " (8)")
+                               : (TR("graphics_level_high") + " (16)");
+  }
+  if (pcfQualityButton && pcfQualityButton->GetCaptionWidget())
+    pcfQualityButton->GetCaptionWidget()->SetCaption(TR("graphics_pcf_quality") + ": " + pcfVal);
+
+  const bool bloomOn = GetConfiguration()->GetBool("graphics_bloom", true);
+  const int bloomQual = GetConfiguration()->GetInt("graphics_bloom_quality", 1);
+  std::string bloomVal = TR("graphics_level_off");
+  if (bloomOn && bloomQual > 0) {
+    bloomVal = (bloomQual >= 2) ? TR("graphics_level_high") : TR("graphics_level_low");
+  }
+  if (bloomQualityButton && bloomQualityButton->GetCaptionWidget())
+    bloomQualityButton->GetCaptionWidget()->SetCaption(TR("graphics_bloom_quality") + ": " +
+                                                        bloomVal);
+
+  const bool vsync = GetConfiguration()->GetBool("graphics_vsync", true);
+  if (vsyncButton && vsyncButton->GetCaptionWidget())
+    vsyncButton->GetCaptionWidget()->SetCaption(
+        TR("graphics_vsync") + ": " + TR(vsync ? "graphics_level_on" : "graphics_level_off"));
+}
+
+void GraphicsPage::ApplyLiveGraphicsSettings() {
+  if (auto gameTask = GetGameTask()) {
+    std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
+    if (Match* m = gameTask->GetMatch()) {
+      m->SetMatchEnvironment(m->GetTimeOfDay(), m->GetWeather());
+    }
+  }
+}
+
+void GraphicsPage::OnCycleFpsCap() {
+  const int cur = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
+  int next = 16;
+  if (cur >= 28)
+    next = 16;
+  else if (cur >= 13)
+    next = 8;
+  else if (cur > 0)
+    next = 0;
+  else
+    next = 33;
+  GetConfiguration()->SetInt("graphics3d_frametime_ms", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleMenuFpsCap() {
+  const int cur = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
+  int next = 30;
+  if (cur == 30)
+    next = 60;
+  else if (cur == 60)
+    next = 0;
+  else
+    next = 30;
+  GetConfiguration()->SetInt("graphics_menu_fps_cap", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleSsaoQuality() {
+  const bool on = GetConfiguration()->GetBool("graphics_ssao", true);
+  const int cur = on ? GetConfiguration()->GetInt("graphics_ssao_samples", 12) : 0;
+  int next = 12;
+  if (cur <= 0)
+    next = 12;
+  else if (cur <= 12)
+    next = 16;
+  else if (cur <= 16)
+    next = 32;
+  else
+    next = 0;
+  GetConfiguration()->SetBool("graphics_ssao", next > 0);
+  GetConfiguration()->SetInt("graphics_ssao_samples", next > 0 ? next : 12);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCyclePcfQuality() {
+  const bool on = GetConfiguration()->GetBool("graphics_shadows", true);
+  const int cur = on ? GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8) : 0;
+  int next = 8;
+  if (cur <= 0)
+    next = 8;
+  else if (cur <= 8)
+    next = 16;
+  else
+    next = 0;
+  GetConfiguration()->SetBool("graphics_shadows", next > 0);
+  GetConfiguration()->SetInt("graphics_shadow_pcf_samples", next > 0 ? next : 8);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleBloomQuality() {
+  const bool on = GetConfiguration()->GetBool("graphics_bloom", true);
+  const int cur = on ? GetConfiguration()->GetInt("graphics_bloom_quality", 1) : 0;
+  const int next = (cur + 1) % 3;
+  GetConfiguration()->SetBool("graphics_bloom", next > 0);
+  GetConfiguration()->SetInt("graphics_bloom_quality", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnToggleVsync() {
+  const bool next = !GetConfiguration()->GetBool("graphics_vsync", true);
+  GetConfiguration()->SetBool("graphics_vsync", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleTextureFiltering() {
+  const int cur = GetConfiguration()->GetInt("graphics_texture_filtering", 2);
+  const int next = (cur >= 2) ? 1 : 2;
+  const float aniso = static_cast<float>(GetConfiguration()->GetReal("graphics_anisotropy", 8.0f));
+  GetConfiguration()->SetInt("graphics_texture_filtering", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    GetGraphicsSystem()->GetRenderer3D()->messageQueue.PushMessage(
+        new Renderer3DMessage_SetTextureFiltering(next, aniso));
+  }
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleAnisotropy() {
+  static const int kLevels[] = {1, 2, 4, 8, 16};
+  const int cur = static_cast<int>(
+      std::lround(GetConfiguration()->GetReal("graphics_anisotropy", 8.0f)));
+  int next = 1;
+  for (int i = 0; i < 5; ++i) {
+    if (cur < kLevels[i]) {
+      next = kLevels[i];
+      break;
+    }
+    if (cur == kLevels[i]) {
+      next = kLevels[(i + 1) % 5];
+      break;
+    }
+  }
+  const int filt = GetConfiguration()->GetInt("graphics_texture_filtering", 2);
+  GetConfiguration()->Set("graphics_anisotropy", static_cast<float>(next));
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    GetGraphicsSystem()->GetRenderer3D()->messageQueue.PushMessage(
+        new Renderer3DMessage_SetTextureFiltering(filt, static_cast<float>(next)));
+  }
+  RefreshFilterCaptions();
 }
 
 GraphicsPage::~GraphicsPage() {}
@@ -2430,8 +2986,9 @@ AudioPage::AudioPage(Gui2WindowManager* windowManager, const Gui2PageData& pageD
   this->AddView(frame);
   frame->Show();
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_audio", 2, 2, 66, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_audio", 2, 2, 66, 3.2f,
                                        Localization::GetInstance().Translate("audio_title"));
+  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   frame->AddView(title);
   title->Show();
 
@@ -2500,22 +3057,27 @@ void AudioPage::Exit() {
 
 LanguagePage::LanguagePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_language", 15, 15, 70, 70, true);
+  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
+
+  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_language", 15, 12, 70, 76, true);
   this->AddView(frame);
   frame->Show();
 
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_language", 2, 2, 66, 3,
+  Gui2Caption* title = new Gui2Caption(windowManager, "caption_language", 2, 2, 66, 3.2f,
                                        Localization::GetInstance().Translate("language_title"));
+  title->SetColor(cyan);
   frame->AddView(title);
   title->Show();
 
-  Gui2Caption* note = new Gui2Caption(windowManager, "caption_language_note", 2, 8, 66, 3,
+  Gui2Caption* note = new Gui2Caption(windowManager, "caption_language_note", 2, 6.5f, 66, 2.5f,
                                       Localization::GetInstance().Translate("language_select"));
+  note->SetColor(gold);
   frame->AddView(note);
   note->Show();
 
   const std::vector<std::string>& langs = Localization::GetAvailableLanguages();
-  Gui2Grid* grid = new Gui2Grid(windowManager, "languagegrid", 2, 17, 66, 70);
+  Gui2Grid* grid = new Gui2Grid(windowManager, "languagegrid", 2, 12, 66, 62);
 
   if (langs.empty()) {
     AddSettingsNotice(this, windowManager, "caption_language_empty", 40, TR("language_none_found"));
@@ -2525,22 +3087,29 @@ LanguagePage::LanguagePage(Gui2WindowManager* windowManager, const Gui2PageData&
     return;
   }
 
+  Gui2Button* activeButton = nullptr;
   for (int i = 0; i < static_cast<int>(langs.size()); ++i) {
     const std::string& code = langs[i];
+    const bool isCurrent = (code == Localization::GetInstance().GetCurrentLanguage());
     std::string displayName = Localization::GetLanguageDisplayName(code);
-    // Append a marker to the currently active language
-    if (code == Localization::GetInstance().GetCurrentLanguage()) {
-      displayName += " *";
+    if (isCurrent) {
+      displayName += "  [" + TR("language_active_tag") + "]";
     }
     Gui2Button* btn =
-        new Gui2Button(windowManager, "button_lang_" + code, 0, 0, 30, 3, displayName);
+        new Gui2Button(windowManager, "button_lang_" + code, 0, 0, 34, 3.5f, displayName);
+    if (isCurrent) {
+      btn->SetColor(gold);
+      activeButton = btn;
+    }
     btn->sig_OnClick.connect([this, code](...) { SelectLanguage(code); });
     grid->AddView(btn, i, 0);
-    if (i == 0)
+    if (i == 0 && !activeButton)
       btn->SetFocus();
   }
+  if (activeButton)
+    activeButton->SetFocus();
 
-  Gui2Button* backButton = new Gui2Button(windowManager, "button_language_back", 0, 0, 30, 3,
+  Gui2Button* backButton = new Gui2Button(windowManager, "button_language_back", 0, 0, 34, 3.5f,
                                           Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
   grid->AddView(backButton, static_cast<int>(langs.size()), 0);
@@ -2559,6 +3128,7 @@ void LanguagePage::SelectLanguage(const std::string& languageCode) {
   Localization::GetInstance().Load(languageCode);
   GetConfiguration()->Set("locale_language", languageCode);
   GetConfiguration()->SaveFile(GetConfigFilename());
-  // Recreate this page so the active-language marker refreshes.
+  // Replace this entry in the page path so Going Back returns straight to SettingsPage in the new language.
+  windowManager->GetPagePath()->Pop();
   CreatePage(e_PageID_Language);
 }

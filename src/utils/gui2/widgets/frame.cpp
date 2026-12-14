@@ -1,5 +1,7 @@
 #include "frame.hpp"
 
+#include <algorithm>
+
 #include "../windowmanager.hpp"
 
 namespace blunted {
@@ -22,13 +24,23 @@ void Gui2Frame::DrawBackground() {
   int x, y, w, h;
   windowManager->GetCoordinates(x_percent, y_percent, width_percent, height_percent, x, y, w, h);
 
-  // Modern sleek modal/frame background matching the global theme
-  Vector3 bgColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark1);
-  background->GetImage2D()->DrawRectangle(
-      0, 0, w, h, bgColor, 220);  // Solid translucent flat color instead of an old static image
-  background->GetImage2D()->DrawRectangle(
-      0, 0, w, 2, windowManager->GetStyle()->GetColor(e_DecorationType_Bright2),
-      255);  // Top accent border
+  // PES 2013 glossy dark-navy gradient panel with electric cyan top bar
+  Vector3 accentColor = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
+  Vector3 borderColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark2);
+  Vector3 topColor(18, 32, 58);
+  Vector3 bottomColor(8, 14, 26);
+
+  if (h > 0 && w > 0) {
+    for (int row = 0; row < h; row++) {
+      float t = (h > 1) ? static_cast<float>(row) / static_cast<float>(h - 1) : 0.0f;
+      Vector3 rowColor = topColor * (1.0f - t) + bottomColor * t;
+      background->GetImage2D()->DrawRectangle(0, row, w, 1, rowColor, 228);
+    }
+    background->GetImage2D()->DrawRectangle(0, 0, w, std::min(3, h), accentColor, 255);
+    background->GetImage2D()->DrawRectangle(0, h - 1, w, 1, borderColor, 220);
+    background->GetImage2D()->DrawRectangle(0, 0, 1, h, borderColor, 220);
+    background->GetImage2D()->DrawRectangle(w - 1, 0, 1, h, borderColor, 220);
+  }
   background->GetImage2D()->OnChange();
 }
 

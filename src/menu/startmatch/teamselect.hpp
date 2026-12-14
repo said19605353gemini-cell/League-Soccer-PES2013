@@ -1,15 +1,12 @@
 #ifndef _HPP_MENU_TEAMSELECT
 #define _HPP_MENU_TEAMSELECT
 
+#include <string>
+#include <vector>
+
 #include "../../onthepitch/match.hpp"
-#include "utils/gui2/widgets/button.hpp"
-#include "utils/gui2/widgets/frame.hpp"
-#include "utils/gui2/widgets/grid.hpp"
-#include "utils/gui2/widgets/iconselector.hpp"
 #include "utils/gui2/widgets/image.hpp"
-#include "utils/gui2/widgets/menu.hpp"
 #include "utils/gui2/widgets/root.hpp"
-#include "utils/gui2/widgets/slider.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
 using namespace blunted;
@@ -19,31 +16,46 @@ public:
   TeamSelectPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~TeamSelectPage();
 
-  void FocusTeamSelect1();
-  void FocusStart1();
-  void FocusCompetitionSelect2();
-  void FocusTeamSelect2();
-  void FocusStart2();
-  void SetupTeamSelect1();
-  void SetupTeamSelect2();
-  void UpdateReadyButtons();
+  virtual void OnGainFocus() {}
   void GoOptionsMenu();
   void StepBack();
 
   virtual void Process();
   virtual void ProcessWindowingEvent(WindowingEvent* event);
-
-  Gui2Button* buttonStart1;
-  Gui2Button* buttonStart2;
-  Gui2Caption* p2;
-  Gui2Grid* grid2;
-  Gui2Frame* frame2;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event);
 
 protected:
-  Gui2IconSelector* teamSelect1;
-  Gui2IconSelector* teamSelect2;
-  Gui2IconSelector* competitionSelect1;
-  Gui2IconSelector* competitionSelect2;
+  struct EntryItem {
+    std::string id;
+    std::string name;
+    std::string logoPath;
+    int teamCount = 0;
+  };
+
+  void LoadLeagues();
+  void LoadTeamsForSide(int side);
+  void RenderCanvas();
+  void MoveStripSelection(int delta);
+  void ConfirmStage();
+
+  Gui2Image* canvas = nullptr;
+  std::vector<EntryItem> leagues;
+  std::vector<EntryItem> teams[2];
+  int leagueIdx[2] = {0, 0};
+  int teamIdx[2] = {0, 0};
+
+  // 0: Home League, 1: Home Team, 2: Away League, 3: Away Team
+  int stage = 0;
+  int hoveredStripSlot = -1;
+  int stripScrollOffset = 0;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  unsigned long lastEqTick_ms = 0;
+  bool needsRedraw = true;
+
+  bool onlineFlow = false;
+
   unsigned long autoAdvanceTime_ms;
   int autoAdvanceStage;
 };

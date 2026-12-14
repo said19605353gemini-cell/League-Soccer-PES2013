@@ -109,6 +109,23 @@ void Scheduler::ResetTaskSequenceTime(const std::string& name) {
   sequences.Unlock();
 }
 
+void Scheduler::SetTaskSequenceTime(const std::string& name, int sequenceTime_ms) {
+  sequences.Lock();
+  for (unsigned int i = 0; i < sequences.data.size(); i++) {
+    std::shared_ptr<TaskSequenceProgram> program = sequences.data.at(i);
+    if (program->taskSequence->GetName() == name) {
+      if (program->taskSequence->GetSequenceTime() != sequenceTime_ms) {
+        program->taskSequence->SetSequenceTime(sequenceTime_ms);
+        program->startTime = EnvironmentManager::GetInstance().GetTime_ms();
+        program->sequenceStartTime = program->startTime;
+        program->timesRan = 0;
+      }
+      break;
+    }
+  }
+  sequences.Unlock();
+}
+
 unsigned long Scheduler::GetTaskSequenceTime_ms(const std::string& name) {
   unsigned int resultTime_ms = 0;
   sequences.Lock();

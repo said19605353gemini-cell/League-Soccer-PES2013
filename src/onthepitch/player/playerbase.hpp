@@ -15,6 +15,13 @@ public:
 
   int GetID() const { return id; }
   PlayerData* GetPlayerData() { return playerData; }
+  const PlayerData* GetPlayerData() const { return playerData; }
+
+  bool HasSkillCard(SkillCard card) const { return playerData && playerData->HasSkillCard(card); }
+  bool HasPlayingStyle(PlayingStyleCard style) const {
+    return playerData && playerData->HasPlayingStyle(style);
+  }
+  virtual bool IsSuperSubActive() const { return false; }
 
   bool IsActive() { return isActive; }
 
@@ -75,6 +82,7 @@ public:
 
   void UpdateFullbodyNodes() { humanoid->UpdateFullbodyNodes(); }
   bool NeedsModelUpdate() { return humanoid->NeedsModelUpdate(); }
+  bool UsesGpuSkinning() const { return humanoid && humanoid->UsesGpuSkinning(); }
   void UpdateFullbodyModel() { humanoid->UpdateFullbodyModel(); }
 
   virtual float GetStat(const char* name) const;

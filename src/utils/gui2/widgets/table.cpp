@@ -128,13 +128,20 @@ void Gui2Table::Redraw() {
   stripPixels = std::max(3, stripPixels);
 
   auto* style = windowManager->GetStyle();
-  const Vector3 gold = style->GetColor(e_DecorationType_Bright2);
+  const Vector3 cyan = style->GetColor(e_DecorationType_Bright2);
+  const Vector3 gold = style->GetColor(e_DecorationType_Toggled);
+  const Vector3 border = style->GetColor(e_DecorationType_Dark2);
   auto& image = background->GetImage2D();
   image->DrawRectangle(0, 0, w, h, Vector3(0, 0, 0), 0);
 
-  // Header bar with a gold rule underneath.
-  image->DrawRectangle(0, 0, w, rowPixels, Vector3(28, 44, 82), 235);
-  image->DrawRectangle(0, rowPixels - 2, w, 2, gold, 255);
+  // PES 2013 gradient header bar with electric-cyan rule underneath.
+  for (int row = 0; row < rowPixels; row++) {
+    float t = (rowPixels > 1) ? static_cast<float>(row) / static_cast<float>(rowPixels - 1) : 0.0f;
+    Vector3 headerCol = Vector3(26, 46, 82) * (1.0f - t) + Vector3(12, 22, 44) * t;
+    image->DrawRectangle(0, row, w, 1, headerCol, 240);
+  }
+  image->DrawRectangle(0, 0, w, 1, border, 230);
+  image->DrawRectangle(0, rowPixels - 2, w, 2, cyan, 255);
 
   const float textHeight = rowHeight_percent * kTextScale;
   const float textInset = (rowHeight_percent - textHeight) * 0.5f;
@@ -145,16 +152,21 @@ void Gui2Table::Redraw() {
     const Row& row = rows[index];
     const bool selected = isSelectable && IsFocussed() && index == selectedRow;
 
-    // Alternating bands; the user's row tinted gold; the selection solid.
-    if (selected)
-      image->DrawRectangle(0, top, w, height, gold, 255);
-    else if (row.section)
-      image->DrawRectangle(0, top, w, height, Vector3(28, 44, 82), 235);
-    else if (row.highlight)
-      image->DrawRectangle(0, top, w, height, Vector3(120, 100, 30), 200);
-    else
+    // Alternating dark-navy bands; user's row tinted gold; focused selection glowing cyan.
+    if (selected) {
+      image->DrawRectangle(0, top, w, height, cyan * 0.65f + Vector3(12, 24, 48) * 0.35f, 245);
+      image->DrawRectangle(0, top, std::min(5, w), height, gold, 255);
+      image->DrawRectangle(0, top, w, 1, cyan, 255);
+      image->DrawRectangle(0, top + std::max(0, height - 1), w, 1, cyan, 255);
+    } else if (row.section) {
+      image->DrawRectangle(0, top, w, height, Vector3(22, 40, 74), 235);
+    } else if (row.highlight) {
+      image->DrawRectangle(0, top, w, height, Vector3(72, 60, 20), 215);
+      image->DrawRectangle(0, top, std::min(4, w), height, gold, 255);
+    } else {
       image->DrawRectangle(0, top, w, height,
-                           index % 2 == 0 ? Vector3(20, 32, 62) : Vector3(13, 22, 46), 210);
+                           index % 2 == 0 ? Vector3(14, 24, 48) : Vector3(10, 17, 36), 218);
+    }
     if (row.hasZone)
       image->DrawRectangle(0, top, stripPixels, height, row.zoneColor, 255);
 

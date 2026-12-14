@@ -1,5 +1,6 @@
 #include "slider.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "../windowmanager.hpp"
@@ -97,66 +98,101 @@ void Gui2Slider::Redraw() {
   windowManager->GetCoordinates(x_percent, y_percent, width_percent, height_percent, x, y, w, h);
   float x_ratio = w / width_percent;   // 1% width in px
   float y_ratio = h / height_percent;  // 1% height in px
-  int x_margin = std::max(1, int(round(x_ratio * 0.4f)));
+  (void)y_ratio;
 
   Vector3 darkColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark1);
   Vector3 brightColor = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
   Vector3 accentColor = windowManager->GetStyle()->GetColor(e_DecorationType_Bright1);
   Vector3 trackColor = windowManager->GetStyle()->GetColor(e_DecorationType_Dark2);
+  Vector3 goldColor = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
 
   float bias = IsFocussed() ? 0.0f : (fadeOut_ms / (float)fadeOutTime_ms);
   bias = std::max(0.0f, std::min(1.0f, bias));
-  Vector3 bgColor = brightColor * (1.0f - bias) + darkColor * bias;
-  int bgAlpha = 180 + int(75.0f * (1.0f - bias));
 
-  // Background frame
-  image->DrawRectangle(0, 0, w, h, bgColor, bgAlpha);
+  // PES 2013 metallic horizontal slider card
+  Vector3 activeTop = brightColor * 0.42f + darkColor * 0.58f;
+  Vector3 activeBottom = brightColor * 0.16f + darkColor * 0.84f;
+  Vector3 idleTop(18, 30, 56);
+  Vector3 idleBottom(9, 16, 32);
+  int bgAlpha = 212 + int(43.0f * (1.0f - bias));
 
-  // Focus accent top & bottom borders
-  if (IsFocussed()) {
-    image->DrawRectangle(0, 0, w, 2, brightColor, 255);
-    image->DrawRectangle(0, h - 2, w, 2, brightColor, 255);
+  for (int row = 0; row < h; row++) {
+    float t = (h > 1) ? static_cast<float>(row) / static_cast<float>(h - 1) : 0.0f;
+    float gloss = (t < 0.35f) ? (1.0f - t / 0.35f) * 0.08f * (1.0f - bias * 0.5f) : 0.0f;
+    Vector3 rowActive = activeTop * (1.0f - t) + activeBottom * t;
+    Vector3 rowIdle = idleTop * (1.0f - t) + idleBottom * t;
+    Vector3 rowColor = rowActive * (1.0f - bias) + rowIdle * bias;
+    rowColor = rowColor * (1.0f - gloss) + Vector3(230, 246, 255) * gloss;
+    image->DrawRectangle(0, row, w, 1, rowColor, bgAlpha);
   }
 
-  // Groove / Track geometry
-  int trackMarginX = int(round(x_ratio * 0.8f));
+  int stripeW = std::min(5, std::max(2, w));
+  Vector3 stripeCol = IsFocussed() ? goldColor : (brightColor * (1.0f - bias) + trackColor * bias);
+  image->DrawRectangle(0, 0, stripeW, h, stripeCol, 255);
+
+  if (IsFocussed()) {
+    image->DrawRectangle(0, 0, w, 1, brightColor, 255);
+    image->DrawRectangle(0, h - 1, w, 1, brightColor, 255);
+    if (w > 2)
+      image->DrawRectangle(w - 1, 0, 1, h, brightColor, 200);
+  } else {
+    image->DrawRectangle(0, 0, w, 1, trackColor, 150);
+    image->DrawRectangle(0, h - 1, w, 1, trackColor, 190);
+  }
+
+  if (valueCaption) {
+    valueCaption->SetColor(IsFocussed() ? goldColor : brightColor);
+  }
+
+  // PES 2013 segmented power bar groove / track geometry
+  int trackMarginX = int(round(x_ratio * 0.9f));
   int trackX = trackMarginX;
-  int trackY = int(h * 0.80f);
-  int trackW = w - trackMarginX * 2;
-  int trackH = std::max(3, int(h * 0.12f));
+  int trackY = int(h * 0.78f);
+  int trackW = std::max(4, w - trackMarginX * 2);
+  int trackH = std::max(4, int(h * 0.14f));
 
-  // Track background (unfilled)
-  image->DrawRectangle(trackX, trackY, trackW, trackH, trackColor, 220);
+  // Recessed track background
+  image->DrawRectangle(trackX, trackY, trackW, trackH, Vector3(6, 12, 24), 235);
 
-  // Filled progress bar (from start to slider thumb)
+  // Filled progress bar (cyan -> ice-white sheen)
   int fillW = int(round(quantizedValue * trackW));
   if (fillW > 0) {
-    Vector3 fillCol = IsFocussed() ? accentColor : (accentColor * 0.7f + brightColor * 0.3f);
-    image->DrawRectangle(trackX, trackY, fillW, trackH, fillCol, 230);
+    for (int row = 0; row < trackH; row++) {
+      float rt = (trackH > 1) ? static_cast<float>(row) / static_cast<float>(trackH - 1) : 0.0f;
+      Vector3 topFill = IsFocussed() ? accentColor : brightColor;
+      Vector3 botFill = IsFocussed() ? brightColor : (brightColor * 0.65f + darkColor * 0.35f);
+      Vector3 rowFill = topFill * (1.0f - rt) + botFill * rt;
+      image->DrawRectangle(trackX, trackY + row, fillW, 1, rowFill, 245);
+    }
   }
 
-  // Helper value markers (e.g. factory default ticks)
+  // Subtle vertical PES segment dividers along the track
+  for (int seg = 1; seg < 10; seg++) {
+    int segX = trackX + (trackW * seg) / 10;
+    image->DrawRectangle(segX, trackY + 1, 1, std::max(1, trackH - 2), darkColor, 160);
+  }
+
+  // Helper value markers (factory default gold/blue tick)
   for (unsigned int i = 0; i < helperValues.size(); i++) {
     float helperVal = helperValues.at(i).value;
-    int tickX = trackX + int(round(helperVal * trackW)) - 1;  // Center tick of width 2
-    Vector3 helperCol = helperValues.at(i).color;
+    int tickX = trackX + int(round(helperVal * trackW)) - 1;
+    Vector3 helperCol = (i == 0) ? goldColor : helperValues.at(i).color;
     image->DrawRectangle(tickX, trackY - 2, 2, trackH + 4, helperCol, 255);
   }
 
-  // Track border / outline (drawn last so it overlays the fill and ticks cleanly)
-  image->DrawRectangle(trackX, trackY, trackW, 1, darkColor, 255);
-  image->DrawRectangle(trackX, trackY + trackH - 1, trackW, 1, darkColor, 255);
-  image->DrawRectangle(trackX, trackY, 1, trackH, darkColor, 255);
-  image->DrawRectangle(trackX + trackW - 1, trackY, 1, trackH, darkColor, 255);
+  // Crisp track frame border
+  image->DrawRectangle(trackX, trackY, trackW, 1, trackColor, 255);
+  image->DrawRectangle(trackX, trackY + trackH - 1, trackW, 1, trackColor, 255);
+  image->DrawRectangle(trackX, trackY, 1, trackH, trackColor, 255);
+  image->DrawRectangle(trackX + trackW - 1, trackY, 1, trackH, trackColor, 255);
 
-  // Slider thumb / knob
-  int thumbW = std::max(4, int(round(x_ratio * 0.5f)));
-  int thumbH = std::max(8, int(h * 0.28f));
+  // Metallic slider thumb
+  int thumbW = std::max(5, int(round(x_ratio * 0.55f)));
+  int thumbH = std::max(9, int(h * 0.28f));
   int thumbY = trackY - (thumbH - trackH) / 2;
   int thumbX = trackX + int(round(quantizedValue * trackW)) - thumbW / 2;
 
-  // Thumb body and border
-  Vector3 thumbCol = IsFocussed() ? accentColor : brightColor;
+  Vector3 thumbCol = IsFocussed() ? goldColor : accentColor;
   image->DrawRectangle(thumbX, thumbY, thumbW, thumbH, thumbCol, 255);
   image->DrawRectangle(thumbX, thumbY, thumbW, 1, Vector3(255, 255, 255), 255);
   image->DrawRectangle(thumbX, thumbY + thumbH - 1, thumbW, 1, darkColor, 255);

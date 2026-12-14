@@ -25,6 +25,7 @@ public:
   virtual int CreateAudioSoundBuffer(const WavData* wavData) = 0;
   virtual void DeleteAudioSoundBuffer(int audioSoundBufferID) = 0;
   virtual void PlayAudioSoundBuffer(int audioSoundBufferID) = 0;
+  virtual void StopAudioSoundBuffer(int audioSoundBufferID) = 0;
 
   virtual void SetListenerParameters(const Vector3& position, const Vector3& velocity,
                                      const Quaternion& orientation) = 0;

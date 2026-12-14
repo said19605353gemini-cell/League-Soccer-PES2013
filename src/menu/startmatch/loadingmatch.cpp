@@ -3,6 +3,7 @@
 #include <filesystem>
 
 #include "../pagefactory.hpp"
+#include "../pes13_ui.hpp"
 #include "main.hpp"
 #include "utils/gui2/widgets/frame.hpp"
 #include "utils/localization.hpp"
@@ -17,17 +18,7 @@ std::string ResolveTeamLogo(const TeamData* teamData) {
   if (!teamData) {
     return kLoadingFallbackLogo;
   }
-  const std::string& logoPath = teamData->GetLogoUrl();
-  if (!logoPath.empty()) {
-    if (std::filesystem::exists(logoPath)) {
-      return logoPath;
-    }
-    std::filesystem::path dataPath = std::filesystem::path("data") / logoPath;
-    if (std::filesystem::exists(dataPath)) {
-      return dataPath.generic_string();
-    }
-  }
-  return kLoadingFallbackLogo;
+  return pes13::ResolveDbImage(teamData->GetLogoUrl());
 }
 
 }  // namespace
@@ -35,7 +26,9 @@ std::string ResolveTeamLogo(const TeamData* teamData) {
 LoadingMatchPage::LoadingMatchPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
   // logos
-  MatchData* matchData = new MatchData(GetMenuTask()->GetTeamID(0), GetMenuTask()->GetTeamID(1));
+  MatchData* matchData = new MatchData(GetMenuTask()->GetTeamID(0), GetMenuTask()->GetTeamID(1),
+                                       GetMenuTask()->TakePreMatchTeamData(0),
+                                       GetMenuTask()->TakePreMatchTeamData(1));
   GetMenuTask()->SetMatchData(matchData);
   TeamData* teamData1 = matchData->GetTeamData(0);
   TeamData* teamData2 = matchData->GetTeamData(1);
@@ -109,8 +102,9 @@ void LoadingMatchPage::Process() {
 
   if (!sentStartGameSignal) {
     sentStartGameSignal = true;
-    // Allow one rendered loading frame before the heavier match setup begins.
+    // Allow one rendered loading frame, then release menu caches before 3D match setup.
     EnvironmentManager::GetInstance().Pause_ms(100);
+    pes13::ClearSurfaceCache();
     GetMenuTask()->SetMenuAction(e_MenuAction_Game);
   }
 }

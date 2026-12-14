@@ -55,6 +55,7 @@ inline int StandaloneMenuSmokePage(const std::string& route) {
                                  {"audio", e_PageID_Audio},
                                  {"language", e_PageID_Language},
                                  {"credits", e_PageID_Credits},
+                                 {"online", e_PageID_Online},
                                  {"match_options", e_PageID_MatchOptions},
                                  {"forfeit", e_PageID_PreQuit},
                                  {"history", e_PageID_MatchHistory},
@@ -84,7 +85,8 @@ inline int StandaloneMenuSmokePage(const std::string& route) {
                                  {"career_staff", e_PageID_OwnerStaff},
                                  {"career_hire", e_PageID_OwnerStaffHire},
                                  {"career_sponsors", e_PageID_OwnerSponsors},
-                                 {"career_save", e_PageID_CareerSave}};
+                                 {"career_save", e_PageID_CareerSave},
+                                 {"academy", e_PageID_FootballAcademy}};
   for (const auto& entry : routes)
     if (route == entry.name)
       return entry.page;

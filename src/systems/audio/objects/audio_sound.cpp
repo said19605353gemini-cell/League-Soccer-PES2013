@@ -69,6 +69,17 @@ void AudioSound_SoundInterpreter::OnLoad(boost::intrusive_ptr<Resource<SoundBuff
 }
 
 void AudioSound_SoundInterpreter::OnUnload() {
+  if (caller && caller->audioSoundBuffer && caller->GetAudioScene()) {
+    AudioRenderer* renderer = caller->GetAudioScene()->GetAudioSystem()->GetAudioRenderer();
+    caller->audioSoundBuffer->resourceMutex.lock();
+    const int bufferID = caller->audioSoundBuffer->GetResource()->GetID();
+    caller->audioSoundBuffer->resourceMutex.unlock();
+    if (renderer && bufferID != -1) {
+      boost::intrusive_ptr<AudioRendererMessage_StopAudioSoundBuffer> stopMsg(
+          new AudioRendererMessage_StopAudioSoundBuffer(bufferID));
+      renderer->messageQueue.PushMessage(stopMsg);
+    }
+  }
   caller->audioSoundBuffer.reset();
   delete caller;
   caller = 0;

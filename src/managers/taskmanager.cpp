@@ -24,8 +24,9 @@ void TaskManager::Initialize() {
 }
 
 void TaskManager::EmptyQueue() {
-  // wait till workqueue empty
+  // Wait without busy-spinning 100% CPU while worker queue drains.
   while (workQueue.GetPending() > 0) {
+    EnvironmentManager::GetInstance().Pause_ms(1);
   }
 }
 

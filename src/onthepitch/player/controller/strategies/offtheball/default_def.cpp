@@ -35,14 +35,24 @@ void DefaultDefenseStrategy::RequestInput(const MentalImage* mentalImage, Vector
         NormalizedClamp((controller->GetFadingTeamPossessionAmount() - 0.5f) * 1.0f, 0.2f, 0.9f);
     attackBias *= AITactics::GetDefenderSupportScale(
         AI_GetMindSet(CastPlayer()->GetDynamicFormationEntry().role));
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P17_OffensiveFullback)) {
+      attackBias = clamp(attackBias + 0.28f, 0.2f, 0.92f);
+    }
     // Explicit one-twos and selected overlap runs apply to defenders too.
     const bool makeRun =
-        attackBias > 0.7f &&
-        team->GetController()->GetEndApplyAttackingRun_ms() > match->GetActualTime_ms() &&
-        team->GetController()->GetAttackingRunPlayer() == player;
+        (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P17_OffensiveFullback) &&
+         controller->GetFadingTeamPossessionAmount() > 1.05f) ||
+        (attackBias > 0.7f &&
+         team->GetController()->GetEndApplyAttackingRun_ms() > match->GetActualTime_ms() &&
+         team->GetController()->GetAttackingRunPlayer() == player);
     Vector3 supportPosition =
         controller->GetSupportPosition_ForceField(mentalImage, desiredPosition, makeRun);
     desiredPosition = desiredPosition * (1.0f - attackBias) + supportPosition * attackBias;
+    if (CastPlayer()->HasPlayingStyle(PlayingStyleCard::P17_OffensiveFullback) &&
+        controller->GetFadingTeamPossessionAmount() > 1.05f) {
+      desiredPosition.coords[0] += -team->GetSide() * 9.0f;
+      desiredPosition.coords[1] *= 1.12f;
+    }
   }
 
   if (defensiveComponents) {

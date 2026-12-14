@@ -50,6 +50,19 @@ void GoalieDefaultStrategy::RequestInput(const MentalImage* mentalImage, Vector3
 
   if (ballPos.coords[0] * team->GetSide() > 0) {  // optimization
 
+    // Loose slow ball inside our 6-yard box with no teammate owning it -> claim decisively
+    const Vector3 curBall = match->GetBall()->Predict(0).Get2D();
+    const float ballSpeed = match->GetBall()->GetMovement().Get2D().GetLength();
+    const bool mateHasBall = team->GetFadingTeamPossessionAmount() > 1.15f;
+    if (!mateHasBall && ballSpeed < 6.0f && fabs(curBall.coords[0] - goalPos.coords[0]) < 7.5f &&
+        fabs(curBall.coords[1]) < 6.0f) {
+      targetPos = curBall;
+      direction = targetPos - player->GetPosition();
+      velocity = sprintVelocity;
+      direction.Normalize(player->GetDirectionVec());
+      return;
+    }
+
     CalculateIfBallIsBoundForGoal(mentalImage);
 
     if (!IsBallBoundForGoal()) {
@@ -125,10 +138,12 @@ void GoalieDefaultStrategy::RequestInput(const MentalImage* mentalImage, Vector3
           }
 
           // PES 5/6: keeper only charges when they have a meaningful positional advantage.
-          // Raising to 2.0m (was 1.0m) prevents reckless rushing on tight 50/50s.
-          if (mateToThresholdDistance > oppToThresholdDistance + 2.0f) {  // come out, brave keeper!
+          // S19 GK 1-on-1 sharpens closing speed and threshold judgement on breakaways.
+          const float advantageLead =
+              CastPlayer()->HasSkillCard(SkillCard::S19_GkOneOnOne) ? 1.35f : 2.0f;
+          if (mateToThresholdDistance > oppToThresholdDistance + advantageLead) {  // come out, brave keeper!
 
-            awayFromGoalBias = 1.0f;
+            awayFromGoalBias = CastPlayer()->HasSkillCard(SkillCard::S19_GkOneOnOne) ? 1.0f : 0.96f;
 
             // the amount of 'come out bias' is related to how dangerous the opponent's closest mate
             // is if they are to receive the ball. basically, the same as the above code, but with

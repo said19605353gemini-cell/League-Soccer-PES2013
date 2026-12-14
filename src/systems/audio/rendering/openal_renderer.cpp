@@ -113,6 +113,15 @@ void OpenALRenderer::PlayAudioSoundBuffer(int audioSoundBufferID) {
   }
 }
 
+void OpenALRenderer::StopAudioSoundBuffer(int audioSoundBufferID) {
+  auto iter = bufferSourceMapping.find(audioSoundBufferID);
+  if (iter != bufferSourceMapping.end()) {
+    alSourcei(iter->second, AL_LOOPING, AL_FALSE);
+    alSourcef(iter->second, AL_GAIN, 0.0f);
+    alSourceStop(iter->second);
+  }
+}
+
 void OpenALRenderer::SetListenerParameters(const Vector3& position, const Vector3& velocity,
                                            const Quaternion& orientation) {
   ALfloat listenerPos[] = {position.coords[0], position.coords[1], position.coords[2]};

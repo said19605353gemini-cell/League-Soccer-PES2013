@@ -1,7 +1,11 @@
 #ifndef _HPP_MENUSCENE
 #define _HPP_MENUSCENE
 
+#include <string>
+#include <vector>
+
 #include "managers/environmentmanager.hpp"
+#include "scene/objects/audioreceiver.hpp"
 #include "scene/objects/camera.hpp"
 #include "scene/objects/geometry.hpp"
 #include "scene/objects/light.hpp"
@@ -37,14 +41,34 @@ public:
   void PlayClickSound();
   void PlayHoverSound();
 
+  void NextTrack();
+  std::string GetCurrentTrackTitle() const;
+  int GetCurrentTrackIndex() const { return currentTrackIndex; }
+  int GetTrackCount() const { return static_cast<int>(playlist.size()); }
+  unsigned long GetTrackElapsedMs() const;
+
 protected:
+  struct MenuTrackEntry {
+    std::string path;
+    std::string title;
+    unsigned long duration_ms = 24000;
+  };
+
+  void StartTrack(int index);
+
   boost::intrusive_ptr<Node> containerNode;
   boost::intrusive_ptr<Camera> camera;
   boost::intrusive_ptr<Light> mainLight;
   boost::intrusive_ptr<Geometry> geom;
 
+  boost::intrusive_ptr<AudioReceiver> audioReceiver;
   boost::intrusive_ptr<Sound> clickSound;
   boost::intrusive_ptr<Sound> hoverSound;
+  boost::intrusive_ptr<Sound> menuMusic;
+  float menuMusicGain = 0.0f;
+  std::vector<MenuTrackEntry> playlist;
+  int currentTrackIndex = 0;
+  unsigned long trackStarted_ms = 0;
 
   boost::intrusive_ptr<Light> hoverLights[3];
   Vector3 hoverLightPosition;

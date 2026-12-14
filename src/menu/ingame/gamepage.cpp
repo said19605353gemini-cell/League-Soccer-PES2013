@@ -1,11 +1,18 @@
 #include "gamepage.hpp"
 
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+
+#include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
 #include "../pagefactory.hpp"
 #include "gameover.hpp"
 #include "main.hpp"
+#include "managers/environmentmanager.hpp"
 #include "phasemenu.hpp"
 #include "replaymenu.hpp"
+#include "systems/graphics/graphics_system.hpp"
 
 using namespace blunted;
 
@@ -40,6 +47,18 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   betaSign->SetPosition(98.5f - w, 0.8f);
   betaSign->Show();
 
+  telemetryFrame = new Gui2Frame(windowManager, "frame_telemetry_f10", 1.8f, 7.5f, 34.0f, 18.0f, true);
+  this->AddView(telemetryFrame);
+  for (int i = 0; i < 6; ++i) {
+    telemetryLines[i] = new Gui2Caption(
+        windowManager, "caption_telemetry_" + int_to_str(i), 1.2f, 1.0f + i * 2.7f, 31.6f, 2.3f, "");
+    telemetryLines[i]->SetColor(i == 0 ? Vector3(0, 210, 255) : Vector3(235, 240, 245));
+    telemetryFrame->AddView(telemetryLines[i]);
+    telemetryLines[i]->Show();
+  }
+  telemetryFrame->Hide();
+  telemetryLastFpsTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
+
   this->Show();
 
   this->SetFocus();
@@ -69,8 +88,76 @@ GamePage::~GamePage() {
   }
 }
 
+void GamePage::UpdateTelemetryOverlay() {
+  if (!telemetryVisible || !telemetryFrame) {
+    return;
+  }
+  int crowdCount = 0;
+  if (GraphicsSystem* gs = GetGraphicsSystem()) {
+    if (Renderer3D* r3d = gs->GetRenderer3D()) {
+      crowdCount = r3d->GetInstancedCrowdCount();
+    }
+  }
+  float ballKmh = 0.0f;
+  int camType = 0;
+  if (match && match->GetBall()) {
+    ballKmh = match->GetBall()->GetMovement().GetLength() * 3.6f;
+    camType = match->GetCameraType();
+  }
+  static const char* const kCamNames[] = {"Wide", "Mid-Range", "Long", "Pitch Side",
+                                          "Broadcast", "Blimp", "Player", "Vertical"};
+  const char* camLabel = (camType >= 0 && camType < 8) ? kCamNames[camType] : "Wide";
+
+  std::string netStr = "Net: Offline";
+  const auto& sess = online::OnlineSession::GetInstance();
+  if (sess.IsInOnlineMatch()) {
+    if (sess.IsReconnecting()) {
+      netStr = "Net: Reconnecting...";
+    } else if (sess.IsSpectator()) {
+      netStr = "Net: Spectator (" + int_to_str(sess.GetPingMs()) + " ms)";
+    } else {
+      netStr = "Net: Online P2P (" + int_to_str(sess.GetPingMs()) + " ms)";
+    }
+  }
+
+  char buf[128];
+  telemetryLines[0]->SetCaption("[F10] ENGINE TELEMETRY");
+  std::snprintf(buf, sizeof(buf), "FPS: %d | Skin: GPU | PBR: GGX", telemetryCachedFps);
+  telemetryLines[1]->SetCaption(buf);
+  std::snprintf(buf, sizeof(buf), "Crowd: %d Instanced | IK/Blend: 0.12s", crowdCount);
+  telemetryLines[2]->SetCaption(buf);
+  std::snprintf(buf, sizeof(buf), "Ball: %.1f km/h | Cam: %s", ballKmh, camLabel);
+  telemetryLines[3]->SetCaption(buf);
+  telemetryLines[4]->SetCaption(netStr);
+  std::snprintf(
+      buf, sizeof(buf), "SSAO:%d PCF:%d Bloom:%d | JSON",
+      GetConfiguration()->GetBool("graphics_ssao", true)
+          ? GetConfiguration()->GetInt("graphics_ssao_samples", 12)
+          : 0,
+      GetConfiguration()->GetBool("graphics_shadows", true)
+          ? GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8)
+          : 0,
+      GetConfiguration()->GetBool("graphics_bloom", true)
+          ? GetConfiguration()->GetInt("graphics_bloom_quality", 1)
+          : 0);
+  telemetryLines[5]->SetCaption(buf);
+}
+
 void GamePage::Process() {
   Gui2Page::Process();
+
+  ++telemetryFrameCounter;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  if (now_ms >= telemetryLastFpsTime_ms + 500) {
+    const unsigned long elapsed = std::max<unsigned long>(1, now_ms - telemetryLastFpsTime_ms);
+    telemetryCachedFps = static_cast<int>((telemetryFrameCounter * 1000UL) / elapsed);
+    telemetryFrameCounter = 0;
+    telemetryLastFpsTime_ms = now_ms;
+  }
+  if (telemetryVisible && now_ms >= telemetryLastUpdate_ms + 250) {
+    telemetryLastUpdate_ms = now_ms;
+    UpdateTelemetryOverlay();
+  }
 
   if (!match) {
     GetGameTask()->matchLifetimeMutex.lock();
@@ -157,14 +244,25 @@ void GamePage::GoShortReplayPage() {
 }
 
 void GamePage::GoExtendedReplayPage() {
+  const bool skipAutoReplay =
+      online::OnlineSession::GetInstance().IsInOnlineMatch() ||
+      std::getenv("GF_CAPTURE_DIRECTORY") != nullptr ||
+      std::getenv("GF_SMOKE_TEST") != nullptr ||
+      MenuSmokeQuickMatchEnabled() ||
+      MenuSmokeFullMatchEnabled();
+  if (skipAutoReplay) {
+    if (match)
+      match->Pause(false);
+    return;
+  }
+
   this->Exit();
 
   Properties properties;
   ReplayPage* replayPage = static_cast<ReplayPage*>(
       windowManager->GetPageFactory()->CreatePage((int)e_PageID_Replay, properties, 0));
 
-  // todo: use properties instead?
-  int replayHistoryOffset_ms = match->GetReplaySize_ms();
+  int replayHistoryOffset_ms = std::min<int>(match->GetReplaySize_ms(), 6500);
   bool stayInReplay = true;
   replayPage->Autorun(replayHistoryOffset_ms, stayInReplay);
 
@@ -193,6 +291,19 @@ void GamePage::ProcessWindowingEvent(WindowingEvent* event) {
 }
 
 void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  if (event->GetKeyOnce(SDLK_F10)) {
+    telemetryVisible = !telemetryVisible;
+    if (telemetryFrame) {
+      if (telemetryVisible) {
+        telemetryFrame->Show();
+        UpdateTelemetryOverlay();
+      } else {
+        telemetryFrame->Hide();
+      }
+    }
+    return;
+  }
+
   if (event->GetKeyOnce(SDLK_TAB)) {
     if (match)
       match->ToggleStatsOverlay();

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "profiles": {
+    "0": {
+      "name": "Wide",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "1": {
+      "name": "Mid-Range",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "2": {
+      "name": "Long",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "3": {
+      "name": "Pitch Side",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "4": {
+      "name": "Live Broadcast",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "5": {
+      "name": "Blimp",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "6": {
+      "name": "Player",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    },
+    "7": {
+      "name": "Vertical",
+      "zoomMult": 1.0,
+      "heightOffset": 0.0,
+      "fovOffset": 0.0,
+      "angleScale": 1.0
+    }
+  }
+}
+

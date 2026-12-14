@@ -1,13 +1,12 @@
 #ifndef _HPP_MENU_INGAME
 #define _HPP_MENU_INGAME
 
+#include <string>
+#include <vector>
+
 #include "../../onthepitch/match.hpp"
 #include "../cameramenu.hpp"
-#include "utils/gui2/widgets/button.hpp"
-#include "utils/gui2/widgets/frame.hpp"
-#include "utils/gui2/widgets/grid.hpp"
-#include "utils/gui2/widgets/menu.hpp"
-#include "utils/gui2/widgets/root.hpp"
+#include "utils/gui2/widgets/image.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
 using namespace blunted;
@@ -27,13 +26,30 @@ public:
   void GoPreQuit();
   void GoSetPieceEditor();
 
-  virtual void ProcessWindowingEvent(WindowingEvent* event);
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
 
 protected:
-  // Unpauses, first rebuilding human players if a gamepad was unplugged.
+  struct MenuRowHit {
+    float x, y, w, h;
+    int idx = 0;
+  };
+
+  void RenderCanvas();
+  void ActivateItem(int idx);
   void ResumeMatch();
 
   int teamID;  // team that activated the ingame menu
+  Gui2Image* canvas = nullptr;
+  std::vector<MenuRowHit> rowHits;
+  int selectedRow = 0;
+  int hoveredRow = -1;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
+  bool disconnectNotice = false;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
 };
 
 class PreQuitPage : public Gui2Page {

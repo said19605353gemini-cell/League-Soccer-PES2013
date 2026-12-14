@@ -1,0 +1,18 @@
+#include <gtest/gtest.h>
+
+#include "utils/gui2/events.hpp"
+
+TEST(Gui2EventsTest, WindowingEventTabNextAndPrevFlags) {
+  blunted::WindowingEvent evNext;
+  EXPECT_FALSE(evNext.IsTabNext());
+  EXPECT_FALSE(evNext.IsTabPrev());
+  evNext.SetTabNext();
+  EXPECT_TRUE(evNext.IsTabNext());
+  EXPECT_FALSE(evNext.IsTabPrev());
+
+  blunted::WindowingEvent evPrev;
+  evPrev.SetTabPrev();
+  EXPECT_FALSE(evPrev.IsTabNext());
+  EXPECT_TRUE(evPrev.IsTabPrev());
+}
+

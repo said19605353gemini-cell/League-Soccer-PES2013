@@ -1,4 +1,7 @@
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
 
 #include "../../../main.hpp"
 #include "../../AIsupport/AIfunctions.hpp"
@@ -6,10 +9,91 @@
 #include "../../match.hpp"
 #include "../playerbase.hpp"
 #include "humanoid.hpp"
+#include "gltf_skinning.hpp"
+#include "humanoid_ik.hpp"
 #include "humanoid_utils.hpp"
+#include "loaders/gltfloader.hpp"
+#include "loaders/ktx2loader.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "scene/objectfactory.hpp"
 #include "utils/animationextensions/footballanimationextension.hpp"
+
+namespace {
+
+bool HasTextureStem(const std::string& ident, const char* expectedStem) {
+  std::string stem = std::filesystem::path(ident).stem().string();
+  std::transform(stem.begin(), stem.end(), stem.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return stem == expectedStem;
+}
+
+std::string ResolveAssetOrFallback(const std::string& relPath) {
+  const std::string resolved = ResolveImagePathWithKtx2(relPath);
+  return resolved.empty() ? relPath : resolved;
+}
+
+Material ResolveGltfPrimitiveMaterial(const GltfPrimitive& prim,
+                                      const std::vector<MaterializedTriangleMesh>& existingMeshes,
+                                      const std::string& kitIdentString) {
+  auto findStem = [&](const std::string& ident) -> std::string {
+    std::string stem = std::filesystem::path(ident).stem().string();
+    std::transform(stem.begin(), stem.end(), stem.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return stem;
+  };
+
+  if (prim.materialName == "kit") {
+    for (const auto& tm : existingMeshes) {
+      if ((tm.material.normalTexture &&
+           findStem(tm.material.normalTexture->GetIdentString()) == "kit_uvwnormal") ||
+          (tm.material.diffuseTexture &&
+           tm.material.diffuseTexture->GetIdentString() == kitIdentString)) {
+        return tm.material;
+      }
+    }
+  } else if (prim.materialName == "arm" || prim.materialName == "knee") {
+    const std::string wantNormal = (prim.materialName == "arm") ? "arm_normal" : "knee_normal";
+    for (const auto& tm : existingMeshes) {
+      if (tm.material.normalTexture &&
+          findStem(tm.material.normalTexture->GetIdentString()) == wantNormal) {
+        return tm.material;
+      }
+    }
+  } else if (prim.materialName == "shoe" || prim.materialName == "shoe_sole") {
+    for (const auto& tm : existingMeshes) {
+      if (tm.material.diffuseTexture &&
+          findStem(tm.material.diffuseTexture->GetIdentString()) == prim.materialName) {
+        return tm.material;
+      }
+    }
+  } else if (prim.materialName == "skin") {
+    for (const auto& tm : existingMeshes) {
+      if (tm.material.diffuseTexture && !tm.material.normalTexture) {
+        const std::string stem = findStem(tm.material.diffuseTexture->GetIdentString());
+        if (stem != "shoe" && stem != "shoe_sole" && stem != "kit_template") {
+          return tm.material;
+        }
+      }
+    }
+  }
+
+  Material fallback;
+  fallback.shininess = prim.shininess;
+  fallback.specular_amount = prim.specularAmount;
+  if (!prim.diffuseTexture.empty()) {
+    fallback.diffuseTexture = ResourceManagerPool::GetInstance()
+                                  .GetManager<Surface>(e_ResourceType_Surface)
+                                  ->Fetch(prim.diffuseTexture, true, true);
+  }
+  if (!prim.normalTexture.empty()) {
+    fallback.normalTexture = ResourceManagerPool::GetInstance()
+                                 .GetManager<Surface>(e_ResourceType_Surface)
+                                 ->Fetch(prim.normalTexture, true, true);
+  }
+  return fallback;
+}
+
+}  // namespace
 
 const float bodyRotationSmoothingFactor = 1.0f;
 const float bodyRotationSmoothingMaxAngle = 0.25f * pi;
@@ -110,12 +194,32 @@ HumanoidBase::HumanoidBase(PlayerBase* player, Match* match,
   humanoidNode = bla;
   humanoidNode->SetLocalMode(e_LocalMode_Absolute);
 
-  boost::intrusive_ptr<Resource<Surface>> skin;
-  skin = ResourceManagerPool::GetInstance()
-             .GetManager<Surface>(e_ResourceType_Surface)
-             ->Fetch("media/objects/players/textures/skin0" +
-                         int_to_str(player->GetPlayerData()->GetSkinColor()) + ".png",
-                     true, true);
+  const int skinColor = std::max(1, std::min(4, player->GetPlayerData()->GetSkinColor()));
+  const std::string skinRelPath = ResolveAssetOrFallback(
+      "media/objects/players/textures/skin0" + int_to_str(skinColor) + ".png");
+  boost::intrusive_ptr<Resource<Surface>> skin =
+      ResourceManagerPool::GetInstance()
+          .GetManager<Surface>(e_ResourceType_Surface)
+          ->Fetch(skinRelPath, true, true);
+
+  static const char* const kFaceStyles[] = {"clean", "stubble", "beard", "goatee"};
+  const int dbId = player->GetPlayerData()->GetDatabaseID();
+  const char* faceStyle = kFaceStyles[std::abs(dbId) % 4];
+  const std::string faceRelPath = ResolveImagePathWithKtx2(
+      "media/objects/players/textures/faces/face0" + int_to_str(skinColor) + "_" + faceStyle +
+      ".png");
+  const std::string fallbackFaceRelPath = ResolveImagePathWithKtx2(
+      "media/objects/players/textures/faces/face0" + int_to_str(skinColor) + "_clean.png");
+  boost::intrusive_ptr<Resource<Surface>> face = skin;
+  if (!faceRelPath.empty()) {
+    face = ResourceManagerPool::GetInstance()
+               .GetManager<Surface>(e_ResourceType_Surface)
+               ->Fetch(faceRelPath, true, true);
+  } else if (!fallbackFaceRelPath.empty()) {
+    face = ResourceManagerPool::GetInstance()
+               .GetManager<Surface>(e_ResourceType_Surface)
+               ->Fetch(fallbackFaceRelPath, true, true);
+  }
 
   boost::intrusive_ptr<Node> bla2(
       new Node(*fullbodySourceNode.get(), int_to_str(player->GetID()), GetScene3D()));
@@ -126,13 +230,18 @@ HumanoidBase::HumanoidBase(PlayerBase* player, Match* match,
   boost::intrusive_ptr<Resource<GeometryData>> bodyGeom =
       boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))->GetGeometryData();
   bodyGeom->resourceMutex.lock();
+  std::string detectedKitIdent;
   std::vector<MaterializedTriangleMesh>& tmesh = bodyGeom->GetResource()->GetTriangleMeshesRef();
   for (unsigned int i = 0; i < tmesh.size(); i++) {
     if (tmesh.at(i).material.diffuseTexture != boost::intrusive_ptr<Resource<Surface>>()) {
-      if (tmesh.at(i).material.diffuseTexture->GetIdentString() == "skin.jpg") {
-        tmesh.at(i).material.diffuseTexture = skin;
+      const std::string ident = tmesh.at(i).material.diffuseTexture->GetIdentString();
+      if (HasTextureStem(ident, "skin")) {
+        // The head sub-mesh has no normal map (arm and knee both carry normal maps).
+        tmesh.at(i).material.diffuseTexture = !tmesh.at(i).material.normalTexture ? face : skin;
         tmesh.at(i).material.specular_amount = 0.002f;
         tmesh.at(i).material.shininess = 0.2f;
+      } else if (detectedKitIdent.empty() && HasTextureStem(ident, "kit_template")) {
+        detectedKitIdent = ident;
       }
     }
   }
@@ -140,7 +249,7 @@ HumanoidBase::HumanoidBase(PlayerBase* player, Match* match,
 
   boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))->OnUpdateGeometryData();
 
-  kitDiffuseTextureIdentString = "kit_template.png";
+  kitDiffuseTextureIdentString = detectedKitIdent.empty() ? "kit_template.ktx2" : detectedKitIdent;
   SetKit(kit);
 
   scene3D = GetScene3D();
@@ -167,12 +276,12 @@ HumanoidBase::HumanoidBase(PlayerBase* player, Match* match,
   hairStyle->SetGeometryData(geometry);
   fullbodyTargetNode->AddObject(hairStyle);
 
+  const std::string hairRelPath = ResolveAssetOrFallback(
+      "media/objects/players/textures/hair/" + player->GetPlayerData()->GetHairColor() + ".png");
   boost::intrusive_ptr<Resource<Surface>> hairTexture;
   hairTexture = ResourceManagerPool::GetInstance()
                     .GetManager<Surface>(e_ResourceType_Surface)
-                    ->Fetch("media/objects/players/textures/hair/" +
-                                player->GetPlayerData()->GetHairColor() + ".png",
-                            true, true);
+                    ->Fetch(hairRelPath, true, true);
 
   std::vector<MaterializedTriangleMesh>& hairtmesh =
       hairStyle->GetGeometryData()->GetResource()->GetTriangleMeshesRef();
@@ -252,6 +361,142 @@ void HumanoidBase::PrepareFullbodyModel(std::map<Vector3, Vector3>& colorCoords)
     joint.node = jointsVec[i];
     joint.origPos = jointsVec[i]->GetDerivedPosition();
     joints.push_back(joint);
+  }
+  {
+    std::vector<std::string> ikNames;
+    ikNames.reserve(jointsVec.size());
+    for (unsigned int i = 0; i < jointsVec.size(); ++i) {
+      ikNames.push_back(jointsVec[i]->GetName());
+    }
+    ikIndices = BuildHumanoidIKIndices(ikNames);
+  }
+
+  // Try glTF 2.0 + GPU vertex shader skinning path first (with retargeting bridge).
+  const GltfModel* gltfModel = GetCachedGlbModel("media/objects/players/models/fullbody.glb");
+  if (gltfModel && !gltfModel->primitives.empty() && !gltfModel->skin.jointNames.empty()) {
+    std::vector<std::string> engineJointNames;
+    engineJointNames.reserve(jointsVec.size());
+    std::vector<Quaternion> invBaseRot(jointsVec.size());
+    for (unsigned int i = 0; i < jointsVec.size(); i++) {
+      engineJointNames.push_back(jointsVec[i]->GetName());
+      invBaseRot[i] = jointsVec[i]->GetDerivedRotation().GetInverse().GetNormalized();
+    }
+    gltfJointRetargetMap = BuildRetargetMap(gltfModel->skin.jointNames, engineJointNames);
+
+    Animation* straightAnim = new Animation();
+    straightAnim->Load("media/animations/straight.anim.util");
+    animApplyBuffer.anim = straightAnim;
+    animApplyBuffer.anim->Apply(nodeMap, animApplyBuffer.frameNum, 0, animApplyBuffer.smooth,
+                                animApplyBuffer.smoothFactor, animApplyBuffer.position,
+                                animApplyBuffer.orientation, animApplyBuffer.offsets, 0, false,
+                                true);
+
+    std::vector<Vector3> straightPos(jointsVec.size());
+    for (unsigned int i = 0; i < jointsVec.size(); i++) {
+      straightPos[i] = jointsVec[i]->GetDerivedPosition();
+      joints[i].position = straightPos[i];
+    }
+
+    boost::intrusive_ptr<Geometry> fullbodyGeom =
+        boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"));
+    boost::intrusive_ptr<Resource<GeometryData>> fullbodyGeometryData =
+        fullbodyGeom->GetGeometryData();
+    fullbodyGeometryData->resourceMutex.lock();
+    std::vector<MaterializedTriangleMesh>& tmeshRef =
+        fullbodyGeometryData->GetResource()->GetTriangleMeshesRef();
+    const std::vector<MaterializedTriangleMesh> templateMeshes = tmeshRef;
+
+    std::vector<MaterializedTriangleMesh> gpuMeshes;
+    gpuMeshes.reserve(gltfModel->primitives.size());
+    const int elemCount = GetTriangleMeshElementCount();
+
+    for (const GltfPrimitive& prim : gltfModel->primitives) {
+      const size_t vcount = prim.positions.size();
+      if (vcount == 0 || prim.indices.empty())
+        continue;
+
+      MaterializedTriangleMesh mesh;
+      mesh.material =
+          ResolveGltfPrimitiveMaterial(prim, templateMeshes, kitDiffuseTextureIdentString);
+      mesh.verticesDataSize = static_cast<int>(vcount * 3 * elemCount);
+      mesh.vertices = new float[mesh.verticesDataSize];
+      const size_t elemStride = vcount * 3;
+
+      mesh.skinJoints.resize(vcount * 4, 0.0f);
+      mesh.skinWeights.resize(vcount * 4, 0.0f);
+
+      for (size_t v = 0; v < vcount; ++v) {
+        Vector3 resPos(0.0f);
+        Vector3 resNrm(0.0f);
+        Vector3 resTan(0.0f);
+        Vector3 resBit(0.0f);
+
+        const Vector3 vBase = prim.positions[v] * zMultiplier;
+        for (int b = 0; b < 4; ++b) {
+          const float w = prim.weights[v][b];
+          mesh.skinJoints[v * 4 + b] = static_cast<float>(prim.joints[v][b]);
+          mesh.skinWeights[v * 4 + b] = w;
+          if (w <= 1e-6f)
+            continue;
+          const size_t gltfJ = prim.joints[v][b];
+          const int ej = gltfJ < gltfJointRetargetMap.size() ? gltfJointRetargetMap[gltfJ] : 0;
+
+          Vector3 pPart = vBase - joints[ej].origPos * zMultiplier;
+          pPart.Rotate(invBaseRot[ej]);
+          pPart += straightPos[ej] * zMultiplier;
+          resPos += pPart * w;
+
+          Vector3 nPart = prim.normals[v];
+          nPart.Rotate(invBaseRot[ej]);
+          resNrm += nPart * w;
+
+          Vector3 tPart = prim.tangents[v];
+          tPart.Rotate(invBaseRot[ej]);
+          resTan += tPart * w;
+
+          Vector3 bPart = prim.bitangents[v];
+          bPart.Rotate(invBaseRot[ej]);
+          resBit += bPart * w;
+        }
+        resNrm.Normalize(Vector3(0, 0, 1));
+        resTan.Normalize(Vector3(1, 0, 0));
+        resBit.Normalize(Vector3(0, 1, 0));
+
+        const size_t vOff = v * 3;
+        memcpy(&mesh.vertices[0 * elemStride + vOff], resPos.coords, 3 * sizeof(float));
+        memcpy(&mesh.vertices[1 * elemStride + vOff], resNrm.coords, 3 * sizeof(float));
+        memcpy(&mesh.vertices[2 * elemStride + vOff], prim.texcoords[v].coords, 3 * sizeof(float));
+        memcpy(&mesh.vertices[3 * elemStride + vOff], resTan.coords, 3 * sizeof(float));
+        memcpy(&mesh.vertices[4 * elemStride + vOff], resBit.coords, 3 * sizeof(float));
+      }
+
+      mesh.indices.assign(prim.indices.begin(), prim.indices.end());
+      gpuMeshes.push_back(std::move(mesh));
+    }
+
+    for (auto& oldMesh : tmeshRef) {
+      delete[] oldMesh.vertices;
+    }
+    tmeshRef = std::move(gpuMeshes);
+    fullbodySubgeomCount = static_cast<unsigned int>(tmeshRef.size());
+    fullbodyGeometryData->GetResource()->SetDynamic(false);
+    fullbodyGeometryData->resourceMutex.unlock();
+
+    // Sync rest poses and orientations cleanly onto straight.anim.util before GPU upload.
+    for (unsigned int i = 0; i < joints.size(); i++) {
+      joints[i].origPos = straightPos[i];
+      joints[i].position = straightPos[i];
+      joints[i].orientation = Quaternion(QUATERNION_IDENTITY);
+    }
+
+    gpuSkinMatrices.resize(gltfJointRetargetMap.size());
+    usesGpuSkinning = true;
+    fullbodyGeom->OnUpdateGeometryData(true);
+    UpdateFullbodyModel(false);
+
+    delete straightAnim;
+    delete baseAnim;
+    return;
   }
 
   boost::intrusive_ptr<Resource<GeometryData>> fullbodyGeometryData =
@@ -440,13 +685,60 @@ void HumanoidBase::PrepareFullbodyModel(std::map<Vector3, Vector3>& colorCoords)
 }
 
 void HumanoidBase::UpdateFullbodyNodes() {
-  Vector3 previousFullbodyOffset = fullbodyOffset;
   fullbodyOffset = humanoidNode->GetPosition().Get2D();
   fullbodyNode->SetPosition(fullbodyOffset);
 
+  std::vector<IKPoseJoint> pose(joints.size());
   for (unsigned int i = 0; i < joints.size(); i++) {
-    joints[i].orientation = joints[i].node->GetDerivedRotation();
-    joints[i].position = joints[i].node->GetDerivedPosition() - fullbodyOffset;
+    pose[i].orientation = joints[i].node->GetDerivedRotation();
+    pose[i].position = joints[i].node->GetDerivedPosition() - fullbodyOffset;
+  }
+
+  // Smooth 0.12s animation cross-fade blending + procedural IK passes
+  const unsigned long snap_ms = fetchedbuf_animApplyBuffer.snapshotTime_ms;
+  if (fetchedbuf_animApplyBuffer.anim != lastBlendedAnim) {
+    if (lastBlendedAnim != nullptr && prevFinalPose.size() == pose.size()) {
+      blendFromPose = prevFinalPose;
+      animBlendElapsed_ms = 0;
+    } else {
+      animBlendElapsed_ms = 120;
+    }
+    lastBlendedAnim = fetchedbuf_animApplyBuffer.anim;
+    lastBlendTimestamp_ms = snap_ms;
+  }
+  unsigned long dt_ms = 0;
+  if (snap_ms < lastBlendTimestamp_ms) {
+    animBlendElapsed_ms = 120;
+  } else {
+    dt_ms = std::min<unsigned long>(snap_ms - lastBlendTimestamp_ms, 50);
+  }
+  lastBlendTimestamp_ms = snap_ms;
+  if (animBlendElapsed_ms < 120 && blendFromPose.size() == pose.size()) {
+    animBlendElapsed_ms = std::min<unsigned long>(120, animBlendElapsed_ms + dt_ms);
+    const float rawT = static_cast<float>(animBlendElapsed_ms) / 120.0f;
+    const float smoothT = rawT * rawT * (3.0f - 2.0f * rawT);
+    CrossFadePose(pose, blendFromPose, smoothT);
+  }
+
+  ApplyFootGroundingIK(pose, ikIndices, 0.0f);
+  if (match && match->GetBall()) {
+    const Vector3 relBall = match->GetBall()->Predict(0) - fullbodyOffset;
+    bool isKicking = false;
+    if (fetchedbuf_animApplyBuffer.anim) {
+      const std::string& animName = fetchedbuf_animApplyBuffer.anim->GetName();
+      isKicking = (animName.find("shoot") != std::string::npos ||
+                   animName.find("pass") != std::string::npos ||
+                   animName.find("kick") != std::string::npos);
+    }
+    ApplyBallStrikeIK(pose, ikIndices, relBall, isKicking,
+                      spatialState.foot == e_Foot_Left, 0.45f);
+    ApplyHeadLookAtIK(pose, ikIndices, relBall, spatialState.bodyDirectionVec, 0.32f);
+  }
+
+  prevFinalPose = pose;
+  for (unsigned int i = 0; i < joints.size(); i++) {
+    joints[i].orientation = pose[i].orientation;
+    joints[i].position = pose[i].position;
   }
 
   // todo: something is wrong with the hairdo update logic, so just always update now
@@ -478,6 +770,21 @@ bool HumanoidBase::NeedsModelUpdate() {
 }
 
 void HumanoidBase::UpdateFullbodyModel(bool updateSrc) {
+  if (usesGpuSkinning && !updateSrc) {
+    const size_t count = gltfJointRetargetMap.size();
+    if (gpuSkinMatrices.size() != count) {
+      gpuSkinMatrices.resize(count);
+    }
+    for (size_t g = 0; g < count; ++g) {
+      const int ej = gltfJointRetargetMap[g];
+      gpuSkinMatrices[g] = ComputeSkinMatrix(joints[ej].origPos, joints[ej].position,
+                                             joints[ej].orientation, zMultiplier);
+    }
+    boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))
+        ->SetSkinMatrices(gpuSkinMatrices);
+    return;
+  }
+
   int uploadVertices = true;
   int uploadNormals = true;
   int uploadTangents = true;
@@ -1185,9 +1492,12 @@ void HumanoidBase::SetKit(boost::intrusive_ptr<Resource<Surface>> newKit) {
   std::vector<MaterializedTriangleMesh>& tmesh = bodyGeom->GetResource()->GetTriangleMeshesRef();
 
   if (newKit != boost::intrusive_ptr<Resource<Surface>>()) {
+    const bool matchingTemplate = HasTextureStem(kitDiffuseTextureIdentString, "kit_template");
     for (unsigned int i = 0; i < tmesh.size(); i++) {
       if (tmesh.at(i).material.diffuseTexture != boost::intrusive_ptr<Resource<Surface>>()) {
-        if (tmesh.at(i).material.diffuseTexture->GetIdentString() == kitDiffuseTextureIdentString) {
+        const std::string ident = tmesh.at(i).material.diffuseTexture->GetIdentString();
+        if (ident == kitDiffuseTextureIdentString ||
+            (matchingTemplate && HasTextureStem(ident, "kit_template"))) {
           tmesh.at(i).material.diffuseTexture = newKit;
           tmesh.at(i).material.specular_amount = 0.01f;  // 0.02f;//0.033f;//0.01f;
           tmesh.at(i).material.shininess = 0.01f;        // 0.005f;
@@ -2434,6 +2744,16 @@ Vector3 HumanoidBase::CalculatePhysicsVector(Animation* anim, bool useDesiredMov
                    0.8f;
     bonus *=
         0.6f + 0.4f * player->GetStat("technical_ballcontrol");  // todo: shouldn't this be agility?
+    if (player->HasSkillCard(SkillCard::S04_SpeedMerchant) &&
+        adaptedDesiredMovement.GetLength() > walkSprintSwitch) {
+      bonus *= 1.32f;  // S04 Speed Merchant keeps turning agility at high sprint velocity
+    }
+    if (player->HasSkillCard(SkillCard::S06_ShoulderFeint) ||
+        player->HasSkillCard(SkillCard::S07_TurningSkills) ||
+        player->HasSkillCard(SkillCard::S08_FlipFlap) ||
+        player->HasSkillCard(SkillCard::S12_SideStepping)) {
+      bonus *= 1.20f;  // skill dribble cards sharpen body-angle cuts
+    }
     maxAngleMod_underAnimAngle = 0.2f * pi * bonus;
     maxAngleMod_overAnimAngle = 0;
     maxAngleMod_straightAnimAngle = 0.1f * pi * bonus;
@@ -2543,6 +2863,9 @@ Vector3 HumanoidBase::CalculatePhysicsVector(Animation* anim, bool useDesiredMov
     float brakeBias = 0.8f;
     brakeBias *= (touch) ? 1.0f : 0.8f;
     brakeBias *= (1.0f - stat_agility * 0.2f);
+    if (player->HasSkillCard(SkillCard::S04_SpeedMerchant)) {
+      brakeBias *= 0.65f;
+    }
 
     Vector3 animOutgoingMovement = anim->GetOutgoingMovement();
     animOutgoingMovement.Rotate2D(toDesiredAngle_capped);
@@ -2574,6 +2897,14 @@ Vector3 HumanoidBase::CalculatePhysicsVector(Animation* anim, bool useDesiredMov
         (animType == "ballcontrol" || animType == "movement")) {
       lagExp = 1.4f - _cache_AgilityFactor * 0.8f;
       lagExp *= 1.2f - stat_agility * 0.4f;
+      if (player->HasSkillCard(SkillCard::S04_SpeedMerchant) &&
+          spatialState.floatVelocity > walkSprintSwitch) {
+        lagExp *= 0.82f;
+      }
+      if (player->HasSkillCard(SkillCard::S07_TurningSkills) ||
+          player->HasSkillCard(SkillCard::S12_SideStepping)) {
+        lagExp *= 0.86f;
+      }
       if (touch) {
         lagExp += -0.1f + clamp(difficultyFactor * 0.4f, 0.0f, 0.5f);
       } else {

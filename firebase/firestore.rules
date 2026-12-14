@@ -1,0 +1,197 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - username: string (1..32 chars)
+//   - usernameLower: string (1..32 chars)
+//   - accountType: string ("guest" | "member") [immutable]
+//   - createdAt: int (epoch ms) [immutable]
+//   - lastLoginAt: int (epoch ms)
+//   - wins: int (>= 0)
+//   - losses: int (>= 0)
+//   - draws: int (>= 0)
+//
+// Collection: usernames
+// Document ID: {usernameLower} (normalized lowercase member handle)
+// Fields:
+//   - uid: string (creator Firebase Auth UID)
+//   - username: string (3..24 chars)
+//   - createdAt: int (epoch ms)
+//
+// Collection: rooms
+// Document ID: {roomId}
+// Fields:
+//   - roomId: string (1..64) [immutable]
+//   - roomKey: string (3..16, e.g. LS-XXXXXX) [immutable]
+//   - roomName: string (1..48)
+//   - version: string (1..24) [immutable]
+//   - hasPassword: bool
+//   - passwordHash: string (0..128)
+//   - hostUid: string (1..128) [immutable]
+//   - hostName: string (1..32)
+//   - hostTeamId: int (0..100000)
+//   - hostEndpoint: string (0..64)
+//   - hostEosPuid: string (0..128)
+//   - eosLobbyId: string (0..128)
+//   - guestUid: string (0..128)
+//   - guestName: string (0..32)
+//   - guestTeamId: int (0..100000)
+//   - guestEndpoint: string (0..64)
+//   - guestEosPuid: string (0..128)
+//   - status: string ("waiting" | "in_match" | "closed")
+//   - createdAt: int (epoch ms) [immutable]
+//   - updatedAt: int (epoch ms)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------
+    // Shared Security Helpers
+    // ---------------------------------------------------------------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields) &&
+             fields.hasAll(request.resource.data.keys());
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ---------------------------------------------------------------
+    // Domain Validators
+    // ---------------------------------------------------------------
+    function isValidUserDoc(d) {
+      return hasOnlyAllowedFields([
+               'username', 'usernameLower', 'accountType',
+               'createdAt', 'lastLoginAt', 'wins', 'losses', 'draws'
+             ]) &&
+             isValidString(d.username, 1, 32) &&
+             isValidString(d.usernameLower, 1, 32) &&
+             (d.accountType == 'guest' || d.accountType == 'member') &&
+             d.createdAt is int && d.createdAt >= 0 &&
+             d.lastLoginAt is int && d.lastLoginAt >= 0 &&
+             d.wins is int && d.wins >= 0 &&
+             d.losses is int && d.losses >= 0 &&
+             d.draws is int && d.draws >= 0;
+    }
+
+    function isValidUsernameDoc(d) {
+      return hasOnlyAllowedFields(['uid', 'username', 'createdAt']) &&
+             d.uid == request.auth.uid &&
+             isValidString(d.username, 3, 24) &&
+             d.createdAt is int && d.createdAt >= 0;
+    }
+
+    function isValidRoomDoc(d) {
+      return hasOnlyAllowedFields([
+               'roomId', 'roomKey', 'roomName', 'version',
+               'hasPassword', 'passwordHash',
+               'hostUid', 'hostName', 'hostTeamId', 'hostEndpoint', 'hostEosPuid', 'eosLobbyId',
+               'guestUid', 'guestName', 'guestTeamId', 'guestEndpoint', 'guestEosPuid',
+               'status', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidString(d.roomId, 1, 64) &&
+             isValidString(d.roomKey, 3, 16) &&
+             isValidString(d.roomName, 1, 48) &&
+             isValidString(d.version, 1, 24) &&
+             d.hasPassword is bool &&
+             isValidString(d.passwordHash, 0, 128) &&
+             isValidString(d.hostUid, 1, 128) &&
+             isValidString(d.hostName, 1, 32) &&
+             d.hostTeamId is int && d.hostTeamId >= 0 && d.hostTeamId <= 100000 &&
+             isValidString(d.hostEndpoint, 0, 64) &&
+             isValidString(d.hostEosPuid, 0, 128) &&
+             isValidString(d.eosLobbyId, 0, 128) &&
+             isValidString(d.guestUid, 0, 128) &&
+             isValidString(d.guestName, 0, 32) &&
+             d.guestTeamId is int && d.guestTeamId >= 0 && d.guestTeamId <= 100000 &&
+             isValidString(d.guestEndpoint, 0, 64) &&
+             isValidString(d.guestEosPuid, 0, 128) &&
+             (d.status == 'waiting' || d.status == 'in_match' || d.status == 'closed') &&
+             d.createdAt is int && d.createdAt >= 0 &&
+             d.updatedAt is int && d.updatedAt >= 0;
+    }
+
+    // ---------------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid) && isValidUserDoc(request.resource.data);
+      allow update: if isOwner(uid) &&
+                       isValidUserDoc(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['accountType', 'createdAt']);
+      allow delete: if false;
+    }
+
+    match /usernames/{usernameLower} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isAuthenticated() &&
+                       !exists(/databases/$(database)/documents/usernames/$(usernameLower)) &&
+                       isValidUsernameDoc(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /rooms/{roomId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       request.resource.data.hostUid == request.auth.uid &&
+                       request.resource.data.status == 'waiting' &&
+                       request.resource.data.guestUid == '' &&
+                       isValidRoomDoc(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       isValidRoomDoc(request.resource.data) &&
+                       areImmutableFieldsUnchanged([
+                         'roomId', 'roomKey', 'version', 'hostUid', 'createdAt'
+                       ]) &&
+                       (
+                         resource.data.hostUid == request.auth.uid ||
+                         (
+                           resource.data.status == 'waiting' &&
+                           resource.data.guestUid == '' &&
+                           request.resource.data.guestUid == request.auth.uid &&
+                           areImmutableFieldsUnchanged([
+                             'roomName', 'hasPassword', 'passwordHash',
+                             'hostName', 'hostTeamId', 'hostEndpoint',
+                             'hostEosPuid', 'eosLobbyId', 'status'
+                           ])
+                         ) ||
+                         (
+                           resource.data.guestUid == request.auth.uid &&
+                           areImmutableFieldsUnchanged([
+                             'roomName', 'hasPassword', 'passwordHash',
+                             'hostName', 'hostTeamId', 'hostEndpoint',
+                             'hostEosPuid', 'eosLobbyId', 'status'
+                           ])
+                         )
+                       );
+      allow delete: if isAuthenticated() && resource.data.hostUid == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

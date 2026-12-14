@@ -22,8 +22,12 @@ uniform float contextY;
 
 uniform float ssaoStrength;
 uniform float ssaoRadius;
+uniform int ssaoSampleCount;
 
 uniform vec2 cameraClip;
+uniform vec3 skyAmbientColor;
+uniform vec3 groundAmbientColor;
+uniform float ambientIntensity;
 
 const int SSAO_kernelSize = 32; // don't make larger than this: 32 is hardcoded in source, so no more sample positions exist
 //uniform int SSAO_kernelSize; // won't work until glsl 4.3 or so.
@@ -125,64 +129,61 @@ void main(void) {
   vec3 worldPosition = GetWorldPosition(texCoord, depth);
 
   vec3 base = texture2D(map_albedo, texCoord).xyz;
+  vec3 normal = texture2D(map_normal, texCoord).xyz;
 
-  float brightness = 0.15f;//0.25f;
-
-  // blueish tint + brightness
-  vec3 baseDesaturated = vec3((base.r + base.g + base.b) / 3);
-  base = baseDesaturated * 0.7 + base * 0.3;
-  base *= vec3(0.9f, 1.0f, 1.2f) * brightness;
+  // Hemisphere ambient driven by Day/Sunset/Night & Weather presets + Fresnel sky sheen
+  vec3 baseDesaturated = vec3(dot(base, vec3(0.2125, 0.7154, 0.0721)));
+  vec3 ambientAlbedo = mix(baseDesaturated, base, 0.68);
+  float upFactor = clamp(normal.z * 0.5 + 0.5, 0.0, 1.0);
+  vec3 hemiAmbient = mix(groundAmbientColor, skyAmbientColor, upFactor) * ambientIntensity;
+  vec3 eyeNormal = normalize(vec3(viewMatrix * vec4(normal, 0.0f)));
+  vec3 eyePos = vec3(viewMatrix * vec4(worldPosition, 1.0f));
+  float skyFresnel = pow(clamp(1.0 - max(dot(eyeNormal, normalize(-eyePos)), 0.0), 0.0, 1.0), 3.0);
+  hemiAmbient += skyAmbientColor * (skyFresnel * ambientIntensity * 0.18);
+  base = ambientAlbedo * hemiAmbient;
 
   // screen space ambient occlusion
   // normal-oriented hemisphere method, (c) john chapman
   // http://john-chapman-graphics.blogspot.nl/2013/01/ssao-tutorial.html
 
-  vec2 noiseScale = vec2(contextWidth / 4.0f, contextHeight / 4.0f);
-  float SSAO_radius = ssaoRadius;
+  float SSAO = 1.0;
 
-  vec3 normal = texture2D(map_normal, texCoord).xyz;
-  float SSAO = 0.0;
+  if (ssaoStrength > 0.01f && ssaoSampleCount > 0) {
+    int activeSamples = clamp(ssaoSampleCount, 1, SSAO_kernelSize);
+    vec2 noiseScale = vec2(contextWidth / 4.0f, contextHeight / 4.0f);
+    float SSAO_radius = ssaoRadius;
+    float ssaoAccum = 0.0;
 
-  vec3 viewPosition = vec3(viewMatrix * vec4(worldPosition, 1.0f));
-  vec3 viewNormal = vec3(viewMatrix * vec4(normal, 0.0f));
+    vec3 viewPosition = vec3(viewMatrix * vec4(worldPosition, 1.0f));
+    vec3 viewNormal = vec3(viewMatrix * vec4(normal, 0.0f));
 
-  vec3 randomVec = -texture2D(map_noise, texCoord * noiseScale).xyz * 2.0f - 1.0f;
-  vec3 tangent = normalize(randomVec - viewNormal * dot(randomVec, viewNormal));
-  vec3 bitangent = cross(viewNormal, tangent);
-  mat3 tbn = mat3(tangent, bitangent, viewNormal);
+    vec3 randomVec = -texture2D(map_noise, texCoord * noiseScale).xyz * 2.0f - 1.0f;
+    vec3 tangent = normalize(randomVec - viewNormal * dot(randomVec, viewNormal));
+    vec3 bitangent = cross(viewNormal, tangent);
+    mat3 tbn = mat3(tangent, bitangent, viewNormal);
 
-  for (int i = 0; i < SSAO_kernelSize; ++i) {
+    for (int i = 0; i < activeSamples; ++i) {
+      vec3 sample = tbn * SSAO_kernel[i];
+      sample = viewPosition + sample * SSAO_radius;
 
-    // get sample position in viewspace coords
-    vec3 sample = tbn * SSAO_kernel[i];
-    sample = viewPosition + sample * SSAO_radius;
-    // sample.z darkens in the distance
-    //test += sample / (SSAO_kernelSize * 1.0f);
+      vec4 offset = projectionMatrix * vec4(sample, 1.0f);
+      offset.xy /= offset.w;
+      offset.xy = offset.xy * 0.5f + 0.5f;
 
-    // sample position to projection space
-    vec4 offset = projectionMatrix * vec4(sample, 1.0f);
-    offset.xy /= offset.w;
-    offset.xy = offset.xy * 0.5f + 0.5f;
+      float sampleDepth = texture(map_depth, offset.xy).x;
+      sampleDepth = cameraClip.y / (sampleDepth - cameraClip.x);
 
-    float sampleDepth = texture(map_depth, offset.xy).x;
-    // convert from non-linear [0..1] to linear [near .. far]
-    sampleDepth = cameraClip.y / (sampleDepth - cameraClip.x);
+      float rangeCheckFalloff =
+          clamp((SSAO_radius - abs(-viewPosition.z - sampleDepth) * 0.5f) / SSAO_radius, 0.0f, 1.0f);
+      float rangeCheckInside = sampleDepth < -sample.z ? 1.0f : 0.0f;
 
-    // falloff after radius
-    //float rangeCheckFalloff = abs(-viewPosition.z - sampleDepth) < SSAO_radius ? 1.0f : 0.0f;
-    float rangeCheckFalloff = clamp((SSAO_radius - abs(-viewPosition.z - sampleDepth) * 0.5f) / SSAO_radius, 0.0f, 1.0f); // gradual falloff version. * 0.4f == don't fall off all too gracefully; pow would be better (but slower!)
-    // if actual fragment's depth is behind sample position, do not count
-    float rangeCheckInside = sampleDepth < -sample.z ? 1.0f : 0.0f;
-
-    SSAO += rangeCheckFalloff * rangeCheckInside;
+      ssaoAccum += rangeCheckFalloff * rangeCheckInside;
+    }
+    ssaoAccum /= float(activeSamples);
+    SSAO = 1.0f - ssaoAccum;
+    SSAO = SSAO * ssaoStrength * 1.5f - 0.5f * ssaoStrength;
+    SSAO = clamp(SSAO, 0.0f, 1.0f);
   }
-  SSAO /= SSAO_kernelSize * 1.0f;
-  SSAO = 1.0f - SSAO;
-  //SSAO = SSAO * 2.0f - 1.0f; // exaggerate effect
-  SSAO = SSAO * ssaoStrength * 1.5f - 0.5f * ssaoStrength; // exaggerate effect
-  //SSAO *= SSAO; // exaggerate effect
-  SSAO = clamp(SSAO, 0.0f, 1.0f);
-  //SSAO = 1; //disable
 
 
   // self-illumination

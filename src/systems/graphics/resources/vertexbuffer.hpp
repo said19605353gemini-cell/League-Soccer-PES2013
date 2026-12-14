@@ -22,6 +22,7 @@ public:
 
   void SetTriangleMesh(float* vertices, unsigned int verticesDataSize,
                        const std::vector<unsigned int>& indices);
+  void SetSkinningData(const std::vector<float>& joints, const std::vector<float>& weights);
   void TriangleMeshWasUpdatedExternally(unsigned int verticesDataSize,
                                         const std::vector<unsigned int>& indices);
   VertexBufferID CreateOrUpdateVertexBuffer(Renderer3D* renderer3D, bool dynamicBuffer);
@@ -39,6 +40,9 @@ protected:
   float* vertices;
   int verticesDataSize;
   std::vector<unsigned int> indices;
+  std::vector<float> skinJoints;
+  std::vector<float> skinWeights;
+  bool skinningDirty;
   VertexBufferID vertexBufferID;
   int vertexCount;
   Renderer3D* renderer3D;

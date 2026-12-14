@@ -217,11 +217,12 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
         command.desiredVelocityFloat =
             inputVelocityFloat;  // this is so we can use sprint/dribble buttons as shot modifiers
 
-        // Classic PES 5/6 Chip Shot: L1 + Shoot
+        // Classic PES 5/6/2013 Chip Shot (L1) & Controlled Finesse Shot / Plaseli Sut (R2)
         if (hid->GetButton(e_ButtonFunction_Switch)) {
           command.modifier |= e_PlayerCommandModifier_Chip;
-        } else if (hid->GetButton(e_ButtonFunction_Dribble)) {
-          // Controlled shot: chip takes precedence when both modifiers are held.
+        } else if (hid->GetButton(e_ButtonFunction_Dribble) ||
+                   hid->GetButton(e_ButtonFunction_Special)) {
+          // Controlled finesse shot (R2 + Shot): chip takes precedence when both modifiers held.
           command.modifier |= e_PlayerCommandModifier_Finesse;
         }
 

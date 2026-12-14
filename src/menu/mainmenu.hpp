@@ -81,23 +81,42 @@ public:
   MainMenuPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~MainMenuPage();
 
+  virtual void OnGainFocus() {}
   virtual void Process();
+  virtual void ProcessWindowingEvent(WindowingEvent* event);
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event);
+
   void GoControllerSelect();
+  void GoOnline();
   void GoLeague();
   void GoCareerMode();
+  void GoAcademy();
   void GoSettings();
   void GoCredits();
   void GoOutro();
   bool GoImportDB();
-  // XX void Import_AgeValueStatsAdd(int age, int value);
-  // XX void Import_ProcessAgeValueStats();
-
-  virtual void ProcessWindowingEvent(WindowingEvent* event);
 
 protected:
-  Gui2Grid* grid;
+  struct MenuItemSpec {
+    std::string titleKey;
+    std::string descKey;
+    std::string iconPath;
+    int actionIndex = 0;
+  };
 
-  std::vector<Gui2Button*> buttons;
+  void RenderCanvas();
+  void ActivateSelected();
+
+  Gui2Image* canvas = nullptr;
+  std::vector<MenuItemSpec> menuItems;
+  int selectedIndex = 0;
+  int hoveredIndex = -1;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int lastDrawnVideoFrame = -1;
+  unsigned long lastCanvasRedraw_ms = 0;
+  bool needsRedraw = true;
 
   std::map<int, std::vector<int>> ageValues;
   std::map<int, float> averageStatPerAge;

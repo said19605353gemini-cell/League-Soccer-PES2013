@@ -90,6 +90,8 @@ void ReplayPage::OnClose() {
 
 void ReplayPage::Autorun(int replayHistoryOffset_ms, bool stayInReplay) {
   autoRun = true;
+  autoSlowMotion = true;
+  slowMotion = true;
   closeWhenAutorunCompletes = true;
   cam = 1;
   modifierValue = 0.0;
@@ -104,7 +106,7 @@ void ReplayPage::UpdateTimeLabel() {
   float positionPct = (replaySize_ms > 0) ? (elapsed_ms * 100.0f / replaySize_ms) : 0.0f;
   // "elapsed / length (position%)"; the old trailing "-Ns" repeated the same
   // information and read as "-0s" at the end of a replay.
-  std::string label = std::string(slowMotion ? "[0.5x] " : "") + int_to_str(elapsed_ms / 1000) +
+  std::string label = std::string(slowMotion ? "[0.4x] " : "") + int_to_str(elapsed_ms / 1000) +
                       "s / " + int_to_str(replaySize_ms / 1000) + "s  (" +
                       int_to_str(static_cast<int>(round(positionPct))) + "%)";
   timeLabel->SetCaption(label);
@@ -114,8 +116,8 @@ void ReplayPage::UpdateTimeLabel() {
 void ReplayPage::Process() {
   if (autoRun) {
     Vector3 direction;
-    direction.coords[0] = slowMotion ? 0.25f : 0.5f;
-    ProcessInput(direction, false, false, false);
+    direction.coords[0] = 0.5f;
+    ProcessInput(direction, false, false, autoSlowMotion);
   }
 }
 
@@ -221,13 +223,16 @@ void ReplayPage::ProcessInput(const Vector3& direction, bool button1, bool butto
   if (button2 && autoRun == false) {
     actualTime_ms = minTime_ms;
     autoRun = true;
+    autoSlowMotion = false;
     closeWhenAutorunCompletes = false;
   } else if (button2) {
     autoRun = false;
+    autoSlowMotion = false;
     closeWhenAutorunCompletes = false;
   }
   if (button1 && autoRun == true) {
     autoRun = false;
+    autoSlowMotion = false;
     closeWhenAutorunCompletes = false;
   } else if (button1) {
     cam++;
@@ -248,7 +253,7 @@ void ReplayPage::ProcessInput(const Vector3& direction, bool button1, bool butto
     modifierValue = clamp(modifierValue, -1.0f, 1.0f);
   }
 
-  float speedMultiplier = slowMotion ? 0.5f : 1.0f;
+  float speedMultiplier = slowMotion ? 0.40f : 1.0f;
   float timeMovement = direction.coords[0] * 2.0f * speedMultiplier;
   actualTime_ms += int(round(timeMovement * 10.0f));
 

@@ -1,6 +1,8 @@
 #ifndef _HPP_GUI2_VIEW_PLAYERHUD
 #define _HPP_GUI2_VIEW_PLAYERHUD
 
+#include <SDL2/SDL_ttf.h>
+
 #include "utils/gui2/view.hpp"
 #include "utils/gui2/widgets/caption.hpp"
 #include "utils/gui2/widgets/image.hpp"
@@ -17,6 +19,8 @@ public:
   virtual void Put();
 
 protected:
+  void RenderOverheadCursorBitmap(int teamIndex, const std::string& fullName);
+
   Match* match;
 
   Gui2Image* hudBackingImage[2];
@@ -25,6 +29,10 @@ protected:
   Gui2Caption* conditionCaption[2];
   Gui2Image* staminaImage[2];
   Gui2Image* powerGaugeImage[2];
+
+  Gui2Image* overheadCursorImage[2];
+  std::string lastOverheadName[2];
+  TTF_Font* overheadFont = nullptr;
 
   std::string lastPlayerName[2];
   std::string lastRole[2];

@@ -585,6 +585,8 @@ void TeamAIController::CalculateDynamicRoles() {
   }
 
   unsigned int playerNum = players.size();
+  if (playerNum <= 1)
+    return;
 
   // collect adapted formation positions
   std::vector<Vector3> adaptedFormationPositions;

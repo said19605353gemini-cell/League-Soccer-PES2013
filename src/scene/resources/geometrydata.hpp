@@ -26,6 +26,10 @@ struct MaterializedTriangleMesh {
   */
 
   std::vector<unsigned int> indices;
+
+  // Optional GPU vertex skinning attributes (4 floats per vertex each, empty for static/CPU meshes).
+  std::vector<float> skinJoints;
+  std::vector<float> skinWeights;
 };
 
 class GeometryData {

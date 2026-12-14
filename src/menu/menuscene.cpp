@@ -1,8 +1,52 @@
 #include "menuscene.hpp"
 
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+
 #include "../main.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "scene/objectfactory.hpp"
+
+namespace {
+
+unsigned long ReadWavDurationMs(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in.is_open())
+    return 24000;
+  char header[12];
+  if (!in.read(header, 12))
+    return 24000;
+  uint32_t byteRate = 0;
+  uint32_t dataSize = 0;
+  while (in.good()) {
+    char chunkId[4];
+    uint32_t chunkSize = 0;
+    if (!in.read(chunkId, 4) || !in.read(reinterpret_cast<char*>(&chunkSize), 4))
+      break;
+    if (std::string(chunkId, 4) == "fmt " && chunkSize >= 16) {
+      std::vector<char> fmt(chunkSize);
+      if (!in.read(fmt.data(), chunkSize))
+        break;
+      byteRate = static_cast<uint8_t>(fmt[8]) |
+                 (static_cast<uint32_t>(static_cast<uint8_t>(fmt[9])) << 8) |
+                 (static_cast<uint32_t>(static_cast<uint8_t>(fmt[10])) << 16) |
+                 (static_cast<uint32_t>(static_cast<uint8_t>(fmt[11])) << 24);
+    } else if (std::string(chunkId, 4) == "data") {
+      dataSize = chunkSize;
+      break;
+    } else {
+      in.seekg(chunkSize, std::ios::cur);
+    }
+    if (chunkSize & 1)
+      in.seekg(1, std::ios::cur);
+  }
+  if (byteRate == 0 || dataSize == 0)
+    return 24000;
+  return static_cast<unsigned long>((static_cast<uint64_t>(dataSize) * 1000ULL) / byteRate);
+}
+
+}  // namespace
 
 MenuScene::MenuScene() {
   Log(e_Notice, "MenuScene", "MenuScene", "Starting MenuScene");
@@ -26,7 +70,9 @@ MenuScene::MenuScene() {
         ObjectFactory::GetInstance().CreateObject("menuclick", e_ObjectType_Sound));
     GetScene3D()->CreateSystemObjects(clickSound);
     clickSound->SetSoundBuffer(clickRes);
-    clickSound->SetGain(0.6f * GetConfiguration()->GetReal("audio_volume", 0.5f));
+    clickSound->SetRadius(5000.0f);
+    clickSound->SetPosition(Vector3(0.0f, 0.0f, 1.0f));
+    clickSound->SetGain(0.75f * GetConfiguration()->GetReal("audio_volume", 0.5f));
     clickSound->SetLoop(false);
     GetScene3D()->AddObject(clickSound);
 
@@ -38,9 +84,34 @@ MenuScene::MenuScene() {
         ObjectFactory::GetInstance().CreateObject("menuhover", e_ObjectType_Sound));
     GetScene3D()->CreateSystemObjects(hoverSound);
     hoverSound->SetSoundBuffer(hoverRes);
-    hoverSound->SetGain(0.3f * GetConfiguration()->GetReal("audio_volume", 0.5f));
+    hoverSound->SetRadius(5000.0f);
+    hoverSound->SetPosition(Vector3(0.0f, 0.0f, 1.0f));
+    hoverSound->SetGain(0.55f * GetConfiguration()->GetReal("audio_volume", 0.5f));
     hoverSound->SetLoop(false);
     GetScene3D()->AddObject(hoverSound);
+
+    const MenuTrackEntry candidates[] = {
+        {"media/sounds/menu_track_1.wav", "Rio Stadium Groove", 0},
+        {"media/sounds/menu_track_2.wav", "Champions Lights", 0},
+        {"media/sounds/menu_track_3.wav", "Arena Anthem", 0},
+        {"media/sounds/menu_track_4.wav", "Istanbul Derby Pulse", 0},
+        {"media/sounds/menu_bgm.wav", "PES 2013 Menu Mix", 0},
+    };
+    for (int i = 0; i < 4; ++i) {
+      if (std::filesystem::exists(candidates[i].path)) {
+        MenuTrackEntry e = candidates[i];
+        e.duration_ms = ReadWavDurationMs(e.path);
+        playlist.push_back(e);
+      }
+    }
+    if (playlist.empty() && std::filesystem::exists(candidates[4].path)) {
+      MenuTrackEntry e = candidates[4];
+      e.duration_ms = ReadWavDurationMs(e.path);
+      playlist.push_back(e);
+    }
+    if (!playlist.empty()) {
+      StartTrack(0);
+    }
   } catch (const std::exception&) {
     Log(e_Error, "MenuScene", "MenuScene", "Failed to load menu sounds");
   }
@@ -60,6 +131,13 @@ MenuScene::MenuScene() {
   Quaternion orientation(QUATERNION_IDENTITY);
   camera->SetRotation(orientation);
   containerNode->AddObject(camera);
+
+  audioReceiver = boost::static_pointer_cast<AudioReceiver>(
+      ObjectFactory::GetInstance().CreateObject("menu_audioreceiver", e_ObjectType_AudioReceiver));
+  GetScene3D()->CreateSystemObjects(audioReceiver);
+  audioReceiver->Init();
+  audioReceiver->SetPosition(Vector3(0.0f, 0.0f, 1.0f));
+  containerNode->AddObject(audioReceiver);
 
   // light
 
@@ -99,9 +177,18 @@ MenuScene::MenuScene() {
 
   // for usage in destructor
   scene3D = GetScene3D();
+  if (!playlist.empty()) {
+    StartTrack(0);
+  }
 }
 
 MenuScene::~MenuScene() {
+  if (menuMusic) {
+    menuMusic->SetLoop(false);
+    menuMusic->SetGain(0.0f);
+    scene3D->DeleteObject(menuMusic);
+    menuMusic.reset();
+  }
   if (clickSound) {
     scene3D->DeleteObject(clickSound);
     clickSound.reset();
@@ -110,12 +197,68 @@ MenuScene::~MenuScene() {
     scene3D->DeleteObject(hoverSound);
     hoverSound.reset();
   }
+  audioReceiver.reset();
   scene3D->DeleteNode(containerNode);
+}
+
+void MenuScene::StartTrack(int index) {
+  if (playlist.empty() || !scene3D)
+    return;
+  currentTrackIndex = ((index % static_cast<int>(playlist.size())) + static_cast<int>(playlist.size())) %
+                      static_cast<int>(playlist.size());
+  if (menuMusic) {
+    menuMusic->SetLoop(false);
+    menuMusic->SetGain(0.0f);
+    scene3D->DeleteObject(menuMusic);
+    menuMusic.reset();
+  }
+  const auto& entry = playlist[currentTrackIndex];
+  if (!std::filesystem::exists(entry.path))
+    return;
+  try {
+    boost::intrusive_ptr<Resource<SoundBuffer>> bgmRes =
+        ResourceManagerPool::GetInstance()
+            .GetManager<SoundBuffer>(e_ResourceType_SoundBuffer)
+            ->Fetch(entry.path, true, true);
+    menuMusic = boost::static_pointer_cast<Sound>(
+        ObjectFactory::GetInstance().CreateObject("menubgm_" + int_to_str(currentTrackIndex),
+                                                  e_ObjectType_Sound));
+    scene3D->CreateSystemObjects(menuMusic);
+    menuMusic->SetSoundBuffer(bgmRes);
+    menuMusic->SetRadius(5000.0f);
+    menuMusic->SetPosition(Vector3(0.0f, 0.0f, 1.0f));
+    menuMusic->SetLoop(playlist.size() <= 1);
+    menuMusic->SetGain(menuMusicGain);
+    menuMusic->Poke(e_SystemType_Audio);
+    scene3D->AddObject(menuMusic);
+    trackStarted_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  } catch (const std::exception&) {
+    Log(e_Error, "MenuScene", "StartTrack", "Failed to load track: " + entry.path);
+  }
+}
+
+void MenuScene::NextTrack() {
+  if (playlist.size() <= 1)
+    return;
+  StartTrack(currentTrackIndex + 1);
+}
+
+std::string MenuScene::GetCurrentTrackTitle() const {
+  if (playlist.empty() || currentTrackIndex < 0 ||
+      currentTrackIndex >= static_cast<int>(playlist.size()))
+    return "Stadium Mix";
+  return playlist[currentTrackIndex].title;
+}
+
+unsigned long MenuScene::GetTrackElapsedMs() const {
+  const unsigned long now = EnvironmentManager::GetInstance().GetTime_ms();
+  return (now >= trackStarted_ms) ? (now - trackStarted_ms) : 0;
 }
 
 void MenuScene::PlayClickSound() {
   if (clickSound) {
-    clickSound->SetGain(0.6f *
+    clickSound->SetPosition(Vector3(0.0f, 0.0f, 1.0f));
+    clickSound->SetGain(0.75f *
                         clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f));
     clickSound->SetPitch(1.0f);
     clickSound->Poke(e_SystemType_Audio);
@@ -124,7 +267,8 @@ void MenuScene::PlayClickSound() {
 
 void MenuScene::PlayHoverSound() {
   if (hoverSound) {
-    hoverSound->SetGain(0.3f *
+    hoverSound->SetPosition(Vector3(0.0f, 0.0f, 1.0f));
+    hoverSound->SetGain(0.55f *
                         clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f));
     hoverSound->SetPitch(1.0f);
     hoverSound->Poke(e_SystemType_Audio);
@@ -134,9 +278,23 @@ void MenuScene::PlayHoverSound() {
 void MenuScene::Get() {}
 
 void MenuScene::Process() {
-  // calculate position
-
   unsigned long time_ms = EnvironmentManager::GetInstance().GetTime_ms();
+
+  if (menuMusic) {
+    const bool enabled = GetConfiguration()->GetBool("audio_menu_music", true);
+    const float masterVol = clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
+    const float targetGain = enabled ? (0.42f * masterVol) : 0.0f;
+    menuMusicGain += (targetGain - menuMusicGain) * 0.05f;
+    if (fabs(menuMusic->GetGain() - menuMusicGain) >= 0.002f) {
+      menuMusic->SetGain(menuMusicGain);
+    }
+    if (playlist.size() > 1 && currentTrackIndex < static_cast<int>(playlist.size())) {
+      const unsigned long dur = playlist[currentTrackIndex].duration_ms;
+      if (time_ms >= trackStarted_ms + dur + 250) {
+        StartTrack(currentTrackIndex + 1);
+      }
+    }
+  }
 
   if (targetLocation.timeStamp_ms >= time_ms) {
     float bias = (time_ms - sourceLocation.timeStamp_ms) /

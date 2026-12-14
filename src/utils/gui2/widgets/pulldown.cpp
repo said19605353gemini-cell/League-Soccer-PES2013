@@ -11,8 +11,7 @@ Gui2Pulldown::Gui2Pulldown(Gui2WindowManager* windowManager, const std::string& 
   isSelectable = true;
   isOverlay = false;  // reminder: dynamic, based on 'is pulled down'
 
-  bg = new Gui2Image(windowManager, name + "_bg", 0, 0, width_percent, height_percent);
-  bg->LoadImage("media/menu/backgrounds/black.png");
+  bg = new Gui2Frame(windowManager, name + "_bg", 0, 0, width_percent, height_percent, true);
   bg->Show();
 
   grid = new Gui2Grid(windowManager, name + "_grid", 0, 0, width_percent, height_percent);

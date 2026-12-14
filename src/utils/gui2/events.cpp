@@ -15,6 +15,8 @@ e_Gui2EventType Gui2Event::GetType() const {
 WindowingEvent::WindowingEvent() : Gui2Event(e_Gui2EventType_Windowing) {
   activate = false;
   escape = false;
+  tabNext = false;
+  tabPrev = false;
 }
 
 WindowingEvent::~WindowingEvent() {}

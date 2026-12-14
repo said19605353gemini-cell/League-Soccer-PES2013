@@ -5,10 +5,14 @@
 
 #include <gtest/gtest.h>
 
+#include "loaders/gltfloader.hpp"
 #include "onthepitch/aitactics.hpp"
+#include "onthepitch/ballphysics.hpp"
+#include "onthepitch/football_academy.hpp"
 #include "onthepitch/gameplaytuning.hpp"
 #include "onthepitch/matchclock.hpp"
 #include "onthepitch/pendingcautions.hpp"
+#include "onthepitch/player/humanoid/gltf_skinning.hpp"
 #include "onthepitch/setpiecerules.hpp"
 #include "onthepitch/shotaim.hpp"
 #include "onthepitch/sprinttap.hpp"
@@ -542,6 +546,220 @@ TEST(StoppageTimeTest, IsCappedPerPeriod) {
   EXPECT_EQ(StoppageMinutes(6, 6, 90), 5);
   EXPECT_EQ(StoppageMinutes(3, 2, 105), 2);
   EXPECT_EQ(StoppageMinutes(0, 0, 120), 1);
+}
+
+TEST(ShotAimTest, AssistedShotsSteerInsideOpponentGoalPosts) {
+  constexpr float kPitchW = 55.0f;
+  constexpr float kGoalHalfW = 3.66f;
+  // Team 0 (side=-1) attacks +X goal at +55m.
+  const blunted::Vector3 shooter(35.0f, 6.0f, 0.0f);
+  const blunted::Vector3 diagonalInput = blunted::Vector3(0.4f, 0.9f, 0.0f).GetNormalized();
+  const auto aimed =
+      ComputeAssistedShotDirection(shooter, blunted::Vector3(0), diagonalInput, -1, kPitchW,
+                                   kGoalHalfW, 0.85f);
+  ASSERT_GT(aimed.coords[0], 0.2f);
+  const float t = (kPitchW - shooter.coords[0]) / aimed.coords[0];
+  const float goalPlaneY = shooter.coords[1] + aimed.coords[1] * t;
+  EXPECT_LT(std::fabs(goalPlaneY), kGoalHalfW);
+}
+
+TEST(ShotAimTest, IntentionalBackwardClearanceRespectsDirection) {
+  const blunted::Vector3 shooter(10.0f, 0.0f, 0.0f);
+  const blunted::Vector3 backward(-1.0f, 0.0f, 0.0f);
+  const auto result =
+      ComputeAssistedShotDirection(shooter, blunted::Vector3(0), backward, -1, 55.0f, 3.66f, 0.2f);
+  EXPECT_LT(result.coords[0], -0.5f);
+}
+
+TEST(ShotAimTest, Pes13ShotElevationLiftsMediumAndPowerShotsOffGround) {
+  const float lowTap =
+      ComputePes13ShotElevation(0.06f, 18.0f, 0.11f, 30.0f, ShotStyle::Normal, 0.8f, 0.05f);
+  const float medUpper =
+      ComputePes13ShotElevation(0.50f, 18.0f, 0.11f, 35.0f, ShotStyle::Normal, 0.8f, 0.55f);
+  const float powerTop =
+      ComputePes13ShotElevation(0.85f, 18.0f, 0.11f, 38.0f, ShotStyle::Normal, 0.8f, 0.70f);
+  const float chip =
+      ComputePes13ShotElevation(0.50f, 16.0f, 0.11f, 20.0f, ShotStyle::Chip, 0.8f, 0.5f);
+
+  EXPECT_LT(lowTap, 0.17f);
+  EXPECT_LT(lowTap, medUpper);
+  EXPECT_GT(medUpper, 0.16f);
+  EXPECT_GT(powerTop, medUpper);
+  EXPECT_GT(chip, 0.34f);
+}
+
+TEST(ShotAimTest, AirborneUpperGoalBallisticTrajectoryAcrossRanges) {
+  BallPhysicsConfig cfg;
+  for (float dist : {12.0f, 18.0f, 24.0f}) {
+    for (float power : {0.45f, 0.80f}) {
+      const float shotSpeed =
+          46.5f * (0.74f + std::pow(power, 0.45f) * 0.26f) * 0.80f;
+      const float slope = ComputePes13ShotElevation(
+          power, dist, 0.11f, shotSpeed, ShotStyle::Normal, 0.8f, power > 0.55f ? 0.65f : 0.55f);
+      const float norm = std::sqrt(1.0f + slope * slope);
+      BallPhysicsState state{
+          blunted::Vector3(0.0f, 0.0f, 0.11f),
+          blunted::Vector3(shotSpeed / norm, 0.0f, shotSpeed * slope / norm)};
+      bool bounced = false;
+      for (int step = 0; step < 300 && state.position.coords[0] < dist; ++step) {
+        const auto gi = ApplyBallMotionForces(state, cfg, 0.01f);
+        if (gi.frictionFactor > 0.0f)
+          bounced = true;
+        state.position += state.momentum * 0.01f;
+      }
+      EXPECT_FALSE(bounced) << "Shot bounced on turf at dist=" << dist << " power=" << power;
+      EXPECT_GE(state.position.coords[2], 1.15f)
+          << "Shot too low at goal line for dist=" << dist << " power=" << power;
+      EXPECT_LE(state.position.coords[2], 2.44f)
+          << "Shot sailed over crossbar for dist=" << dist << " power=" << power;
+    }
+  }
+}
+
+TEST(ShotAimTest, DirectionalRightShotHugsPostInsideGoalFrame) {
+  constexpr float kPitchW = 55.0f;
+  constexpr float kGoalHalfW = 3.66f;
+  const blunted::Vector3 shooter(36.0f, 0.0f, 0.0f);
+  const blunted::Vector3 aimRight = blunted::Vector3(0.75f, 0.66f, 0.0f).GetNormalized();
+  const auto aimed =
+      ComputeAssistedShotDirection(shooter, blunted::Vector3(0), aimRight, -1, kPitchW,
+                                   kGoalHalfW, 1.0f);
+  const float t = (kPitchW - shooter.coords[0]) / aimed.coords[0];
+  const float goalY = std::fabs(shooter.coords[1] + aimed.coords[1] * t);
+  EXPECT_GT(goalY, kGoalHalfW * 0.35f);
+  EXPECT_LT(goalY, kGoalHalfW);
+}
+
+TEST(FootballAcademyTest, AllElevenScenariosBuildWithValidPitchCoordinates) {
+  const auto ids = GetAllAcademyScenarioIds();
+  EXPECT_EQ(ids.size(), 11u);
+  for (const auto id : ids) {
+    const auto scen = BuildAcademyScenario(id, 55.0f, 36.0f);
+    EXPECT_EQ(ParseAcademyScenarioKey(scen.key), id);
+    EXPECT_FALSE(scen.homeSpawns.empty());
+    EXPECT_FALSE(scen.awaySpawns.empty());
+    EXPECT_LE(std::fabs(scen.ballPosition.coords[0]), 55.0f);
+    EXPECT_LE(std::fabs(scen.ballPosition.coords[1]), 36.0f);
+    for (const auto& sp : scen.homeSpawns) {
+      EXPECT_LE(std::fabs(sp.position.coords[0]), 55.0f);
+      EXPECT_LE(std::fabs(sp.position.coords[1]), 36.0f);
+    }
+    for (const auto& sp : scen.awaySpawns) {
+      EXPECT_LE(std::fabs(sp.position.coords[0]), 55.0f);
+      EXPECT_LE(std::fabs(sp.position.coords[1]), 36.0f);
+    }
+  }
+}
+
+TEST(FootballAcademyTest, RewardTrackerAwardsProgressiveCheckpointsAndGoal) {
+  GFootballRewardTracker tracker;
+  tracker.Reset(blunted::Vector3(0.0f, 0.0f, 0.0f), 55.0f);  // progress = 0.5 -> zone 5
+  EXPECT_EQ(tracker.GetCheckpointsCollected(), 5);
+  EXPECT_FLOAT_EQ(tracker.GetEpisodeReward(), 0.0f);
+
+  // Advancing into zone 7 with possession awards +0.2.
+  const float r1 = tracker.Update(blunted::Vector3(22.0f, 0.0f, 0.0f), true, false, false, 55.0f);
+  EXPECT_NEAR(r1, 0.2f, 0.001f);
+  EXPECT_EQ(tracker.GetCheckpointsCollected(), 7);
+
+  // Scoring collects remaining 3 zones (+0.3) plus +1.0 goal = +1.3 (total 1.5).
+  const float rGoal =
+      tracker.Update(blunted::Vector3(55.5f, 0.0f, 0.0f), true, true, false, 55.0f);
+  EXPECT_NEAR(rGoal, 1.3f, 0.001f);
+  EXPECT_NEAR(tracker.GetEpisodeReward(), 1.5f, 0.001f);
+}
+
+TEST(ShotAimTest, FinesseShotProducesControlledCurledWindow) {
+  EXPECT_EQ(ResolveShotStyle(false, true), ShotStyle::Finesse);
+  EXPECT_EQ(ResolveShotStyle(true, true), ShotStyle::Chip);
+  const float finLow =
+      ComputePes13ShotElevation(0.25f, 18.0f, 0.1f, 34.0f, ShotStyle::Finesse, 0.85f, 0.2f);
+  const float finHigh =
+      ComputePes13ShotElevation(0.85f, 18.0f, 0.1f, 38.0f, ShotStyle::Finesse, 0.85f, 0.8f);
+  EXPECT_GT(finLow, 0.03f);
+  EXPECT_GT(finHigh, finLow);
+  EXPECT_LT(finHigh, 0.45f);
+}
+
+TEST(GltfSkinningTest, FullbodyGlbLoadsWithNormalizedWeightsAndSkeleton) {
+  blunted::GltfModel model;
+  std::string err;
+  ASSERT_TRUE(blunted::LoadGlbModel("data/media/objects/players/models/fullbody.glb", model, &err))
+      << err;
+  EXPECT_EQ(model.primitives.size(), 6u);
+  const std::vector<std::string> expectedJoints = {
+      "body",        "middle",     "neck",        "left_shoulder", "left_elbow",
+      "right_shoulder", "right_elbow", "left_thigh",  "left_knee",    "left_ankle",
+      "right_thigh", "right_knee", "right_ankle",
+  };
+  EXPECT_EQ(model.skin.jointNames, expectedJoints);
+  EXPECT_EQ(model.skin.inverseBindMatrices.size(), expectedJoints.size());
+
+  for (const auto& prim : model.primitives) {
+    ASSERT_FALSE(prim.positions.empty());
+    ASSERT_FALSE(prim.indices.empty());
+    EXPECT_EQ(prim.normals.size(), prim.positions.size());
+    EXPECT_EQ(prim.texcoords.size(), prim.positions.size());
+    EXPECT_EQ(prim.tangents.size(), prim.positions.size());
+    EXPECT_EQ(prim.bitangents.size(), prim.positions.size());
+    EXPECT_EQ(prim.joints.size(), prim.positions.size());
+    EXPECT_EQ(prim.weights.size(), prim.positions.size());
+    for (size_t i = 0; i < prim.positions.size(); ++i) {
+      float sum = 0.0f;
+      for (int b = 0; b < 4; ++b) {
+        EXPECT_LT(prim.joints[i][b], expectedJoints.size());
+        sum += prim.weights[i][b];
+      }
+      EXPECT_NEAR(sum, 1.0f, 1e-4f);
+    }
+  }
+}
+
+TEST(GltfSkinningTest, RetargetMapAndComputeSkinMatrixMatchCpuFormula) {
+  const std::vector<std::string> engineJoints = {"body", "middle", "neck", "left_knee"};
+  const std::vector<std::string> gltfJoints = {"neck", "body", "unknown_extra", "left_knee"};
+  const std::vector<int> retarget = blunted::BuildRetargetMap(gltfJoints, engineJoints);
+  ASSERT_EQ(retarget.size(), 4u);
+  EXPECT_EQ(retarget[0], 2);
+  EXPECT_EQ(retarget[1], 0);
+  EXPECT_EQ(retarget[2], 0);  // fallback to root body
+  EXPECT_EQ(retarget[3], 3);
+
+  const float zMult = 1.04f;
+  const blunted::Vector3 restPos1(0.0f, 0.0f, 0.96f);
+  const blunted::Vector3 curPos1(0.18f, -0.09f, 1.01f);
+  blunted::Quaternion rot1;
+  rot1.SetAngleAxis(0.45f, blunted::Vector3(0.2f, 1.0f, -0.3f).GetNormalized());
+
+  const blunted::Vector3 restPos2(0.0f, -0.03f, 1.46f);
+  const blunted::Vector3 curPos2(0.25f, -0.14f, 1.52f);
+  blunted::Quaternion rot2;
+  rot2.SetAngleAxis(-0.32f, blunted::Vector3(-0.4f, 0.6f, 0.7f).GetNormalized());
+
+  blunted::Matrix4 m1 = blunted::ComputeSkinMatrix(restPos1, curPos1, rot1, zMult);
+  blunted::Matrix4 m2 = blunted::ComputeSkinMatrix(restPos2, curPos2, rot2, zMult);
+
+  const blunted::Vector3 v(0.11f, -0.06f, 1.24f);
+  const float w1 = 0.625f;
+  const float w2 = 0.375f;
+
+  // CPU formula from HumanoidBase::UpdateFullbodyModel
+  blunted::Vector3 cpu1 = v - restPos1 * zMult;
+  cpu1.Rotate(rot1);
+  cpu1 += curPos1 * zMult;
+  blunted::Vector3 cpu2 = v - restPos2 * zMult;
+  cpu2.Rotate(rot2);
+  cpu2 += curPos2 * zMult;
+  const blunted::Vector3 expected = cpu1 * w1 + cpu2 * w2;
+
+  float x1, y1, z1, hw1, x2, y2, z2, hw2;
+  m1.MultiplyVec4(v.coords[0], v.coords[1], v.coords[2], 1.0f, x1, y1, z1, hw1);
+  m2.MultiplyVec4(v.coords[0], v.coords[1], v.coords[2], 1.0f, x2, y2, z2, hw2);
+  const blunted::Vector3 actual(x1 * w1 + x2 * w2, y1 * w1 + y2 * w2, z1 * w1 + z2 * w2);
+
+  EXPECT_NEAR(actual.coords[0], expected.coords[0], 1e-4f);
+  EXPECT_NEAR(actual.coords[1], expected.coords[1], 1e-4f);
+  EXPECT_NEAR(actual.coords[2], expected.coords[2], 1e-4f);
 }
 
 }  // namespace
