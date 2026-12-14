@@ -183,48 +183,60 @@ bool WsSignalingClient::Connect(const std::string& wsUrl, MessageCallback onMess
     }
 
     ws->onOpen([this, weakWs]() {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (weakWs.lock() == ws_) {
-        connected_ = true;
+      try {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (weakWs.lock() == ws_) {
+          connected_ = true;
+        }
+      } catch (...) {
       }
     });
 
     ws->onClosed([this, weakWs]() {
-      DisconnectCallback cb;
-      {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (weakWs.lock() != ws_) {
-          return;
+      try {
+        DisconnectCallback cb;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          if (weakWs.lock() != ws_) {
+            return;
+          }
+          connected_ = false;
+          cb = onDisconnect_;
         }
-        connected_ = false;
-        cb = onDisconnect_;
-      }
-      if (cb) {
-        cb();
+        if (cb) {
+          cb();
+        }
+      } catch (...) {
       }
     });
 
     ws->onError([this, weakWs](std::string) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (weakWs.lock() == ws_) {
-        connected_ = false;
+      try {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (weakWs.lock() == ws_) {
+          connected_ = false;
+        }
+      } catch (...) {
       }
     });
 
     ws->onMessage([this, weakWs](rtc::message_variant data) {
-      if (!std::holds_alternative<std::string>(data)) {
-        return;
-      }
-      MessageCallback cb;
-      {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (weakWs.lock() != ws_) {
+      try {
+        if (!std::holds_alternative<std::string>(data)) {
           return;
         }
-        cb = onMessage_;
-      }
-      if (cb) {
-        cb(std::get<std::string>(data));
+        MessageCallback cb;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          if (weakWs.lock() != ws_) {
+            return;
+          }
+          cb = onMessage_;
+        }
+        if (cb) {
+          cb(std::get<std::string>(data));
+        }
+      } catch (...) {
       }
     });
 

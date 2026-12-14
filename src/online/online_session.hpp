@@ -55,6 +55,7 @@ public:
   void TickGameLoop(IHIDevice* localController);
   bool ConsumePendingMatchLaunch(int& outTeam1Id, int& outTeam2Id, bool& outIsHost);
   void OnMatchEnded();
+  void EnterSmokeOnlineGuestMode();
 
   // Host-authoritative match state synchronization
   void SendMatchSnapshot(const OnlineMatchSnapshot& snap);

@@ -52,6 +52,9 @@ PlayerImage MentalImage::GetPlayerImage(int playerID) const {
   }
 
   // failsafe
+  if (players.empty()) {
+    return PlayerImage{};
+  }
   return players.at(0);
 }
 

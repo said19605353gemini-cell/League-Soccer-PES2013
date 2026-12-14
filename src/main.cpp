@@ -95,10 +95,48 @@ static LONG WINAPI CustomCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
 #endif
 
 #include <atomic>
+#include <csignal>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <mutex>
 #include <thread>
+
+namespace {
+
+void WriteTerminateLog(const char* source, const char* detail) {
+  std::fprintf(stderr, "\n[%s] %s\n", source, detail ? detail : "unknown");
+  std::fflush(stderr);
+  if (FILE* f = std::fopen("crash_terminate.log", "a")) {
+    std::fprintf(f, "[%s] %s\n", source, detail ? detail : "unknown");
+    std::fclose(f);
+  }
+}
+
+void CustomTerminateHandler() {
+  std::string msg = "std::terminate called without active exception";
+  if (const auto ex = std::current_exception()) {
+    try {
+      std::rethrow_exception(ex);
+    } catch (const std::exception& e) {
+      msg = std::string("Uncaught std::exception: ") + e.what();
+    } catch (...) {
+      msg = "Uncaught non-std exception";
+    }
+  }
+  WriteTerminateLog("std::terminate", msg.c_str());
+  std::signal(SIGABRT, SIG_DFL);
+  std::_Exit(3);
+}
+
+void CustomAbortSignalHandler(int sig) {
+  WriteTerminateLog("SIGABRT", sig == SIGABRT ? "SIGABRT raised" : "Abort signal raised");
+  std::signal(SIGABRT, SIG_DFL);
+  std::_Exit(3);
+}
+
+}  // namespace
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
@@ -558,6 +596,8 @@ static void EmscriptenMainLoopTick() {
 #endif
 
 static int RunGameMain(int argc, const char** argv) {
+  std::set_terminate(CustomTerminateHandler);
+  std::signal(SIGABRT, CustomAbortSignalHandler);
 #ifdef WIN32
   SetUnhandledExceptionFilter(CustomCrashHandler);
 #endif

@@ -169,7 +169,17 @@ void OnlineSession::WorkerLoop() {
       ++stateVersion_;
     }
     if (next.fn) {
-      next.fn();
+      try {
+        next.fn();
+      } catch (const std::exception& e) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        errorMessage_ = std::string("Online islem hatasi: ") + e.what();
+        statusMessage_.clear();
+      } catch (...) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        errorMessage_ = "Bilinmeyen online islem hatasi.";
+        statusMessage_.clear();
+      }
     }
     ++stateVersion_;
   }
@@ -1571,6 +1581,32 @@ void OnlineSession::OnMatchEnded() {
       }
     });
   }
+}
+
+void OnlineSession::EnterSmokeOnlineGuestMode() {
+  ClearMatchSnapshot();
+  std::lock_guard<std::mutex> lock(mutex_);
+  initialized_ = true;
+  user_ = OnlineUser{};
+  user_.signedIn = true;
+  user_.uid = "smoke_guest";
+  user_.username = "SmokeGuest";
+  currentRoom_ = OnlineRoom{};
+  currentRoom_.roomId = "smoke_room";
+  currentRoom_.hostUid = "smoke_host";
+  currentRoom_.guestUid = "smoke_guest";
+  currentRoom_.status = "in_match";
+  launchTeam1Id_ = currentRoom_.hostTeamId;
+  launchTeam2Id_ = currentRoom_.guestTeamId;
+  launchIsHost_ = false;
+  inOnlineMatch_ = true;
+  pendingMatchLaunch_ = false;
+  localSideSelection_ = 1;
+  remoteSideSelection_ = -1;
+  if (remoteHid_) {
+    remoteHid_->ResetInput();
+  }
+  ++stateVersion_;
 }
 
 bool OnlineSession::IsSignedIn() const {

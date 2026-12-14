@@ -1065,6 +1065,8 @@ void MatchOptionsPage::GoLoadingMatchPage() {
     } else {
       sess.LaunchOnlineMatchNowAsync();
     }
+  } else if (GetConfiguration()->GetBool("menu_smoke_test_online_guest", false)) {
+    online::OnlineSession::GetInstance().EnterSmokeOnlineGuestMode();
   }
   SaveOptionsToConfig();
   Properties properties;

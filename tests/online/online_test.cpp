@@ -578,3 +578,16 @@ TEST(OnlineTest, WebRtcTransportTransfersFullMatchSnapshot) {
   EXPECT_EQ(rx.playerCount, 22u);
   EXPECT_NEAR(rx.players[21].posX, tx.players[21].posX, 0.02f);
 }
+
+TEST(OnlineTest, SmokeOnlineGuestModeLifecycle) {
+  auto& sess = online::OnlineSession::GetInstance();
+  sess.EnterSmokeOnlineGuestMode();
+  EXPECT_TRUE(sess.IsInOnlineMatch());
+  EXPECT_FALSE(sess.IsHost());
+
+  sess.OnMatchEnded();
+  EXPECT_FALSE(sess.IsInOnlineMatch());
+
+  sess.Shutdown();
+  EXPECT_FALSE(sess.IsInRoom());
+}

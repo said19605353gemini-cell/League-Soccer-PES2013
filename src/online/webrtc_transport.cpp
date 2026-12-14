@@ -128,43 +128,52 @@ void WebRtcTransport::AttachDataChannelLocked(const std::shared_ptr<rtc::DataCha
 
   std::weak_ptr<rtc::DataChannel> weakDc = dc_;
   dc_->onOpen([this, weakDc]() {
-    if (auto alive = weakDc.lock()) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (dc_ == alive) {
-        channelOpen_ = true;
-        connecting_ = false;
+    try {
+      if (auto alive = weakDc.lock()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (dc_ == alive) {
+          channelOpen_ = true;
+          connecting_ = false;
+        }
       }
+    } catch (...) {
     }
   });
 
   dc_->onClosed([this, weakDc]() {
-    if (auto alive = weakDc.lock()) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (dc_ == alive) {
-        channelOpen_ = false;
-        connecting_ = false;
+    try {
+      if (auto alive = weakDc.lock()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (dc_ == alive) {
+          channelOpen_ = false;
+          connecting_ = false;
+        }
       }
+    } catch (...) {
     }
   });
 
   dc_->onMessage([this, weakDc](rtc::message_variant data) {
-    if (!std::holds_alternative<rtc::binary>(data)) {
-      return;
+    try {
+      if (!std::holds_alternative<rtc::binary>(data)) {
+        return;
+      }
+      const auto& bin = std::get<rtc::binary>(data);
+      if (bin.empty()) {
+        return;
+      }
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (weakDc.lock() != dc_) {
+        return;
+      }
+      if (rxQueue_.size() >= 512) {
+        rxQueue_.pop_front();
+      }
+      std::vector<uint8_t> pkt(bin.size());
+      std::memcpy(pkt.data(), bin.data(), bin.size());
+      rxQueue_.push_back(std::move(pkt));
+    } catch (...) {
     }
-    const auto& bin = std::get<rtc::binary>(data);
-    if (bin.empty()) {
-      return;
-    }
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (weakDc.lock() != dc_) {
-      return;
-    }
-    if (rxQueue_.size() >= 512) {
-      rxQueue_.pop_front();
-    }
-    std::vector<uint8_t> pkt(bin.size());
-    std::memcpy(pkt.data(), bin.data(), bin.size());
-    rxQueue_.push_back(std::move(pkt));
   });
 }
 
@@ -428,29 +437,35 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
     std::weak_ptr<rtc::PeerConnection> weakPc = pc_;
 
     pc_->onStateChange([this, weakPc](rtc::PeerConnection::State state) {
-      std::lock_guard<std::mutex> lk(mutex_);
-      if (weakPc.lock() != pc_) {
-        return;
-      }
-      pcState_ = state;
-      if (state == rtc::PeerConnection::State::Failed ||
-          state == rtc::PeerConnection::State::Closed ||
-          state == rtc::PeerConnection::State::Disconnected) {
-        channelOpen_ = false;
-        if (state != rtc::PeerConnection::State::Disconnected) {
-          connecting_ = false;
+      try {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (weakPc.lock() != pc_) {
+          return;
         }
+        pcState_ = state;
+        if (state == rtc::PeerConnection::State::Failed ||
+            state == rtc::PeerConnection::State::Closed ||
+            state == rtc::PeerConnection::State::Disconnected) {
+          channelOpen_ = false;
+          if (state != rtc::PeerConnection::State::Disconnected) {
+            connecting_ = false;
+          }
+        }
+      } catch (...) {
       }
     });
 
     pc_->onGatheringStateChange([this, weakPc](rtc::PeerConnection::GatheringState state) {
-      std::lock_guard<std::mutex> lk(mutex_);
-      if (weakPc.lock() != pc_) {
-        return;
-      }
-      gatherState_ = state;
-      if (state == rtc::PeerConnection::GatheringState::Complete) {
-        gatherCv_.notify_all();
+      try {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (weakPc.lock() != pc_) {
+          return;
+        }
+        gatherState_ = state;
+        if (state == rtc::PeerConnection::GatheringState::Complete) {
+          gatherCv_.notify_all();
+        }
+      } catch (...) {
       }
     });
 
@@ -459,7 +474,14 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
     dcInit.reliability.maxRetransmits = 0;
     AttachDataChannelLocked(pc_->createDataChannel("league-soccer-p2p", dcInit));
 
-    pc_->setLocalDescription(rtc::Description::Type::Offer);
+    auto pcLocal = pc_;
+    lock.unlock();
+    pcLocal->setLocalDescription(rtc::Description::Type::Offer);
+    lock.lock();
+    if (pc_ != pcLocal) {
+      outError = "WebRTC baglantisi kapatildi.";
+      return false;
+    }
     if (!WaitForGatheringLocked(lock, 2500)) {
       outError = "WebRTC ICE teklifi olusturulamadi.";
       lock.unlock();
@@ -660,38 +682,54 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
     std::weak_ptr<rtc::PeerConnection> weakPc = pc_;
 
     pc_->onStateChange([this, weakPc](rtc::PeerConnection::State state) {
-      std::lock_guard<std::mutex> lk(mutex_);
-      if (weakPc.lock() != pc_) {
-        return;
-      }
-      pcState_ = state;
-      if (state == rtc::PeerConnection::State::Failed ||
-          state == rtc::PeerConnection::State::Closed) {
-        channelOpen_ = false;
-        connecting_ = false;
+      try {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (weakPc.lock() != pc_) {
+          return;
+        }
+        pcState_ = state;
+        if (state == rtc::PeerConnection::State::Failed ||
+            state == rtc::PeerConnection::State::Closed) {
+          channelOpen_ = false;
+          connecting_ = false;
+        }
+      } catch (...) {
       }
     });
 
     pc_->onGatheringStateChange([this, weakPc](rtc::PeerConnection::GatheringState state) {
-      std::lock_guard<std::mutex> lk(mutex_);
-      if (weakPc.lock() != pc_) {
-        return;
-      }
-      gatherState_ = state;
-      if (state == rtc::PeerConnection::GatheringState::Complete) {
-        gatherCv_.notify_all();
+      try {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (weakPc.lock() != pc_) {
+          return;
+        }
+        gatherState_ = state;
+        if (state == rtc::PeerConnection::GatheringState::Complete) {
+          gatherCv_.notify_all();
+        }
+      } catch (...) {
       }
     });
 
     pc_->onDataChannel([this, weakPc](std::shared_ptr<rtc::DataChannel> incoming) {
-      std::lock_guard<std::mutex> lk(mutex_);
-      if (weakPc.lock() != pc_) {
-        return;
+      try {
+        std::lock_guard<std::mutex> lk(mutex_);
+        if (weakPc.lock() != pc_) {
+          return;
+        }
+        AttachDataChannelLocked(incoming);
+      } catch (...) {
       }
-      AttachDataChannelLocked(incoming);
     });
 
-    pc_->setRemoteDescription(rtc::Description(remoteSdpOffer, rtc::Description::Type::Offer));
+    auto pcLocal = pc_;
+    lock.unlock();
+    pcLocal->setRemoteDescription(rtc::Description(remoteSdpOffer, rtc::Description::Type::Offer));
+    lock.lock();
+    if (pc_ != pcLocal) {
+      outError = "WebRTC baglantisi kapatildi.";
+      return false;
+    }
     if (!WaitForGatheringLocked(lock, 2500)) {
       outError = "WebRTC SDP yaniti olusturulamadi.";
       lock.unlock();
@@ -756,12 +794,16 @@ bool WebRtcTransport::SetRemoteAnswer(const std::string& remoteSdpAnswer, std::s
     return false;
   }
   try {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!pc_) {
+    std::shared_ptr<rtc::PeerConnection> pcLocal;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      pcLocal = pc_;
+    }
+    if (!pcLocal) {
       outError = "WebRTC PeerConnection aktif degil.";
       return false;
     }
-    pc_->setRemoteDescription(rtc::Description(remoteSdpAnswer, rtc::Description::Type::Answer));
+    pcLocal->setRemoteDescription(rtc::Description(remoteSdpAnswer, rtc::Description::Type::Answer));
     return true;
   } catch (const std::exception& ex) {
     outError = std::string("WebRTC SetRemoteAnswer hatasi: ") + ex.what();

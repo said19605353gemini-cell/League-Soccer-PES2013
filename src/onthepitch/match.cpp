@@ -1258,6 +1258,11 @@ void Match::GetOfficialPlayers(std::vector<PlayerBase*>& players) {
 }
 
 const MentalImage* Match::GetMentalImage(int history_ms) {
+  if (mentalImages.empty()) {
+    auto mentalImage = std::make_shared<MentalImage>(this);
+    mentalImage->TakeSnapshot();
+    mentalImages.push_back(mentalImage);
+  }
   int index = int(round((float)history_ms / 10.0));
   if (index >= (signed int)mentalImages.size())
     index = mentalImages.size() - 1;
@@ -2018,6 +2023,12 @@ void Match::Process() {
 
     if (isOnlineGuest) {
       ApplyOnlineMatchSnapshot();
+      auto mentalImage = std::make_shared<MentalImage>(this);
+      mentalImage->TakeSnapshot();
+      mentalImages.insert(mentalImages.begin(), mentalImage);
+      if (mentalImages.size() > 30) {
+        mentalImages.pop_back();
+      }
       officials->Process();
     } else {
       if (IsInPlay()) {
