@@ -2,9 +2,8 @@
 
 #include <algorithm>
 #include <chrono>
-#ifdef GF_USE_WEBRTC
 #include <cstring>
-#elif defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) && !defined(GF_USE_WEBRTC)
 #include <emscripten.h>
 #include <unordered_map>
 #endif
@@ -244,15 +243,18 @@ bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outErro
       _free(ptr);
       return;
     }
-    const pc = new RTCPC({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" }
-      ]
-    });
+    const iceServers = [];
+    iceServers.push(({ urls: "stun:stun.l.google.com:19302" }));
+    iceServers.push(({ urls: "stun:stun1.l.google.com:19302" }));
+    const iceConfig = {};
+    iceConfig.iceServers = iceServers;
+    const pc = new RTCPC(iceConfig);
     const dc = pc.createDataChannel("league-soccer-p2p", { ordered: false, maxRetransmits: 0 });
     dc.binaryType = "arraybuffer";
-    const entry = { pc, dc, finished: false };
+    const entry = {};
+    entry.pc = pc;
+    entry.dc = dc;
+    entry.finished = false;
     window._gfWebRtcPeers[id] = entry;
 
     const finishGather = () => {
@@ -441,13 +443,16 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
       _free(ptr);
       return;
     }
-    const pc = new RTCPC({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" }
-      ]
-    });
-    const entry = { pc, dc: null, finished: false };
+    const iceServers = [];
+    iceServers.push(({ urls: "stun:stun.l.google.com:19302" }));
+    iceServers.push(({ urls: "stun:stun1.l.google.com:19302" }));
+    const iceConfig = {};
+    iceConfig.iceServers = iceServers;
+    const pc = new RTCPC(iceConfig);
+    const entry = {};
+    entry.pc = pc;
+    entry.dc = null;
+    entry.finished = false;
     window._gfWebRtcPeers[id] = entry;
 
     const wireDc = (dc) => {
