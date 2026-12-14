@@ -94,9 +94,14 @@ static LONG WINAPI CustomCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
 }
 #endif
 
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+#include <thread>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #if defined(__ANDROID__)
 #include <SDL3/SDL_main.h>
@@ -506,11 +511,29 @@ protected:
   ThreadHud* hud;
 };
 
-#if defined(__ANDROID__)
-int main(int argc, char* argv[]) {
-#else
-int main(int argc, const char** argv) {
+#ifdef __EMSCRIPTEN__
+namespace blunted {
+static std::atomic<SokolRenderer3D*> g_emscriptenRenderer{nullptr};
+
+void RegisterEmscriptenRenderer(SokolRenderer3D* renderer) {
+  g_emscriptenRenderer.store(renderer);
+}
+}  // namespace blunted
+
+static void EmscriptenMainLoopTick() {
+  blunted::SokolRenderer3D* renderer = blunted::g_emscriptenRenderer.load();
+  if (renderer) {
+    if (!renderer->ProcessEmscriptenFrame()) {
+      blunted::g_emscriptenRenderer.store(nullptr);
+      emscripten_cancel_main_loop();
+    }
+  } else {
+    SDL_PumpEvents();
+  }
+}
 #endif
+
+static int RunGameMain(int argc, const char** argv) {
 #ifdef WIN32
   SetUnhandledExceptionFilter(CustomCrashHandler);
 #endif
@@ -523,7 +546,7 @@ int main(int argc, const char** argv) {
     } catch (...) {
     }
   }
-#else
+#elif !defined(__EMSCRIPTEN__)
   if (argc > 0) {
     try {
       std::filesystem::path exeDir =
@@ -552,6 +575,9 @@ int main(int argc, const char** argv) {
     } catch (...) {
     }
   }
+#else
+  (void)argc;
+  (void)argv;
 #endif
   config = new Properties();
   if (argc > 1)
@@ -841,3 +867,23 @@ int main(int argc, const char** argv) {
 
   return 0;
 }
+
+#if defined(__EMSCRIPTEN__)
+int main(int argc, char* argv[]) {
+  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+  std::thread gameThread([argc, argv]() {
+    RunGameMain(argc, const_cast<const char**>(argv));
+  });
+  gameThread.detach();
+  emscripten_set_main_loop(EmscriptenMainLoopTick, 0, true);
+  return 0;
+}
+#elif defined(__ANDROID__)
+int main(int argc, char* argv[]) {
+  return RunGameMain(argc, const_cast<const char**>(argv));
+}
+#else
+int main(int argc, const char** argv) {
+  return RunGameMain(argc, argv);
+}
+#endif

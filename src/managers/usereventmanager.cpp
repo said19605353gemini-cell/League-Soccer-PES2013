@@ -51,8 +51,10 @@ UserEventManager::UserEventManager() {
     }
   }
 
+#ifndef __EMSCRIPTEN__
   // init the joy and gamepad subsystems!
   SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+#endif
 
   // Load community gamepad mappings if present (zlib / permissive license)
   int numMappings = SDL_AddGamepadMappingsFromFile("data/gamecontrollerdb.txt");

@@ -19,7 +19,7 @@ void WorkerThread::operator()() {
 
   bool forceAffinity = false;  // for debugging
   if (forceAffinity && affinity != -1) {
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     cpu_set_t cpus;
     CPU_ZERO(&cpus);
     CPU_SET(affinity, &cpus);

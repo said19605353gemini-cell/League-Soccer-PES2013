@@ -17,6 +17,9 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/threading.h>
+#endif
 
 #include "../resources/audio_soundbuffer.hpp"
 #include "base/log.hpp"
@@ -50,13 +53,28 @@ MiniaudioRenderer::~MiniaudioRenderer() {
   Exit();
 }
 
+#ifdef __EMSCRIPTEN__
+static void InitMaEngineOnMain(ma_engine_config* cfg, ma_engine* eng, ma_result* outRc) {
+  *outRc = ma_engine_init(cfg, eng);
+}
+static void UninitMaEngineOnMain(ma_engine* eng) {
+  ma_engine_uninit(eng);
+}
+#endif
+
 bool MiniaudioRenderer::CreateContext() {
   if (engineInitialized) {
     return true;
   }
   ma_engine_config cfg = ma_engine_config_init();
   cfg.listenerCount = 1;
+#ifdef __EMSCRIPTEN__
+  ma_result rc = MA_ERROR;
+  emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_VIII, &InitMaEngineOnMain, &cfg,
+                                             engine.get(), &rc);
+#else
   const ma_result rc = ma_engine_init(&cfg, engine.get());
+#endif
   if (rc != MA_SUCCESS) {
     Log(e_Warning, "MiniaudioRenderer", "CreateContext",
         "ma_engine_init failed with code " + int_to_str(static_cast<int>(rc)));
@@ -70,7 +88,11 @@ bool MiniaudioRenderer::CreateContext() {
 void MiniaudioRenderer::Exit() {
   soundMap.clear();
   if (engineInitialized && engine) {
+#ifdef __EMSCRIPTEN__
+    emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_VI, &UninitMaEngineOnMain, engine.get());
+#else
     ma_engine_uninit(engine.get());
+#endif
     engineInitialized = false;
   }
 }

@@ -3,8 +3,6 @@ name: Deploy Playable Web Site
 on:
   push:
     branches: [ master, main ]
-  release:
-    types: [ published ]
   workflow_dispatch:
 
 permissions:
@@ -26,8 +24,67 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Sync Web database JSON
+      - name: Install ninja and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg python3
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.73
+          actions-cache-folder: emsdk-cache
+
+      - name: Configure Firebase signaling for cross-play
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          cfg = {
+            "game_version": "0.7.0",
+            "firebase_project_id": os.environ.get("FIREBASE_PROJECT_ID", ""),
+            "firebase_api_key": os.environ.get("FIREBASE_API_KEY", ""),
+            "udp_port": 27450,
+          }
+          with open("data/online_config.json", "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+          PY
+
+      - name: Export classic 2D fallback database JSON
         run: python3 tools/export_web_database.py
+
+      - name: Stage WebAssembly virtual filesystem assets
+        run: python3 tools/stage_web_assets.py --out build-wasm/web_assets
+
+      - name: Cache SDL3 & WASM CMake build
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-wasm/_deps
+          key: wasm-sdl3-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: wasm-sdl3-
+
+      - name: Configure & Build Emscripten WebAssembly
+        run: |
+          emcmake cmake -S . -B build-wasm -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-wasm/web_assets"
+          cmake --build build-wasm --target gameplayfootball --parallel $(nproc)
+
+      - name: Assemble GitHub Pages directory
+        run: |
+          rm -rf web-publish
+          cp -r web web-publish
+          cp build-wasm/gameplayfootball.js web-publish/
+          cp build-wasm/gameplayfootball.wasm web-publish/
+          cp build-wasm/gameplayfootball.data web-publish/
+          if [ -f build-wasm/gameplayfootball.worker.js ]; then
+            cp build-wasm/gameplayfootball.worker.js web-publish/
+          fi
+          ls -lh web-publish/gameplayfootball.*
+          test -s web-publish/gameplayfootball.wasm
+          test -s web-publish/gameplayfootball.js
+          test -s web-publish/gameplayfootball.data
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -35,7 +92,7 @@ jobs:
       - name: Upload Web artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: web-publish
 
       - name: Deploy to GitHub Pages
         id: deployment

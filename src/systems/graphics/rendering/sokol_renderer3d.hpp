@@ -138,6 +138,9 @@ public:
   virtual float HDRGetOverallBrightness() override;
 
   virtual void operator()() override;
+#ifdef __EMSCRIPTEN__
+  bool ProcessEmscriptenFrame();
+#endif
 
 private:
   void EnsureFramePassOpen(const float clearRgba[4]);
@@ -171,6 +174,7 @@ private:
   int crowdVertexCount = 0;
   int crowdInstanceCount = 0;
   bool framePassOpen = false;
+  bool emscriptenQuit_ = false;
 
   std::unique_ptr<SokolBackendState> sgState;
 };

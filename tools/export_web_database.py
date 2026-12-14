@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "databases" / "default" / "database.sqlite"
-OUT_PATH = ROOT / "web" / "data" / "teams.json"
+OUT_PATH = ROOT / "web" / "classic" / "data" / "teams.json"
 
 
 def parse_rgb(raw: str, fallback: str) -> str:

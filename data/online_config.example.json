@@ -1,5 +1,5 @@
 {
-  "game_version": "0.6.0",
+  "game_version": "0.7.0",
   "firebase_project_id": "YOUR_FIREBASE_PROJECT_ID",
   "firebase_api_key": "YOUR_FIREBASE_WEB_API_KEY",
   "eos_product_id": "YOUR_EOS_PRODUCT_ID",

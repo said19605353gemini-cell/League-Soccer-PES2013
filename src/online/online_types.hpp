@@ -7,7 +7,7 @@
 
 namespace online {
 
-inline constexpr const char* kOnlineGameVersion = "0.6.0";
+inline constexpr const char* kOnlineGameVersion = "0.7.0";
 
 struct OnlineConfig {
   std::string gameVersion = kOnlineGameVersion;

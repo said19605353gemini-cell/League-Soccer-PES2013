@@ -44,7 +44,8 @@ TEST(OnlineTest, RoomKeyFormatAndUniqueness) {
 
 TEST(OnlineTest, VersionCompatibilityCheck) {
   EXPECT_TRUE(online::IsVersionCompatible(online::kOnlineGameVersion));
-  EXPECT_TRUE(online::IsVersionCompatible("0.6.0"));
+  EXPECT_TRUE(online::IsVersionCompatible("0.7.0"));
+  EXPECT_FALSE(online::IsVersionCompatible("0.6.0"));
   EXPECT_FALSE(online::IsVersionCompatible("0.4.0"));
   EXPECT_FALSE(online::IsVersionCompatible("0.3.9"));
   EXPECT_FALSE(online::IsVersionCompatible(""));

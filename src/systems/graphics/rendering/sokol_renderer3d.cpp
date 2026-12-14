@@ -1165,9 +1165,14 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 #ifdef _WIN32
   SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 #endif
+#ifndef __EMSCRIPTEN__
   SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+#endif
 
   SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef __EMSCRIPTEN__
+  winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+#endif
   if (fullscreen) {
     winFlags |= SDL_WINDOW_FULLSCREEN;
   }
@@ -1281,6 +1286,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   context_width = std::max(1, drawableW);
   context_height = std::max(1, drawableH);
 
+#ifndef __EMSCRIPTEN__
   if (vsync) {
     if (!SDL_GL_SetSwapInterval(-1)) {
       SDL_GL_SetSwapInterval(1);
@@ -1288,6 +1294,9 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   } else {
     SDL_GL_SetSwapInterval(0);
   }
+#else
+  (void)vsync;
+#endif
 
   sg_desc sgDesc{};
   sgDesc.buffer_pool_size = 2048;
@@ -1915,5 +1924,74 @@ void SokolRenderer3D::operator()() {
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
   Log(e_Notice, "SokolRenderer3D", "operator()()", "Shutting down SokolRenderer3D thread");
 }
+
+#ifdef __EMSCRIPTEN__
+bool SokolRenderer3D::ProcessEmscriptenFrame() {
+  if (emscriptenQuit_) {
+    return false;
+  }
+
+  SDL_Event event;
+  while (SDL_PollEvent(&event)) {
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+      contextIsActive = false;
+      UserEventManager::GetInstance().ReleaseAllInputs();
+    } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+      contextIsActive = true;
+    } else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED && window) {
+      int dw = 0;
+      int dh = 0;
+      SDL_GetWindowSizeInPixels(window, &dw, &dh);
+      if (dw > 0 && dh > 0) {
+        context_width = dw;
+        context_height = dh;
+      }
+    }
+
+    switch (event.type) {
+      case SDL_EVENT_QUIT:
+        EnvironmentManager::GetInstance().SignalQuit();
+        break;
+      case SDL_EVENT_KEY_DOWN:
+        if (event.key.key == SDLK_F12) {
+          EnvironmentManager::GetInstance().SignalQuit();
+        }
+        break;
+      default:
+        break;
+    }
+
+    const bool alwaysForward =
+        event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_JOYSTICK_BUTTON_UP ||
+        event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_FINGER_UP ||
+        event.type == SDL_EVENT_JOYSTICK_ADDED || event.type == SDL_EVENT_JOYSTICK_REMOVED ||
+        event.type == SDL_EVENT_KEYMAP_CHANGED;
+    if (contextIsActive || alwaysForward) {
+      UserEventManager::GetInstance().InputSDLEvent(event);
+    }
+  }
+
+  const uint64_t startMs = SDL_GetTicks();
+  for (;;) {
+    bool isMessage = false;
+    boost::intrusive_ptr<Command> message = messageQueue.GetMessage(isMessage);
+    if (!isMessage) {
+      break;
+    }
+    const bool isSwap = (message->GetName() == "r3dmsg_SwapBuffers");
+    const bool keepRunning = message->Handle(this);
+    message.reset();
+    if (!keepRunning) {
+      emscriptenQuit_ = true;
+      Exit();
+      return false;
+    }
+    if (isSwap || (SDL_GetTicks() - startMs) >= 12) {
+      break;
+    }
+  }
+  return true;
+}
+#endif
 
 }  // namespace blunted

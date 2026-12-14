@@ -12,6 +12,8 @@
 
 #ifdef GF_USE_CURL
 #include <curl/curl.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/fetch.h>
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -579,6 +581,47 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
 
   curl_slist_free_all(headers);
   curl_easy_cleanup(curl);
+  return true;
+#elif defined(__EMSCRIPTEN__)
+  emscripten_fetch_attr_t attr;
+  emscripten_fetch_attr_init(&attr);
+  std::strncpy(attr.requestMethod, method.c_str(), sizeof(attr.requestMethod) - 1);
+  attr.requestMethod[sizeof(attr.requestMethod) - 1] = '\0';
+  attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY | EMSCRIPTEN_FETCH_SYNCHRONOUS;
+  attr.timeoutMSecs = 8000;
+
+  std::string authHeader;
+  const char* reqHeaders[8] = {"Content-Type", "application/json", "Accept", "application/json",
+                               nullptr, nullptr, nullptr, nullptr};
+  if (!bearerToken.empty()) {
+    authHeader = "Bearer " + bearerToken;
+    reqHeaders[4] = "Authorization";
+    reqHeaders[5] = authHeader.c_str();
+  }
+  attr.requestHeaders = reqHeaders;
+
+  if (!body.empty() || method == "POST" || method == "PATCH" || method == "PUT") {
+    attr.requestData = body.data();
+    attr.requestDataSize = body.size();
+  }
+
+  emscripten_fetch_t* fetch = emscripten_fetch(&attr, url.c_str());
+  if (!fetch) {
+    outError = "emscripten_fetch failed to start";
+    return false;
+  }
+
+  outStatusCode = static_cast<int>(fetch->status);
+  if (fetch->numBytes > 0 && fetch->data) {
+    outResponse.assign(fetch->data, static_cast<size_t>(fetch->numBytes));
+  }
+  const unsigned short statusCopy = fetch->status;
+  emscripten_fetch_close(fetch);
+
+  if (statusCopy == 0) {
+    outError = "emscripten_fetch network/CORS error";
+    return false;
+  }
   return true;
 #elif !defined(_WIN32)
   (void)method;

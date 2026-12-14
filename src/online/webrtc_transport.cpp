@@ -2,7 +2,12 @@
 
 #include <algorithm>
 #include <chrono>
+#ifdef GF_USE_WEBRTC
 #include <cstring>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#include <unordered_map>
+#endif
 
 namespace online {
 
@@ -18,7 +23,7 @@ WebRtcTransport::~WebRtcTransport() {
 }
 
 bool WebRtcTransport::IsAvailable() const {
-#ifdef GF_USE_WEBRTC
+#if defined(GF_USE_WEBRTC) || defined(__EMSCRIPTEN__)
   return true;
 #else
   return false;
@@ -34,7 +39,7 @@ bool WebRtcTransport::IsConnecting() const {
 }
 
 std::string WebRtcTransport::GetStatusText() const {
-#ifdef GF_USE_WEBRTC
+#if defined(GF_USE_WEBRTC) || defined(__EMSCRIPTEN__)
   if (channelOpen_.load()) {
     return "WebRTC P2P Bagli";
   }
@@ -118,10 +123,216 @@ bool WebRtcTransport::WaitForGatheringLocked(std::unique_lock<std::mutex>& lock,
 }
 #endif
 
+#if defined(__EMSCRIPTEN__) && !defined(GF_USE_WEBRTC)
+namespace {
+
+std::mutex g_jsPeersMutex;
+std::unordered_map<int, WebRtcTransport*> g_jsPeers;
+int g_nextJsPeerId = 1;
+
+int RegisterJsPeer(WebRtcTransport* self) {
+  std::lock_guard<std::mutex> lock(g_jsPeersMutex);
+  const int id = g_nextJsPeerId++;
+  g_jsPeers[id] = self;
+  return id;
+}
+
+void UnregisterJsPeer(int id) {
+  if (id <= 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(g_jsPeersMutex);
+  g_jsPeers.erase(id);
+}
+
+}  // namespace
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE void gf_webrtc_on_gather_done(int id, const char* sdp, const char* err) {
+  std::lock_guard<std::mutex> lock(g_jsPeersMutex);
+  auto it = g_jsPeers.find(id);
+  if (it != g_jsPeers.end() && it->second) {
+    it->second->OnJsGatherDone(sdp, err);
+  }
+}
+
+EMSCRIPTEN_KEEPALIVE void gf_webrtc_on_open(int id) {
+  std::lock_guard<std::mutex> lock(g_jsPeersMutex);
+  auto it = g_jsPeers.find(id);
+  if (it != g_jsPeers.end() && it->second) {
+    it->second->OnJsOpen();
+  }
+}
+
+EMSCRIPTEN_KEEPALIVE void gf_webrtc_on_close(int id) {
+  std::lock_guard<std::mutex> lock(g_jsPeersMutex);
+  auto it = g_jsPeers.find(id);
+  if (it != g_jsPeers.end() && it->second) {
+    it->second->OnJsClose();
+  }
+}
+
+EMSCRIPTEN_KEEPALIVE void gf_webrtc_on_message(int id, const uint8_t* ptr, int len) {
+  std::lock_guard<std::mutex> lock(g_jsPeersMutex);
+  auto it = g_jsPeers.find(id);
+  if (it != g_jsPeers.end() && it->second) {
+    it->second->OnJsMessage(ptr, len);
+  }
+}
+
+}  // extern "C"
+
+void WebRtcTransport::OnJsGatherDone(const char* sdp, const char* err) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  gatheredSdp_ = sdp ? sdp : "";
+  gatherError_ = err ? err : "";
+  gatherDone_ = true;
+  gatherCv_.notify_all();
+}
+
+void WebRtcTransport::OnJsOpen() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  channelOpen_ = true;
+  connecting_ = false;
+}
+
+void WebRtcTransport::OnJsClose() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  channelOpen_ = false;
+  connecting_ = false;
+}
+
+void WebRtcTransport::OnJsMessage(const uint8_t* ptr, int len) {
+  if (!ptr || len <= 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (rxQueue_.size() >= 512) {
+    rxQueue_.pop_front();
+  }
+  rxQueue_.emplace_back(ptr, ptr + len);
+}
+#endif
+
 bool WebRtcTransport::CreateOffer(std::string& outSdpOffer, std::string& outError) {
   outSdpOffer.clear();
   outError.clear();
-#ifndef GF_USE_WEBRTC
+#if !defined(GF_USE_WEBRTC) && defined(__EMSCRIPTEN__)
+  Close();
+  const int peerId = RegisterJsPeer(this);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    jsPeerId_ = peerId;
+    gatherDone_ = false;
+    gatheredSdp_.clear();
+    gatherError_.clear();
+    connecting_ = true;
+    channelOpen_ = false;
+  }
+
+  MAIN_THREAD_EM_ASM({
+    const id = $0;
+    window._gfWebRtcPeers = window._gfWebRtcPeers || {};
+    const RTCPC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+    if (!RTCPC) {
+      const msg = "WebRTC not supported in this browser";
+      const len = lengthBytesUTF8(msg) + 1;
+      const ptr = _malloc(len);
+      stringToUTF8(msg, ptr, len);
+      _gf_webrtc_on_gather_done(id, 0, ptr);
+      _free(ptr);
+      return;
+    }
+    const pc = new RTCPC({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    });
+    const dc = pc.createDataChannel("league-soccer-p2p", { ordered: false, maxRetransmits: 0 });
+    dc.binaryType = "arraybuffer";
+    const entry = { pc, dc, finished: false };
+    window._gfWebRtcPeers[id] = entry;
+
+    const finishGather = () => {
+      if (entry.finished) return;
+      entry.finished = true;
+      const sdp = (pc.localDescription && pc.localDescription.sdp) ? pc.localDescription.sdp : "";
+      if (!sdp) {
+        const msg = "Empty localDescription SDP";
+        const len = lengthBytesUTF8(msg) + 1;
+        const ptr = _malloc(len);
+        stringToUTF8(msg, ptr, len);
+        _gf_webrtc_on_gather_done(id, 0, ptr);
+        _free(ptr);
+        return;
+      }
+      const len = lengthBytesUTF8(sdp) + 1;
+      const ptr = _malloc(len);
+      stringToUTF8(sdp, ptr, len);
+      _gf_webrtc_on_gather_done(id, ptr, 0);
+      _free(ptr);
+    };
+
+    dc.onopen = () => _gf_webrtc_on_open(id);
+    dc.onclose = () => _gf_webrtc_on_close(id);
+    dc.onerror = () => _gf_webrtc_on_close(id);
+    dc.onmessage = (ev) => {
+      const bytes = new Uint8Array(ev.data);
+      if (bytes.length > 0) {
+        const ptr = _malloc(bytes.length);
+        HEAPU8.set(bytes, ptr);
+        _gf_webrtc_on_message(id, ptr, bytes.length);
+        _free(ptr);
+      }
+    };
+
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === "complete") finishGather();
+    };
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) finishGather();
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        _gf_webrtc_on_close(id);
+      }
+    };
+
+    pc.createOffer().then((offer) => pc.setLocalDescription(offer)).then(() => {
+      if (pc.iceGatheringState === "complete") {
+        finishGather();
+      } else {
+        setTimeout(finishGather, 2200);
+      }
+    }).catch((err) => {
+      if (entry.finished) return;
+      entry.finished = true;
+      const msg = String(err || "createOffer failed");
+      const len = lengthBytesUTF8(msg) + 1;
+      const ptr = _malloc(len);
+      stringToUTF8(msg, ptr, len);
+      _gf_webrtc_on_gather_done(id, 0, ptr);
+      _free(ptr);
+    });
+  }, peerId);
+
+  {
+    std::unique_lock<std::mutex> lock(mutex_);
+    gatherCv_.wait_for(lock, std::chrono::milliseconds(3000), [this]() { return gatherDone_; });
+    outSdpOffer = gatheredSdp_;
+    outError = gatherError_;
+  }
+  if (!outError.empty() || outSdpOffer.empty()) {
+    if (outError.empty()) {
+      outError = "WebRTC ICE teklifi olusturulamadi.";
+    }
+    Close();
+    return false;
+  }
+  return true;
+#elif !defined(GF_USE_WEBRTC)
   outError = "WebRTC destegi bu derlemede aktif degil.";
   return false;
 #else
@@ -199,7 +410,133 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
                                                  std::string& outError) {
   outSdpAnswer.clear();
   outError.clear();
-#ifndef GF_USE_WEBRTC
+#if !defined(GF_USE_WEBRTC) && defined(__EMSCRIPTEN__)
+  if (remoteSdpOffer.empty()) {
+    outError = "Host SDP teklifi bos.";
+    return false;
+  }
+  Close();
+  const int peerId = RegisterJsPeer(this);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    jsPeerId_ = peerId;
+    gatherDone_ = false;
+    gatheredSdp_.clear();
+    gatherError_.clear();
+    connecting_ = true;
+    channelOpen_ = false;
+  }
+
+  MAIN_THREAD_EM_ASM({
+    const id = $0;
+    const remoteSdp = UTF8ToString($1);
+    window._gfWebRtcPeers = window._gfWebRtcPeers || {};
+    const RTCPC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+    if (!RTCPC) {
+      const msg = "WebRTC not supported in this browser";
+      const len = lengthBytesUTF8(msg) + 1;
+      const ptr = _malloc(len);
+      stringToUTF8(msg, ptr, len);
+      _gf_webrtc_on_gather_done(id, 0, ptr);
+      _free(ptr);
+      return;
+    }
+    const pc = new RTCPC({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    });
+    const entry = { pc, dc: null, finished: false };
+    window._gfWebRtcPeers[id] = entry;
+
+    const wireDc = (dc) => {
+      entry.dc = dc;
+      dc.binaryType = "arraybuffer";
+      dc.onopen = () => _gf_webrtc_on_open(id);
+      dc.onclose = () => _gf_webrtc_on_close(id);
+      dc.onerror = () => _gf_webrtc_on_close(id);
+      dc.onmessage = (ev) => {
+        const bytes = new Uint8Array(ev.data);
+        if (bytes.length > 0) {
+          const ptr = _malloc(bytes.length);
+          HEAPU8.set(bytes, ptr);
+          _gf_webrtc_on_message(id, ptr, bytes.length);
+          _free(ptr);
+        }
+      };
+      if (dc.readyState === "open") _gf_webrtc_on_open(id);
+    };
+
+    const finishGather = () => {
+      if (entry.finished) return;
+      entry.finished = true;
+      const sdp = (pc.localDescription && pc.localDescription.sdp) ? pc.localDescription.sdp : "";
+      if (!sdp) {
+        const msg = "Empty answer localDescription SDP";
+        const len = lengthBytesUTF8(msg) + 1;
+        const ptr = _malloc(len);
+        stringToUTF8(msg, ptr, len);
+        _gf_webrtc_on_gather_done(id, 0, ptr);
+        _free(ptr);
+        return;
+      }
+      const len = lengthBytesUTF8(sdp) + 1;
+      const ptr = _malloc(len);
+      stringToUTF8(sdp, ptr, len);
+      _gf_webrtc_on_gather_done(id, ptr, 0);
+      _free(ptr);
+    };
+
+    pc.ondatachannel = (ev) => wireDc(ev.channel);
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === "complete") finishGather();
+    };
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) finishGather();
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        _gf_webrtc_on_close(id);
+      }
+    };
+
+    pc.setRemoteDescription({ type: "offer", sdp: remoteSdp })
+      .then(() => pc.createAnswer())
+      .then((ans) => pc.setLocalDescription(ans))
+      .then(() => {
+        if (pc.iceGatheringState === "complete") {
+          finishGather();
+        } else {
+          setTimeout(finishGather, 2200);
+        }
+      }).catch((err) => {
+        if (entry.finished) return;
+        entry.finished = true;
+        const msg = String(err || "AcceptOffer failed");
+        const len = lengthBytesUTF8(msg) + 1;
+        const ptr = _malloc(len);
+        stringToUTF8(msg, ptr, len);
+        _gf_webrtc_on_gather_done(id, 0, ptr);
+        _free(ptr);
+      });
+  }, peerId, remoteSdpOffer.c_str());
+
+  {
+    std::unique_lock<std::mutex> lock(mutex_);
+    gatherCv_.wait_for(lock, std::chrono::milliseconds(3000), [this]() { return gatherDone_; });
+    outSdpAnswer = gatheredSdp_;
+    outError = gatherError_;
+  }
+  if (!outError.empty() || outSdpAnswer.empty()) {
+    if (outError.empty()) {
+      outError = "WebRTC SDP yaniti olusturulamadi.";
+    }
+    Close();
+    return false;
+  }
+  return true;
+#elif !defined(GF_USE_WEBRTC)
   (void)remoteSdpOffer;
   outError = "WebRTC destegi bu derlemede aktif degil.";
   return false;
@@ -279,7 +616,36 @@ bool WebRtcTransport::AcceptOfferAndCreateAnswer(const std::string& remoteSdpOff
 
 bool WebRtcTransport::SetRemoteAnswer(const std::string& remoteSdpAnswer, std::string& outError) {
   outError.clear();
-#ifndef GF_USE_WEBRTC
+#if !defined(GF_USE_WEBRTC) && defined(__EMSCRIPTEN__)
+  if (remoteSdpAnswer.empty()) {
+    outError = "Misafir SDP yaniti bos.";
+    return false;
+  }
+  int peerId = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    peerId = jsPeerId_;
+  }
+  if (peerId <= 0) {
+    outError = "WebRTC PeerConnection aktif degil.";
+    return false;
+  }
+  const int ok = MAIN_THREAD_EM_ASM_INT({
+    const id = $0;
+    const answerSdp = UTF8ToString($1);
+    const entry = window._gfWebRtcPeers && window._gfWebRtcPeers[id];
+    if (!entry || !entry.pc) return 0;
+    entry.pc.setRemoteDescription({ type: "answer", sdp: answerSdp }).catch((e) => {
+      console.warn("setRemoteDescription(answer) failed:", e);
+    });
+    return 1;
+  }, peerId, remoteSdpAnswer.c_str());
+  if (!ok) {
+    outError = "WebRTC PeerConnection bulunamadi.";
+    return false;
+  }
+  return true;
+#elif !defined(GF_USE_WEBRTC)
   (void)remoteSdpAnswer;
   return false;
 #else
@@ -303,7 +669,32 @@ bool WebRtcTransport::SetRemoteAnswer(const std::string& remoteSdpAnswer, std::s
 }
 
 bool WebRtcTransport::Send(const void* data, size_t len) {
-#ifndef GF_USE_WEBRTC
+#if !defined(GF_USE_WEBRTC) && defined(__EMSCRIPTEN__)
+  if (!data || len == 0 || !channelOpen_.load()) {
+    return false;
+  }
+  int peerId = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    peerId = jsPeerId_;
+  }
+  if (peerId <= 0) {
+    return false;
+  }
+  return MAIN_THREAD_EM_ASM_INT({
+    const id = $0;
+    const ptr = $1;
+    const n = $2;
+    const entry = window._gfWebRtcPeers && window._gfWebRtcPeers[id];
+    if (!entry || !entry.dc || entry.dc.readyState !== "open") return 0;
+    try {
+      entry.dc.send(HEAPU8.slice(ptr, ptr + n));
+      return 1;
+    } catch (e) {
+      return 0;
+    }
+  }, peerId, data, static_cast<int>(len)) != 0;
+#elif !defined(GF_USE_WEBRTC)
   (void)data;
   (void)len;
   return false;
@@ -369,6 +760,29 @@ void WebRtcTransport::Close() {
       pcCopy->close();
     } catch (...) {
     }
+  }
+#elif defined(__EMSCRIPTEN__)
+  int oldId = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    oldId = jsPeerId_;
+    jsPeerId_ = 0;
+    rxQueue_.clear();
+    gatherDone_ = true;
+    gatherCv_.notify_all();
+  }
+  UnregisterJsPeer(oldId);
+  if (oldId > 0) {
+    MAIN_THREAD_EM_ASM({
+      const id = $0;
+      if (window._gfWebRtcPeers && window._gfWebRtcPeers[id]) {
+        const e = window._gfWebRtcPeers[id];
+        e.finished = true;
+        try { if (e.dc) e.dc.close(); } catch (_) {}
+        try { if (e.pc) e.pc.close(); } catch (_) {}
+        delete window._gfWebRtcPeers[id];
+      }
+    }, oldId);
   }
 #else
   std::lock_guard<std::mutex> lock(mutex_);

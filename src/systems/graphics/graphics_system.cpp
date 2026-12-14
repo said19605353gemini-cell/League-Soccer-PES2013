@@ -8,6 +8,10 @@
 
 namespace blunted {
 
+#ifdef __EMSCRIPTEN__
+void RegisterEmscriptenRenderer(SokolRenderer3D* renderer);
+#endif
+
 GraphicsSystem::GraphicsSystem() : systemType(e_SystemType_Graphics) {
   renderer3DTask = nullptr;
   task = nullptr;
@@ -46,7 +50,11 @@ void GraphicsSystem::Initialize(const Properties& config) {
   bool vsync = config.GetBool("graphics_vsync", true);
   int textureFiltering = config.GetInt("graphics_texture_filtering", 2);
   float maxAnisotropy = static_cast<float>(config.GetReal("graphics_anisotropy", 8.0f));
+#ifdef __EMSCRIPTEN__
+  RegisterEmscriptenRenderer(static_cast<SokolRenderer3D*>(renderer3DTask));
+#else
   renderer3DTask->Run();
+#endif
 
   boost::intrusive_ptr<Renderer3DMessage_CreateContext> createContext(
       new Renderer3DMessage_CreateContext(width, height, bpp, fullscreen, vsync, textureFiltering,
@@ -84,7 +92,11 @@ void GraphicsSystem::Exit() {
   renderer3DTask->messageQueue.PushMessage(R3Dshutdown);
   R3Dshutdown->Wait();
 
+#ifdef __EMSCRIPTEN__
+  RegisterEmscriptenRenderer(nullptr);
+#else
   renderer3DTask->Join();
+#endif
   delete renderer3DTask;
   renderer3DTask = nullptr;
 }

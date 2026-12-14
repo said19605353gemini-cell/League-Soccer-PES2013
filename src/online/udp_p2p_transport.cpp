@@ -14,6 +14,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 // clang-format on
+#elif defined(__EMSCRIPTEN__)
+// Browser Web builds rely exclusively on WebRTC DataChannels + Firebase signaling.
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -25,6 +27,7 @@ namespace online {
 
 namespace {
 
+#ifndef __EMSCRIPTEN__
 #ifdef _WIN32
 inline SOCKET AsSocket(intptr_t fd) {
   return static_cast<SOCKET>(fd);
@@ -63,6 +66,7 @@ std::string DiscoverLocalIpv4() {
 #endif
   return result;
 }
+#endif
 
 }  // namespace
 
@@ -71,6 +75,14 @@ UdpP2PTransport::~UdpP2PTransport() {
 }
 
 bool UdpP2PTransport::Initialize(int preferredPort) {
+#ifdef __EMSCRIPTEN__
+  (void)preferredPort;
+  std::lock_guard<std::mutex> lock(mutex_);
+  localIp_ = "webrtc-browser";
+  boundPort_ = 0;
+  initialized_ = false;
+  return false;
+#else
   std::lock_guard<std::mutex> lock(mutex_);
   if (initialized_)
     return true;
@@ -123,10 +135,12 @@ bool UdpP2PTransport::Initialize(int preferredPort) {
   localIp_ = DiscoverLocalIpv4();
   initialized_ = true;
   return true;
+#endif
 }
 
 void UdpP2PTransport::Shutdown() {
   std::lock_guard<std::mutex> lock(mutex_);
+#ifndef __EMSCRIPTEN__
   if (sockFd_ >= 0) {
 #ifdef _WIN32
     closesocket(AsSocket(sockFd_));
@@ -141,6 +155,7 @@ void UdpP2PTransport::Shutdown() {
 #endif
     wsaStarted_ = false;
   }
+#endif
   initialized_ = false;
   boundPort_ = 0;
   remoteIp_.clear();
@@ -149,9 +164,13 @@ void UdpP2PTransport::Shutdown() {
 
 std::string UdpP2PTransport::GetLocalEndpoint() const {
   std::lock_guard<std::mutex> lock(mutex_);
+#ifdef __EMSCRIPTEN__
+  return "webrtc-browser";
+#else
   if (!initialized_ || boundPort_ <= 0)
     return "";
   return localIp_ + ":" + std::to_string(boundPort_);
+#endif
 }
 
 void UdpP2PTransport::SetRemoteEndpoint(const std::string& ipPort) {
@@ -178,6 +197,11 @@ bool UdpP2PTransport::HasRemoteEndpoint() const {
 }
 
 bool UdpP2PTransport::Send(const void* data, size_t len) {
+#ifdef __EMSCRIPTEN__
+  (void)data;
+  (void)len;
+  return false;
+#else
   std::lock_guard<std::mutex> lock(mutex_);
   if (!initialized_ || sockFd_ < 0 || remoteIp_.empty() || remotePort_ <= 0 || !data || len == 0) {
     return false;
@@ -192,9 +216,16 @@ bool UdpP2PTransport::Send(const void* data, size_t len) {
                           static_cast<int>(len), 0, reinterpret_cast<const sockaddr*>(&dst),
                           sizeof(dst));
   return sent == static_cast<int>(len);
+#endif
 }
 
 int UdpP2PTransport::Receive(void* buf, size_t maxLen, std::string& outFrom) {
+#ifdef __EMSCRIPTEN__
+  (void)buf;
+  (void)maxLen;
+  outFrom.clear();
+  return 0;
+#else
   std::lock_guard<std::mutex> lock(mutex_);
   outFrom.clear();
   if (!initialized_ || sockFd_ < 0 || !buf || maxLen == 0) {
@@ -212,6 +243,7 @@ int UdpP2PTransport::Receive(void* buf, size_t maxLen, std::string& outFrom) {
     outFrom = std::string(ipBuf) + ":" + std::to_string(ntohs(src.sin_port));
   }
   return n;
+#endif
 }
 
 }  // namespace online

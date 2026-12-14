@@ -59,6 +59,21 @@ private:
 #endif
 
   mutable std::mutex mutex_;
+#if defined(__EMSCRIPTEN__) && !defined(GF_USE_WEBRTC)
+  int jsPeerId_ = 0;
+  bool gatherDone_ = false;
+  std::string gatheredSdp_;
+  std::string gatherError_;
+  std::condition_variable gatherCv_;
+
+ public:
+  void OnJsGatherDone(const char* sdp, const char* err);
+  void OnJsOpen();
+  void OnJsClose();
+  void OnJsMessage(const uint8_t* ptr, int len);
+
+ private:
+#endif
   std::deque<std::vector<uint8_t>> rxQueue_;
   std::atomic<bool> channelOpen_{false};
   std::atomic<bool> connecting_{false};
