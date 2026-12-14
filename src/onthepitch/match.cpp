@@ -588,8 +588,10 @@ void Match::Exit() {
   officials.reset();
   ball.reset();
   referee.reset();
+  if (menuTask && menuTask->GetMatchData() == matchData) {
+    menuTask->SetMatchData(nullptr);
+  }
   delete matchData;
-  menuTask->SetMatchData(nullptr);
 
   mentalImages.clear();
 

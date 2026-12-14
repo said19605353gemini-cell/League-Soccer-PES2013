@@ -88,6 +88,7 @@ void GameTask::Action(e_GameTaskMessage message) {
         match->Exit();
         delete match;
         match = 0;
+        ResourceManagerPool::GetInstance().CleanUp();
       }
       matchPutBufferMutex.unlock();
       matchLifetimeMutex.unlock();

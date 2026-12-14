@@ -359,6 +359,9 @@ void GameOverPage::GoRematch() {
   windowManager->GetPagePath()->Clear();
 
   GetGameTask()->Action(e_GameTaskMessage_StopMatch);
+  MatchData* rematchData =
+      new MatchData(GetMenuTask()->GetTeamID(0), GetMenuTask()->GetTeamID(1));
+  GetMenuTask()->SetMatchData(rematchData);
   GetGameTask()->Action(e_GameTaskMessage_StartMatch);
 
   this->Exit();

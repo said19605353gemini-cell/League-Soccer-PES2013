@@ -219,6 +219,9 @@ void MenuTask::ProcessPhase() {
   } else if (menuAction == e_MenuAction_Game) {
     menuBackground->Hide();
     GetGameTask()->Action(e_GameTaskMessage_StopMenuScene);
+    if (GetGameTask()->GetMatch() != nullptr) {
+      GetGameTask()->Action(e_GameTaskMessage_StopMatch);
+    }
     GetGameTask()->Action(e_GameTaskMessage_StartMatch);
   }
 

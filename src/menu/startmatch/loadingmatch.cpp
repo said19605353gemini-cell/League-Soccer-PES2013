@@ -25,6 +25,11 @@ std::string ResolveTeamLogo(const TeamData* teamData) {
 
 LoadingMatchPage::LoadingMatchPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
+  if (GetGameTask() && GetGameTask()->GetMatch() != nullptr) {
+    Log(e_Warning, "LoadingMatchPage", "LoadingMatchPage",
+        "Active match detected before loading new match; stopping previous match first");
+    GetGameTask()->Action(e_GameTaskMessage_StopMatch);
+  }
   // logos
   MatchData* matchData = new MatchData(GetMenuTask()->GetTeamID(0), GetMenuTask()->GetTeamID(1),
                                        GetMenuTask()->TakePreMatchTeamData(0),
