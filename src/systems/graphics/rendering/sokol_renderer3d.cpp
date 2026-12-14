@@ -150,9 +150,9 @@ struct Scene3DVsUniforms {
   float modelMatrix[16];
   float viewMatrix[16];
   float projectionMatrix[16];
-  float useSkinning;
-  float _pad[3];
+  float useSkinning[4];
 };
+static_assert(sizeof(Scene3DVsUniforms) == 208, "Scene3DVsUniforms must be 208 bytes");
 
 struct Scene3DSkinningUniforms {
   float jointMatrices[32 * 16];
@@ -179,11 +179,11 @@ struct Scene3DFsUniforms {
 struct CrowdVsUniforms {
   float viewMatrix[16];
   float projectionMatrix[16];
-  float timeSec;
-  float _pad[3];
+  float timeSec[4];
   float homeColor1[4];  // rgb, w = choreoPulse (0..1)
   float homeColor2[4];  // rgb, w = unused
 };
+static_assert(sizeof(CrowdVsUniforms) == 176, "CrowdVsUniforms must be 176 bytes");
 
 struct CrowdFsUniforms {
   float lightColorAndExp[4];  // rgb, exposure
@@ -230,8 +230,7 @@ cbuffer vs_scene_params : register(b0) {
   row_major float4x4 modelMatrix;
   row_major float4x4 viewMatrix;
   row_major float4x4 projectionMatrix;
-  float useSkinning;
-  float3 _pad;
+  float4 useSkinning;
 };
 struct VSIn {
   float3 position : TEXCOORD0;
@@ -268,8 +267,7 @@ cbuffer vs_scene_params : register(b0) {
   row_major float4x4 modelMatrix;
   row_major float4x4 viewMatrix;
   row_major float4x4 projectionMatrix;
-  float useSkinning;
-  float3 _pad;
+  float4 useSkinning;
 };
 cbuffer vs_skin_params : register(b1) {
   row_major float4x4 jointMatrices[32];
@@ -297,7 +295,7 @@ VSOut main(VSIn inp) {
   VSOut o;
   float4 localPos = float4(inp.position, 1.0);
   float4 localNorm = float4(inp.normal, 0.0);
-  if (useSkinning > 0.5) {
+  if (useSkinning.x > 0.5) {
     int j0 = clamp((int)(inp.joints_0.x + 0.5), 0, 31);
     int j1 = clamp((int)(inp.joints_0.y + 0.5), 0, 31);
     int j2 = clamp((int)(inp.joints_0.z + 0.5), 0, 31);
@@ -452,8 +450,7 @@ constexpr const char* kCrowdVsHlsl = R"(
 cbuffer vs_crowd_params : register(b0) {
   row_major float4x4 viewMatrix;
   row_major float4x4 projectionMatrix;
-  float timeSec;
-  float3 _pad;
+  float4 timeSec;
   float4 homeColor1;
   float4 homeColor2;
 };
@@ -461,8 +458,8 @@ struct VSIn {
   float3 position : TEXCOORD0;
   float3 normal : TEXCOORD1;
   float partId : TEXCOORD2;
-  float4 instancePosScale : TEXCOORD3;
-  float4 instanceColorPhase : TEXCOORD4;
+  float4 instPosScale : TEXCOORD3;
+  float4 instColPhase : TEXCOORD4;
 };
 struct VSOut {
   float3 v_color : TEXCOORD0;
@@ -472,19 +469,19 @@ struct VSOut {
 };
 VSOut main(VSIn inp) {
   VSOut o;
-  float scale = inp.instancePosScale.w;
-  float phase = inp.instanceColorPhase.w;
+  float scale = inp.instPosScale.w;
+  float phase = inp.instColPhase.w;
   float choreo = clamp(homeColor1.w, 0.0, 1.0);
-  float2 toCenter = normalize(-inp.instancePosScale.xy + float2(1e-4, 0.0));
+  float2 toCenter = normalize(-inp.instPosScale.xy + float2(1e-4, 0.0));
   float2 right = float2(-toCenter.y, toCenter.x);
 
   float3 localPos = inp.position * scale;
   float waveAmp = lerp(0.055, 0.15, choreo);
-  float wave = sin(timeSec * lerp(4.2, 6.8, choreo) + phase) * waveAmp +
-               sin(timeSec * 1.9 + phase * 0.7) * 0.025;
+  float wave = sin(timeSec.x * lerp(4.2, 6.8, choreo) + phase) * waveAmp +
+               sin(timeSec.x * 1.9 + phase * 0.7) * 0.025;
   localPos.z += max(0.0, wave);
 
-  float3 worldPos = inp.instancePosScale.xyz;
+  float3 worldPos = inp.instPosScale.xyz;
   worldPos.xy += right * localPos.x + toCenter * localPos.y;
   worldPos.z += localPos.z;
 
@@ -493,9 +490,9 @@ VSOut main(VSIn inp) {
   worldNormal.z = inp.normal.z;
 
   if (inp.partId < 0.5) {
-    float cardBand = step(0.5, frac((inp.instancePosScale.x + inp.instancePosScale.y) * 0.12 + timeSec * 0.35));
+    float cardBand = step(0.5, frac((inp.instPosScale.x + inp.instPosScale.y) * 0.12 + timeSec.x * 0.35));
     float3 choreoCard = lerp(homeColor1.rgb, homeColor2.rgb, cardBand);
-    o.v_color = lerp(inp.instanceColorPhase.rgb, choreoCard, choreo * 0.88);
+    o.v_color = lerp(inp.instColPhase.rgb, choreoCard, choreo * 0.88);
   } else if (inp.partId < 1.5) {
     o.v_color = float3(0.84, 0.67, 0.54);
   } else {
@@ -578,8 +575,7 @@ struct vs_scene_params {
   float4x4 modelMatrix;
   float4x4 viewMatrix;
   float4x4 projectionMatrix;
-  float useSkinning;
-  float3 _pad;
+  float4 useSkinning;
 };
 struct VSIn {
   float3 position [[attribute(0)]];
@@ -618,8 +614,7 @@ struct vs_scene_params {
   float4x4 modelMatrix;
   float4x4 viewMatrix;
   float4x4 projectionMatrix;
-  float useSkinning;
-  float3 _pad;
+  float4 useSkinning;
 };
 struct vs_skin_params {
   float4x4 jointMatrices[32];
@@ -649,7 +644,7 @@ vertex VSOut vs_main(VSIn inp [[stage_in]],
   VSOut o;
   float4 localPos = float4(inp.position, 1.0);
   float4 localNorm = float4(inp.normal, 0.0);
-  if (u.useSkinning > 0.5) {
+  if (u.useSkinning.x > 0.5) {
     int j0 = clamp(int(inp.joints_0.x + 0.5), 0, 31);
     int j1 = clamp(int(inp.joints_0.y + 0.5), 0, 31);
     int j2 = clamp(int(inp.joints_0.z + 0.5), 0, 31);
@@ -809,8 +804,7 @@ using namespace metal;
 struct vs_crowd_params {
   float4x4 viewMatrix;
   float4x4 projectionMatrix;
-  float timeSec;
-  float3 _pad;
+  float4 timeSec;
   float4 homeColor1;
   float4 homeColor2;
 };
@@ -818,8 +812,8 @@ struct VSIn {
   float3 position [[attribute(0)]];
   float3 normal [[attribute(1)]];
   float partId [[attribute(2)]];
-  float4 instancePosScale [[attribute(3)]];
-  float4 instanceColorPhase [[attribute(4)]];
+  float4 instPosScale [[attribute(3)]];
+  float4 instColPhase [[attribute(4)]];
 };
 struct VSOut {
   float4 pos [[position]];
@@ -829,19 +823,19 @@ struct VSOut {
 };
 vertex VSOut vs_main(VSIn inp [[stage_in]], constant vs_crowd_params& u [[buffer(0)]]) {
   VSOut o;
-  float scale = inp.instancePosScale.w;
-  float phase = inp.instanceColorPhase.w;
+  float scale = inp.instPosScale.w;
+  float phase = inp.instColPhase.w;
   float choreo = clamp(u.homeColor1.w, 0.0, 1.0);
-  float2 toCenter = normalize(-inp.instancePosScale.xy + float2(1e-4, 0.0));
+  float2 toCenter = normalize(-inp.instPosScale.xy + float2(1e-4, 0.0));
   float2 right = float2(-toCenter.y, toCenter.x);
 
   float3 localPos = inp.position * scale;
   float waveAmp = mix(0.055, 0.15, choreo);
-  float wave = sin(u.timeSec * mix(4.2, 6.8, choreo) + phase) * waveAmp +
-               sin(u.timeSec * 1.9 + phase * 0.7) * 0.025;
+  float wave = sin(u.timeSec.x * mix(4.2, 6.8, choreo) + phase) * waveAmp +
+               sin(u.timeSec.x * 1.9 + phase * 0.7) * 0.025;
   localPos.z += max(0.0, wave);
 
-  float3 worldPos = inp.instancePosScale.xyz;
+  float3 worldPos = inp.instPosScale.xyz;
   worldPos.xy += right * localPos.x + toCenter * localPos.y;
   worldPos.z += localPos.z;
 
@@ -850,9 +844,9 @@ vertex VSOut vs_main(VSIn inp [[stage_in]], constant vs_crowd_params& u [[buffer
   worldNormal.z = inp.normal.z;
 
   if (inp.partId < 0.5) {
-    float cardBand = step(0.5, fract((inp.instancePosScale.x + inp.instancePosScale.y) * 0.12 + u.timeSec * 0.35));
+    float cardBand = step(0.5, fract((inp.instPosScale.x + inp.instPosScale.y) * 0.12 + u.timeSec.x * 0.35));
     float3 choreoCard = mix(u.homeColor1.rgb, u.homeColor2.rgb, cardBand);
-    o.v_color = mix(inp.instanceColorPhase.rgb, choreoCard, choreo * 0.88);
+    o.v_color = mix(inp.instColPhase.rgb, choreoCard, choreo * 0.88);
   } else if (inp.partId < 1.5) {
     o.v_color = float3(0.84, 0.67, 0.54);
   } else {
@@ -923,7 +917,7 @@ constexpr const char* kScene3DStaticVsSrc = GF_GLSL_HEADER R"(
 uniform mat4 modelMatrix;
 uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
-uniform float useSkinning;
+uniform vec4 useSkinning;
 
 in vec3 position;
 in vec3 normal;
@@ -954,7 +948,7 @@ constexpr const char* kScene3DSkinnedVsSrc = GF_GLSL_HEADER R"(
 uniform mat4 modelMatrix;
 uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
-uniform float useSkinning;
+uniform vec4 useSkinning;
 uniform mat4 jointMatrices[32];
 
 in vec3 position;
@@ -978,7 +972,7 @@ void main() {
   vec4 localPos = vec4(position, 1.0);
   vec3 localNorm = normal;
 
-  if (useSkinning > 0.5) {
+  if (useSkinning.x > 0.5) {
     mat4 skinMat =
         weights_0.x * jointMatrices[clamp(int(joints_0.x + 0.5), 0, 31)] +
         weights_0.y * jointMatrices[clamp(int(joints_0.y + 0.5), 0, 31)] +
@@ -1130,34 +1124,34 @@ void main() {
 constexpr const char* kCrowdVsSrc = GF_GLSL_HEADER R"(
 uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
-uniform float timeSec;
+uniform vec4 timeSec;
 uniform vec4 homeColor1;
 uniform vec4 homeColor2;
 
 in vec3 position;
 in vec3 normal;
 in float partId;
-in vec4 instancePosScale;
-in vec4 instanceColorPhase;
+in vec4 instPosScale;
+in vec4 instColPhase;
 
 out vec3 v_color;
 out vec3 v_normal;
 out vec3 v_worldPos;
 
 void main() {
-  float scale = instancePosScale.w;
-  float phase = instanceColorPhase.w;
+  float scale = instPosScale.w;
+  float phase = instColPhase.w;
   float choreo = clamp(homeColor1.w, 0.0, 1.0);
-  vec2 toCenter = normalize(-instancePosScale.xy + vec2(1e-4, 0.0));
+  vec2 toCenter = normalize(-instPosScale.xy + vec2(1e-4, 0.0));
   vec2 right = vec2(-toCenter.y, toCenter.x);
 
   vec3 localPos = position * scale;
   float waveAmp = mix(0.055, 0.15, choreo);
-  float wave = sin(timeSec * mix(4.2, 6.8, choreo) + phase) * waveAmp +
-               sin(timeSec * 1.9 + phase * 0.7) * 0.025;
+  float wave = sin(timeSec.x * mix(4.2, 6.8, choreo) + phase) * waveAmp +
+               sin(timeSec.x * 1.9 + phase * 0.7) * 0.025;
   localPos.z += max(0.0, wave);
 
-  vec3 worldPos = instancePosScale.xyz;
+  vec3 worldPos = instPosScale.xyz;
   worldPos.xy += right * localPos.x + toCenter * localPos.y;
   worldPos.z += localPos.z;
 
@@ -1166,9 +1160,9 @@ void main() {
   worldNormal.z = normal.z;
 
   if (partId < 0.5) {
-    float cardBand = step(0.5, fract((instancePosScale.x + instancePosScale.y) * 0.12 + timeSec * 0.35));
+    float cardBand = step(0.5, fract((instPosScale.x + instPosScale.y) * 0.12 + timeSec.x * 0.35));
     vec3 choreoCard = mix(homeColor1.rgb, homeColor2.rgb, cardBand);
-    v_color = mix(instanceColorPhase.rgb, choreoCard, choreo * 0.88);
+    v_color = mix(instColPhase.rgb, choreoCard, choreo * 0.88);
   } else if (partId < 1.5) {
     v_color = vec3(0.84, 0.67, 0.54);
   } else {
@@ -1650,12 +1644,15 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       sg_pipeline pip = skyboxPass
                             ? sgState->pipSkybox
                             : (useSkin ? sgState->pipSceneSkinnedCull : sgState->pipSceneStaticCull);
+      if (pip.id == SG_INVALID_ID || sg_query_pipeline_state(pip) != SG_RESOURCESTATE_VALID) {
+        continue;
+      }
       sg_apply_pipeline(pip);
 
       Matrix4 modelMat;
       modelMat.Construct(entry.position, Vector3(1, 1, 1), entry.rotation);
       PackMatrix4ColumnMajor(modelMat, vsU.modelMatrix);
-      vsU.useSkinning = useSkin ? 1.0f : 0.0f;
+      vsU.useSkinning[0] = useSkin ? 1.0f : 0.0f;
       sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
 
       if (useSkin) {
@@ -1692,9 +1689,15 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
           isGoalNet = (texIdent.find("goalnetting") != std::string::npos);
         }
         if (isGoalNet && !skyboxPass) {
+          if (sg_query_pipeline_state(sgState->pipSceneStaticNoCull) != SG_RESOURCESTATE_VALID) {
+            continue;
+          }
           sg_apply_pipeline(sgState->pipSceneStaticNoCull);
           sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
         } else if (!isGoalNet && !skyboxPass && !useSkin) {
+          if (sg_query_pipeline_state(sgState->pipSceneStaticCull) != SG_RESOURCESTATE_VALID) {
+            continue;
+          }
           sg_apply_pipeline(sgState->pipSceneStaticCull);
           sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
         }
@@ -1728,7 +1731,8 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
                                            const Matrix4& viewMatrix, float timeSec) {
   if (!framePassOpen || crowdInstanceCount <= 0 || crowdVertexCount <= 0 ||
-      sgState->pipCrowd.id == SG_INVALID_ID) {
+      sgState->pipCrowd.id == SG_INVALID_ID ||
+      sg_query_pipeline_state(sgState->pipCrowd) != SG_RESOURCESTATE_VALID) {
     return;
   }
   const AtmosphereParams atmo = GetAtmosphereParams();
@@ -1738,7 +1742,7 @@ void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
   CrowdVsUniforms vsU{};
   PackMatrix4ColumnMajor(viewMatrix, vsU.viewMatrix);
   PackMatrix4ColumnMajor(projectionMatrix, vsU.projectionMatrix);
-  vsU.timeSec = timeSec;
+  vsU.timeSec[0] = timeSec;
   vsU.homeColor1[0] = static_cast<float>(atmo.homeNetColor1.coords[0]);
   vsU.homeColor1[1] = static_cast<float>(atmo.homeNetColor1.coords[1]);
   vsU.homeColor1[2] = static_cast<float>(atmo.homeNetColor1.coords[2]);
@@ -1784,7 +1788,8 @@ void SokolRenderer3D::RenderOverlay2D(const std::vector<Overlay2DQueueEntry>& ov
 
 void SokolRenderer3D::ExecuteRenderOverlay2D(
     const std::vector<Overlay2DQueueEntry>& overlay2DQueue) {
-  if (appInBackground || overlay2DQueue.empty() || sgState->pipOverlay.id == SG_INVALID_ID) {
+  if (appInBackground || overlay2DQueue.empty() || sgState->pipOverlay.id == SG_INVALID_ID ||
+      sg_query_pipeline_state(sgState->pipOverlay) != SG_RESOURCESTATE_VALID) {
     return;
   }
 
@@ -1952,7 +1957,7 @@ void SokolRenderer3D::InitializePipelines() {
     sd.vs.uniform_blocks[0].uniforms[0] = {"modelMatrix", SG_UNIFORMTYPE_MAT4, 1};
     sd.vs.uniform_blocks[0].uniforms[1] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
     sd.vs.uniform_blocks[0].uniforms[2] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
-    sd.vs.uniform_blocks[0].uniforms[3] = {"useSkinning", SG_UNIFORMTYPE_FLOAT, 1};
+    sd.vs.uniform_blocks[0].uniforms[3] = {"useSkinning", SG_UNIFORMTYPE_FLOAT4, 1};
     if (skinned) {
       sd.vs.uniform_blocks[1].size = sizeof(Scene3DSkinningUniforms);
       sd.vs.uniform_blocks[1].layout = SG_UNIFORMLAYOUT_NATIVE;
@@ -2024,8 +2029,8 @@ void SokolRenderer3D::InitializePipelines() {
   cShd.attrs[0] = {"position", "TEXCOORD", 0};
   cShd.attrs[1] = {"normal", "TEXCOORD", 1};
   cShd.attrs[2] = {"partId", "TEXCOORD", 2};
-  cShd.attrs[3] = {"instancePosScale", "TEXCOORD", 3};
-  cShd.attrs[4] = {"instanceColorPhase", "TEXCOORD", 4};
+  cShd.attrs[3] = {"instPosScale", "TEXCOORD", 3};
+  cShd.attrs[4] = {"instColPhase", "TEXCOORD", 4};
 #if defined(_WIN32)
   cShd.vs.source = kCrowdVsHlsl;
   cShd.vs.entry = "main";
@@ -2046,7 +2051,7 @@ void SokolRenderer3D::InitializePipelines() {
   cShd.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
   cShd.vs.uniform_blocks[0].uniforms[0] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
   cShd.vs.uniform_blocks[0].uniforms[1] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
-  cShd.vs.uniform_blocks[0].uniforms[2] = {"timeSec", SG_UNIFORMTYPE_FLOAT, 1};
+  cShd.vs.uniform_blocks[0].uniforms[2] = {"timeSec", SG_UNIFORMTYPE_FLOAT4, 1};
   cShd.vs.uniform_blocks[0].uniforms[3] = {"homeColor1", SG_UNIFORMTYPE_FLOAT4, 1};
   cShd.vs.uniform_blocks[0].uniforms[4] = {"homeColor2", SG_UNIFORMTYPE_FLOAT4, 1};
   cShd.fs.uniform_blocks[0].size = sizeof(CrowdFsUniforms);
