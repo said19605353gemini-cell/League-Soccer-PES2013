@@ -478,6 +478,68 @@ jobs:
           path: dist/windows-x64/
           if-no-files-found: error
 
+  build-android:
+    name: Build (Android arm64-v8a + NDK + vcpkg)
+    runs-on: ubuntu-22.04
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_TARGET_TRIPLET: arm64-android
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config cmake curl zip unzip tar
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27.2
+        run: sdkmanager --install "ndk;27.2.12479018"
+
+      - name: Bootstrap vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: Cache vcpkg Android packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_ROOT }}/downloads
+            ${{ github.workspace }}/build-android/vcpkg_installed
+          key: vcpkg-android-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-android-
+
+      - name: Configure (Android arm64-v8a Release)
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DGAMEPLAYFOOTBALL_BUILD_GAME=ON \
+            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
+            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
+            -DGAMEPLAYFOOTBALL_USE_CURL=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DANDROID_STL=c++_shared
+
+      - name: Build libmain.so (arm64-v8a)
+        run: cmake --build build-android --target gameplayfootball --parallel 3
+
+      - name: Upload Android native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: gameplayfootball-android-arm64
+          path: build-android/libmain.so
+          if-no-files-found: error
+
   # Task 5.1: build Doxygen HTML docs and upload as a CI artifact
   docs:
     name: Generate Doxygen docs

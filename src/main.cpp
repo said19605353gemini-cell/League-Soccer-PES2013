@@ -98,8 +98,12 @@ static LONG WINAPI CustomCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
 #include <filesystem>
 #include <mutex>
 
+#if defined(__ANDROID__)
+#include <SDL3/SDL_main.h>
+#else
 #ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
+#endif
 #endif
 #include "base/stb_ttf.hpp"
 #include "base/log.hpp"
@@ -502,10 +506,24 @@ protected:
   ThreadHud* hud;
 };
 
+#if defined(__ANDROID__)
+int main(int argc, char* argv[]) {
+#else
 int main(int argc, const char** argv) {
+#endif
 #ifdef WIN32
   SetUnhandledExceptionFilter(CustomCrashHandler);
 #endif
+#if defined(__ANDROID__)
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+  SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");
+  if (const char* androidStorage = SDL_GetAndroidInternalStoragePath()) {
+    try {
+      std::filesystem::current_path(androidStorage);
+    } catch (...) {
+    }
+  }
+#else
   if (argc > 0) {
     try {
       std::filesystem::path exeDir =
@@ -534,6 +552,7 @@ int main(int argc, const char** argv) {
     } catch (...) {
     }
   }
+#endif
   config = new Properties();
   if (argc > 1)
     configFile = argv[1];

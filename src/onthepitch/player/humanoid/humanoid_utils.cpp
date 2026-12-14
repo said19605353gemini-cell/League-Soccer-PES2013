@@ -510,9 +510,17 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
   if (Verbose())
     printf("(power) RESULTING powerFactor: %f\n", powerFactor);
 
-  float adaptedDesiredPower =
-      46.5f *
-      (0.74f + std::pow(currentAnim->originatingCommand.touchInfo.desiredPower, 0.45f) * 0.26f);
+  const float desiredP = clamp(currentAnim->originatingCommand.touchInfo.desiredPower, 0.01f, 1.0f);
+  // 3-band PES speed curve: tap -> crisp placement, sweet-spot -> rocket inside corners,
+  // over-hold -> thunderous maximum power (can fly over bar / wide).
+  float adaptedDesiredPower = 36.0f;
+  if (desiredP < 0.32f) {
+    adaptedDesiredPower = 34.0f + (desiredP / 0.32f) * 10.0f;  // 34..44 m/s
+  } else if (desiredP <= 0.72f) {
+    adaptedDesiredPower = 44.0f + ((desiredP - 0.32f) / 0.40f) * 9.5f;  // 44..53.5 m/s
+  } else {
+    adaptedDesiredPower = 53.5f + ((desiredP - 0.72f) / 0.28f) * 6.5f;  // 53.5..60 m/s
+  }
   if (Verbose())
     printf("(power) adaptedDesiredPower: %f\n", adaptedDesiredPower);
 
@@ -522,18 +530,18 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
   if (Verbose())
     printf("(power) animMaxPowerFactor: %f\n", animMaxPowerFactor);
 
-  float power = clamp(
-      powerFactor * adaptedDesiredPower, 0.0f,
-      (34.0f + player->GetStat("physical_shotpower") * 14.0f) * (0.25f + animMaxPowerFactor * 0.75f));
+  // Allow strong shooters to hit punchier rockets whether standing, running, volleying or from range.
+  const float statCap =
+      (38.0f + player->GetStat("physical_shotpower") * 18.0f) * (0.35f + animMaxPowerFactor * 0.65f);
+  float power = clamp(powerFactor * adaptedDesiredPower, 0.0f, statCap);
 
-  // add this after previous stat-clamp, because using the current ball movement is like an added
-  // (power) bonus that everybody profits from, even sucky players
+  // Standing, running, one-touch, and pass-layoff shots all keep decisive velocity.
   float playerMovBallMovPowerFactor = (touchMovement - ball->GetMovement()).GetLength();
   playerMovBallMovPowerFactor = NormalizedClamp(playerMovBallMovPowerFactor, 0.0f, 10.0f);
 
   if (Verbose())
     printf("(power) playerMovBallMovPowerFactor: %f\n", playerMovBallMovPowerFactor);
-  power *= 1.0f + playerMovBallMovPowerFactor * 0.2f;
+  power *= 1.0f + playerMovBallMovPowerFactor * 0.22f;
 
   if (Verbose())
     printf("(power) RESULTING power: %f (stat: %f)\n", power,
@@ -585,10 +593,23 @@ Vector3 GetShotVector(Match* match, Player* player, const Vector3& nextStartPos,
           .GetLength();
   const float ballHeightZ = ball->Predict(0).coords[2];
   const bool isOneTouch = !player->HasPossession();
+  const bool isLaidOffPassShot = ball->GetMovement().Get2D().GetLength() > 4.0f && isOneTouch;
 
+  if (distToGoal >= 18.0f) {
+    power = clamp(power * 1.08f, 0.0f, 58.0f);
+  }
+  if (isLaidOffPassShot) {
+    power = clamp(power * 1.07f, 0.0f, 58.0f);
+    difficultyFactor *= 0.82f;
+  }
   if (player->HasSkillCard(SkillCard::S05_LongRangeDrive) && distToGoal >= 19.0f) {
-    power = clamp(power * 1.11f, 0.0f, 54.0f);
+    power = clamp(power * 1.10f, 0.0f, 60.0f);
     difficultyFactor *= 0.74f;
+  }
+  if (desiredP > 0.74f) {
+    // Over-holding power adds kick spread so maxed-out panic shots risk flying high or wide.
+    const float overHoldPenalty = ((desiredP - 0.74f) / 0.26f) * 0.42f;
+    difficultyFactor = clamp(difficultyFactor + overHoldPenalty, 0.0f, 1.0f);
   }
   if (isOneTouch && player->HasSkillCard(SkillCard::S01_OneTouchPlay)) {
     difficultyFactor *= 0.62f;

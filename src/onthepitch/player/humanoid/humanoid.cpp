@@ -789,10 +789,12 @@ void Humanoid::Process() {
         // Detect shots on target / close-to-frame strikes toward opposing goal
         bool isOnTarget = false;
         bool isNearFrame = false;
+        float distToGoal = 0.0f;
         {
           Vector3 ballPos = match->GetBall()->Predict(0);
           float goalX = pitchHalfW * -team->GetSide();
           float dx = goalX - ballPos.coords[0];
+          distToGoal = fabs(dx);
           float shotVelX = touchVec.coords[0];
           if (fabs(shotVelX) > 0.1f && (dx * shotVelX > 0.0f)) {
             float t = dx / shotVelX;
@@ -805,10 +807,17 @@ void Humanoid::Process() {
               match->GetMatchData()->AddShotOnTarget(team->GetID());
               match->AddExcitementBoost(0.55f, 2500);
             }
+            if (isOnTarget || isNearFrame || touchVec.GetLength() >= 21.0f) {
+              match->TriggerShotDrama(team->GetID(), ballPos, touchVec.GetLength());
+            }
           }
         }
-        match->TriggerCommentary((isOnTarget || isNearFrame) ? CommentaryEvent::GoodShot
-                                                            : CommentaryEvent::Shot);
+        if (distToGoal >= 22.0f && touchVec.GetLength() >= 24.0f) {
+          match->TriggerCommentary(CommentaryEvent::LongRangeShot);
+        } else {
+          match->TriggerCommentary((isOnTarget || isNearFrame) ? CommentaryEvent::GoodShot
+                                                              : CommentaryEvent::Shot);
+        }
       }
 
       else if (currentAnim->functionType == e_FunctionType_Interfere) {
@@ -865,16 +874,21 @@ void Humanoid::Process() {
         const float gkHandling = 0.5f * player->GetStat("physical_reaction") +
                                  0.5f * player->GetStat("technical_ballcontrol");
         const float catchEase =
-            (1.0f - veloDifficulty * (1.0f - gkHandling * 0.25f)) *
+            (1.0f - veloDifficulty * (1.0f - gkHandling * 0.22f)) *
             (1.0f - reactionDifficulty * 0.55f);
-        if (canRetain) {
-          canRetain = hasRetainAnim ? (catchEase >= 0.22f) : (catchEase >= 0.34f);
+        // Realistic GK physics: hard shots (>= 21.5 m/s) cannot be cleanly glued into hands;
+        // keepers must dive/fly and parry/punch them out with realistic ball bounce!
+        if (relSpeed >= 21.5f) {
+          canRetain = false;
+        } else if (canRetain) {
+          canRetain = hasRetainAnim ? (catchEase >= 0.30f) : (catchEase >= 0.42f);
         }
         if (Verbose())
           printf("deflect: velodiff: %f, reactiondiff: %f, catchEase: %f\n", veloDifficulty,
                  reactionDifficulty, catchEase);
 
         if (canRetain) {
+          match->ClearShotDrama();
           if (hasRetainAnim) {
             match->SetBallRetainer(CastPlayer());
           } else {
@@ -883,16 +897,19 @@ void Humanoid::Process() {
           match->TriggerCommentary(CommentaryEvent::Save);
           team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Intentional_Nonkicked);
         } else {
+          match->ClearShotDrama();
           Vector3 currentBallMovement = match->GetBall()->GetMovement().Get2D();
+          const float inSpeed = currentBallMovement.GetLength();
           Vector3 playerMovement = spatialState.movement;
           const float sideSign = (match->GetBall()->Predict(0).coords[1] >= 0.0f) ? 1.0f : -1.0f;
-          Vector3 parryDir = (Vector3(-team->GetSide() * 0.75f,
-                                      sideSign * 1.15f + random(-0.25f, 0.25f), 0.0f) +
-                              playerMovement * 0.15f)
+          // Push parry outward wide toward corners/touchline so hard saves deflect realistically
+          Vector3 parryDir = (Vector3(-team->GetSide() * 0.62f,
+                                      sideSign * 1.25f + random(-0.22f, 0.22f), 0.0f) +
+                              playerMovement * 0.16f)
                                  .GetNormalized(Vector3(-team->GetSide(), sideSign, 0.0f));
-          const float parrySpeed = clamp(currentBallMovement.GetLength() * 0.24f + 2.5f, 3.0f, 11.0f);
+          const float parrySpeed = clamp(inSpeed * 0.40f + 3.2f, 5.5f, 16.8f);
           Vector3 touchVec = parryDir * parrySpeed;
-          touchVec.coords[2] = clamp(1.2f + currentBallMovement.GetLength() * 0.05f, 1.2f, 3.2f);
+          touchVec.coords[2] = clamp(1.5f + inSpeed * 0.075f, 1.5f, 4.4f);
 
           const float deflectBumpyBias = std::min(bumpyRideBias, 0.12f);
           touchVec = touchVec * (1.0f - deflectBumpyBias) + currentBallVec * deflectBumpyBias;
@@ -921,9 +938,13 @@ void Humanoid::Process() {
         if (player->GetDebug() && bumpyRideBias > 0.01f)
           printf("bumpyridebias (sliding): %f\n", bumpyRideBias);
 
+        const int prevTeam = match->GetLastTouchTeamID();
         match->GetBall()->Touch(touchVec);
 
         team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Accidental);
+        if (prevTeam != -1 && prevTeam != team->GetID()) {
+          match->TriggerCommentary(CommentaryEvent::Tackle);
+        }
       }
     }
   }
@@ -3102,8 +3123,8 @@ Vector3 Humanoid::CalculateMovementSmuggle(const Vector3& desiredDirection,
 }
 
 Vector3 Humanoid::GetBestPossibleTouch(const Vector3& desiredTouch, e_FunctionType functionType) {
-  float maxPowerShortPass = 30.0f;
-  float maxPowerHighPass = 42.0f;
+  float maxPowerShortPass = 35.0f;
+  float maxPowerHighPass = 46.0f;
   float maxPowerBase = maxPowerShortPass;
   if (functionType == e_FunctionType_HighPass)
     maxPowerBase = maxPowerHighPass;

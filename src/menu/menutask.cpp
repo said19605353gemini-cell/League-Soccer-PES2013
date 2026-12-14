@@ -185,7 +185,9 @@ void MenuTask::ProcessPhase() {
     windowManager->GetPagePath()->Clear();
 
     GetGameTask()->Action(e_GameTaskMessage_StopMatch);
-    GetGameTask()->Action(e_GameTaskMessage_StopMenuScene);
+    if (!GetGameTask()->GetMenuScene()) {
+      GetGameTask()->Action(e_GameTaskMessage_StartMenuScene);
+    }
 
     menuBackground->Show();
     Properties properties;

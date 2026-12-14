@@ -1084,5 +1084,154 @@ void DrawFullBodyKitPlayer(SDL_Surface* dst, SDL_Rect rect, const std::string& k
       });
 }
 
+void DrawSettingsScreen(SDL_Surface* dst, TTF_Font* font, const std::string& headerTitle,
+                        const std::vector<SettingsRowItem>& rows, int selectedRow, int hoveredRow,
+                        const std::string& trackTitle, unsigned long now_ms, bool hoveredMusicPill,
+                        SDL_Rect& outMusicPillHitPx, std::vector<SettingsHitBox>& outRowHits,
+                        const std::string& footerConfirm, const std::string& footerBack) {
+  outRowHits.clear();
+  if (!dst)
+    return;
+
+  const int W = dst->w;
+  const int H = dst->h;
+
+  // Classic PES 2013 deep sapphire backdrop with subtle stadium image glow
+  DrawGradientV(dst, {0, 0, W, H}, {8, 18, 36, 255}, {4, 8, 16, 255});
+  BlitImage(dst, "media/menu/mainmenu_bg.ktx2", {0, 0, W, H}, false, 88);
+  FillRectAlpha(dst, {0, 0, W, H}, 6, 14, 28, 178);
+
+  // Diagonal glass sapphire overlay panel across left/center
+  const int panelX = static_cast<int>(W * 0.04f);
+  const int panelY = static_cast<int>(H * 0.145f);
+  const int panelW = static_cast<int>(W * 0.92f);
+  const int panelH = static_cast<int>(H * 0.72f);
+  DrawGradientV(dst, {panelX, panelY, panelW, panelH}, {10, 26, 52, 165}, {6, 14, 28, 185});
+  DrawRectBorder(dst, {panelX, panelY, panelW, panelH}, 1, 70, 145, 220, 95);
+
+  DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, outMusicPillHitPx);
+
+  // Section header + PES dotted horizontal line
+  const int hdrX = static_cast<int>(W * 0.075f);
+  const int hdrY = static_cast<int>(H * 0.165f);
+  DrawTextUTF8(dst, font, headerTitle, hdrX, hdrY, std::max(18, static_cast<int>(H * 0.036f)),
+               {245, 250, 255, 255}, static_cast<int>(W * 0.72f), false, true);
+
+  const int dotY = hdrY + static_cast<int>(H * 0.046f);
+  for (int x = static_cast<int>(W * 0.045f); x < static_cast<int>(W * 0.94f); x += 10) {
+    FillRectAlpha(dst, {x, dotY, 3, 3}, 210, 230, 250, 195);
+  }
+
+  const int maxVisibleRows = std::min<int>(static_cast<int>(rows.size()), 11);
+  const float startYPct = 23.8f;
+  const float stepYPct = (rows.size() > 8) ? 5.3f : 6.1f;
+  const int fontPx = std::max(15, static_cast<int>(H * ((rows.size() > 8) ? 0.026f : 0.030f)));
+  const int rowLeftX = static_cast<int>(W * 0.095f);
+  const int valCenterX = static_cast<int>(W * 0.72f);
+  const int barX = static_cast<int>(W * 0.56f);
+  const int barW = static_cast<int>(W * 0.31f);
+
+  for (int i = 0; i < maxVisibleRows; ++i) {
+    const auto& r = rows[i];
+    const float ryPct = startYPct + i * stepYPct;
+    const int ry = static_cast<int>(H * ryPct / 100.0f);
+    const int rh = static_cast<int>(H * ((rows.size() > 8) ? 0.046f : 0.052f));
+    const bool active = (i == selectedRow);
+    const bool hovered = (i == hoveredRow);
+
+    if (active) {
+      // Glowing cyan PES highlight ribbon + dotted bottom accent
+      const int gw = static_cast<int>(W * 0.84f);
+      const int gx = static_cast<int>(W * 0.065f);
+      for (int dy = 0; dy < rh; ++dy) {
+        const float yd = std::fabs((static_cast<float>(dy) / std::max(1, rh - 1)) * 2.0f - 1.0f);
+        const float ya = std::clamp(1.0f - std::pow(yd, 1.45f), 0.0f, 1.0f);
+        FillRectAlpha(dst, {gx, ry + dy, gw, 1}, 35, 165, 245, static_cast<Uint8>(115.0f * ya));
+      }
+      for (int dx = gx + 12; dx < gx + gw - 12; dx += 12) {
+        FillRectAlpha(dst, {dx, ry + rh - 3, 4, 3}, 160, 242, 255, 240);
+      }
+      // White selection triangle indicator on left
+      const int th = std::max(6, rh / 4);
+      const int cy = ry + rh / 2;
+      for (int d = 0; d <= th * 2; ++d) {
+        const int span = (d * th) / std::max(1, th * 2);
+        FillRectAlpha(dst, {rowLeftX - 8 - d, cy - span, 1, std::max(1, span * 2)}, 250, 254, 255,
+                      250);
+      }
+    } else if (hovered) {
+      FillRectAlpha(dst, {rowLeftX - 10, ry, static_cast<int>(W * 0.80f), rh - 3}, 30, 96, 165,
+                    85);
+    }
+
+    const SDL_Color labelCol =
+        !r.enabled ? SDL_Color{125, 138, 155, 195}
+                   : (active ? SDL_Color{255, 255, 255, 255} : SDL_Color{226, 236, 248, 235});
+    DrawTextUTF8(dst, font, r.label, rowLeftX + 6, ry + 4, fontPx, labelCol,
+                 static_cast<int>(W * 0.44f), false, true);
+
+    if (r.segmentedTotal > 0) {
+      // Draw PES 2013 12-tick diagonal/segmented level gauge
+      const int segs = r.segmentedTotal;
+      const int segGap = 4;
+      const int segW = std::max(6, (barW - segGap * (segs - 1)) / segs);
+      const int sy = ry + rh / 2 + 1;
+      for (int s = 0; s < segs; ++s) {
+        const bool filled = (s < r.segmentedLevel);
+        const SDL_Color sc = filled
+                                 ? (active ? SDL_Color{120, 235, 255, 250} : SDL_Color{228, 236, 246, 235})
+                                 : SDL_Color{55, 70, 92, 170};
+        FillRectAlpha(dst, {barX + s * (segW + segGap), sy - 3, segW, 5}, sc.r, sc.g, sc.b, sc.a);
+      }
+    } else if (!r.valueText.empty()) {
+      DrawTextUTF8(dst, font, r.valueText, valCenterX, ry + 4, fontPx, labelCol,
+                   static_cast<int>(W * 0.28f), true, true);
+      if (active && r.hasChevrons) {
+        DrawTextUTF8(dst, font, "<", barX - 8, ry + 4, fontPx, {120, 232, 255, 255}, 30, true, true);
+        DrawTextUTF8(dst, font, ">", barX + barW + 8, ry + 4, fontPx, {120, 232, 255, 255}, 30, true,
+                     true);
+      }
+    }
+
+    // Yellow PES 2013 tooltip ribbon under the focused option (exact match to Screenshots 1,3,4)
+    if (active && !r.tooltip.empty()) {
+      const int tipY = ry + rh + 1;
+      const int tipH = std::max(20, static_cast<int>(H * 0.030f));
+      const int tipX = static_cast<int>(W * 0.135f);
+      const int tipW = static_cast<int>(W * 0.50f);
+      FillRectAlpha(dst, {tipX, tipY, tipW, tipH}, 244, 234, 152, 245);
+      DrawRectBorder(dst, {tipX, tipY, tipW, tipH}, 1, 210, 190, 90, 255);
+      DrawCircleFilled(dst, tipX + 12, tipY + tipH / 2, std::max(6, tipH / 3), {42, 92, 165, 255});
+      DrawTextUTF8(dst, font, "i", tipX + 12, tipY + 2, std::max(11, tipH - 6),
+                   {255, 255, 255, 255}, 18, true, false);
+      DrawTextUTF8(dst, font, r.tooltip, tipX + 26, tipY + 3, std::max(12, tipH - 7),
+                   {18, 22, 28, 255}, tipW - 34, false, false);
+    }
+
+    outRowHits.push_back({6.5f, ryPct, 84.0f, stepYPct, i});
+  }
+
+  // Bottom PES legend: (A) Onayla   (B) Geri
+  const int legY = static_cast<int>(H * 0.945f);
+  const int legR = std::max(8, static_cast<int>(H * 0.015f));
+  const int legTxtH = std::max(12, static_cast<int>(H * 0.024f));
+  if (!footerConfirm.empty()) {
+    const int ax = static_cast<int>(W * 0.14f);
+    DrawCircleFilled(dst, ax, legY, legR, {62, 198, 72, 255});
+    DrawTextUTF8(dst, font, "A", ax, legY - legR + 1, legR * 2 - 3, {255, 255, 255, 255}, legR * 2,
+                 true, true);
+    DrawTextUTF8(dst, font, footerConfirm, ax + legR + 7, legY - legTxtH / 2, legTxtH,
+                 {236, 242, 250, 255}, 140, false, true);
+  }
+  if (!footerBack.empty()) {
+    const int bx = static_cast<int>(W * (footerConfirm.empty() ? 0.14f : 0.25f));
+    DrawCircleFilled(dst, bx, legY, legR, {228, 58, 58, 255});
+    DrawTextUTF8(dst, font, "B", bx, legY - legR + 1, legR * 2 - 3, {255, 255, 255, 255}, legR * 2,
+                 true, true);
+    DrawTextUTF8(dst, font, footerBack, bx + legR + 7, legY - legTxtH / 2, legTxtH,
+                 {236, 242, 250, 255}, 140, false, true);
+  }
+}
+
 }  // namespace pes13
 }  // namespace blunted

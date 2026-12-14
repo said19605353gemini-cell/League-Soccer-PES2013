@@ -95,6 +95,31 @@ void DrawKitSwatchIcon(SDL_Surface* dst, SDL_Rect rect, const std::string& kitPn
 void DrawFullBodyKitPlayer(SDL_Surface* dst, SDL_Rect rect, const std::string& kitPngPath,
                            int skinColor, bool mirror);
 
+struct SettingsRowItem {
+  std::string label;
+  std::string valueText;
+  std::string tooltip;
+  int segmentedTotal = 0;   // > 0 draws a 12-tick PES 2013 level bar instead of text value
+  int segmentedLevel = 0;   // 0..segmentedTotal
+  bool hasChevrons = false; // true draws <  value  > chevrons when active
+  bool enabled = true;
+};
+
+struct SettingsHitBox {
+  float x, y, w, h;
+  int index = -1;
+};
+
+// Renders a full-screen PES 2013 HD glassmorphism settings screen matching the classic
+// Sistem Ayarlari / Ses Ayarlari / Oyun Hizi / Mac Ekrani layout with dotted glow bar
+// and yellow tooltip badge.
+void DrawSettingsScreen(SDL_Surface* dst, TTF_Font* font, const std::string& headerTitle,
+                        const std::vector<SettingsRowItem>& rows, int selectedRow, int hoveredRow,
+                        const std::string& trackTitle, unsigned long now_ms, bool hoveredMusicPill,
+                        SDL_Rect& outMusicPillHitPx, std::vector<SettingsHitBox>& outRowHits,
+                        const std::string& footerConfirm = "Onayla",
+                        const std::string& footerBack = "Geri");
+
 }  // namespace pes13
 }  // namespace blunted
 

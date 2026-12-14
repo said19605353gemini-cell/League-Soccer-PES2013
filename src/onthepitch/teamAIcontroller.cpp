@@ -270,19 +270,25 @@ void TeamAIController::Process() {
 
   // trigger attacking runs
 
-  if (match->GetActualTime_ms() % 500 == 0 &&
+  if (match->GetActualTime_ms() % 250 == 0 &&
       endApplyAttackingRun_ms <= match->GetActualTime_ms()) {
     if (team->GetHumanGamerCount() <
         2) {  // with >= 2 human players, one can do the running manually
       if (match->GetBestPossessionTeamID() == team->GetID()) {
         const float counterAttack =
             team->GetTeamData()->GetTactics().userProperties.GetReal("counter_attack", 0.5f);
-        const float neededRating = AITactics::GetAttackingRunThreshold(counterAttack);
+        float neededRating = AITactics::GetAttackingRunThreshold(counterAttack);
 
         // from a certain distance, running is not very useful (can't pass that far)
         Player* runner = SelectAttackingRunPlayer(team);
         Player* possPlayer = team->GetDesignatedTeamPossessionPlayer();
         if (runner && possPlayer) {
+          // Near opponent penalty box, strongly encourage supporting box runs
+          const bool inFinalThird =
+              possPlayer->GetPosition().coords[0] * (-team->GetSide()) > pitchHalfW - 28.0f;
+          if (inFinalThird) {
+            neededRating -= 0.16f;
+          }
           float distance = (runner->GetPosition() - possPlayer->GetPosition()).GetLength();
           float distanceRating = std::pow(1.0f - NormalizedClamp(distance, 0, 40), 0.5f);
 

@@ -311,8 +311,15 @@ void Team::ResetSituation(const Vector3& focusPos) {
 void Team::ApplyAcademyLineup(const std::vector<AcademyPlayerSpawn>& spawns,
                               boost::intrusive_ptr<Node> fullbodyNode,
                               std::map<Vector3, Vector3>& colorCoords) {
-  if (players.empty() || spawns.empty())
+  if (players.empty())
     return;
+  if (spawns.empty()) {
+    for (auto& pPtr : players) {
+      if (pPtr && pPtr->IsActive())
+        pPtr->Deactivate();
+    }
+    return;
+  }
 
   Player* gkPlayer = nullptr;
   for (auto& p : players) {

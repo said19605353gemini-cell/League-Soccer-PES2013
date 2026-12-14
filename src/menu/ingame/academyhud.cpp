@@ -72,10 +72,16 @@ Gui2AcademyHUD::Gui2AcademyHUD(Gui2WindowManager* windowManager)
 Gui2AcademyHUD::~Gui2AcademyHUD() {}
 
 void Gui2AcademyHUD::UpdateTelemetry(const std::string& scenarioTitle, int goals, int attempts,
-                                     float episodeReward, float progress) {
+                                     float episodeReward, float progress, bool withKeeper) {
   if (scenarioTitle != lastTitle) {
     lastTitle = scenarioTitle;
     titleCaption->SetCaption(scenarioTitle);
+  }
+  const int gkInt = withKeeper ? 1 : 0;
+  if (gkInt != lastKeeperState) {
+    lastKeeperState = gkInt;
+    hintCaption->SetCaption(
+        TR(withKeeper ? "academy_hud_hint_gk_on" : "academy_hud_hint_gk_off"));
   }
   if (goals != lastGoals || attempts != lastAttempts) {
     lastGoals = goals;

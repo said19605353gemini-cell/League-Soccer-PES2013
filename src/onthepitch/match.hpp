@@ -126,6 +126,10 @@ public:
   GFootballObservation GetAcademyObservation() const;
   void ApplyAcademyScenario(FootballAcademyScenarioId id);
   void ResetAcademyScenario();
+  bool IsAcademyWithKeeper() const { return academyWithKeeper; }
+  void SetAcademyGoalkeeper(bool enabled);
+  void ToggleAcademyGoalkeeper();
+  void RequestAcademyGoalkeeperToggle();
 
   boost::intrusive_ptr<Node> GetFullbodyNode() { return fullbodyNode; }
   std::map<Vector3, Vector3>& GetColorCoords() { return colorCoords; }
@@ -142,6 +146,8 @@ public:
   void SpamMessage(const std::string& msg, int time_ms = 3000);
   void TriggerCommentary(CommentaryEvent event);
   void TriggerPlayerCommentary(Player* player, bool isGoal = false);
+  void TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, float shotSpeed);
+  void ClearShotDrama();
   int GetScore(int teamID) { return matchData->GetGoalCount(teamID); }
   Ball* GetBall() { return ball.get(); }
   Team* GetTeam(int teamID) { return teams[teamID].get(); }
@@ -157,7 +163,7 @@ public:
 
   void ResetSituation(const Vector3& focusPos);
 
-  void Pause(bool doPause) { pause = doPause; }
+  void Pause(bool doPause);
   bool GetPause() { return pause; }
   void SetMatchPhase(e_MatchPhase newMatchPhase);
   e_MatchPhase GetMatchPhase() const { return matchPhase; }
@@ -389,6 +395,9 @@ protected:
   int pendingMessageTime_ms = 0;
   bool hasPendingMessage = false;
   bool pendingStatsToggle = false;
+  std::atomic<bool> pendingAcademyGkToggle{false};
+  std::atomic<bool> academyWithKeeper{true};
+  bool academyPrevKeeperKey = false;
   int hudAcademyGoals = 0;
   int hudAcademyAttempts = 0;
   float hudAcademyReward = 0.0f;
@@ -520,6 +529,18 @@ protected:
   int academyResetCountdown_ms = 0;
   int academyOppPossession_ms = 0;
   bool academyPrevResetKey = false;
+
+  int shotDramaTimer_ms = 0;
+  int shotDramaDuration_ms = 660;
+  int shotDramaDefendingTeamID = -1;
+  bool shotDramaSlowMoActive = false;
+
+  int prevPossessionTeamID = -1;
+  unsigned long possessionChangeTime_ms = 0;
+  float possessionChangeX = 0.0f;
+  bool recentShotActive = false;
+  unsigned long lastShotTime_ms = 0;
+  int lastShotTeamID = -1;
 };
 
 #endif

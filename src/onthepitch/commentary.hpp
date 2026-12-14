@@ -16,16 +16,22 @@ enum class CommentaryEvent {
   Kickoff = 0,
   Goal,
   OwnGoal,
+  EqualizerGoal,
+  GoAheadGoal,
   Shot,
   GoodShot,
+  LongRangeShot,
   CloseMiss,
   Save,
   Post,
   Attack,
+  CounterAttack,
+  PenaltyBoxDanger,
   GoodPass,
   Cross,
   Tackle,
   Foul,
+  FreeKick,
   YellowCard,
   RedCard,
   Corner,
@@ -33,7 +39,18 @@ enum class CommentaryEvent {
   HalfTime,
   SecondHalf,
   FullTime,
+  LateDrama,
+  DominantLead,
+  MidfieldBattle,
   Ambient,
+  AnalystGoal,
+  AnalystSave,
+  AnalystPost,
+  AnalystCloseMiss,
+  AnalystCard,
+  AnalystCounter,
+  AnalystLateDrama,
+  AnalystBanter,
   Count
 };
 
@@ -50,6 +67,9 @@ public:
 
   // Triggers a commentary clip respecting priority and cooldowns.
   void Trigger(CommentaryEvent event, unsigned long now_ms, const Vector3& listenerPos);
+
+  // Advances duo co-commentator follow-up dialogue cleanly on the game loop.
+  void Process(unsigned long now_ms, const Vector3& listenerPos);
 
   // Calls a player by database ID (or excited goal call if isGoal == true).
   bool TriggerPlayer(int playerDatabaseID, bool isGoal, unsigned long now_ms,
@@ -87,6 +107,8 @@ private:
   unsigned long lastPlayerCall_ms = 0;
   int lastCalledPlayerId = -1;
   unsigned long busyUntil_ms = 0;
+  CommentaryEvent pendingFollowUpEvent = CommentaryEvent::Count;
+  unsigned long pendingFollowUpTime_ms = 0;
 };
 
 #endif

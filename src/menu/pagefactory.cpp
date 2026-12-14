@@ -379,6 +379,14 @@ Gui2Page* PageFactory::CreatePage(const Gui2PageData& pageData) {
       page = new OnlinePage(windowManager, pageData);
       break;
 
+    case e_PageID_GameSpeed:
+      page = new GameSpeedPage(windowManager, pageData);
+      break;
+
+    case e_PageID_MatchScreen:
+      page = new MatchScreenPage(windowManager, pageData);
+      break;
+
     default:
       page = nullptr;
       break;

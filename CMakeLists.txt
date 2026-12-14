@@ -6,7 +6,7 @@ endif()
 set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
-set(VERSION_MINOR 6)
+set(VERSION_MINOR 7)
 set(VERSION_PATCH 0)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
@@ -110,18 +110,20 @@ endif()
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(NOT ANDROID)
     find_package(OpenGL REQUIRED)
+    find_package(glad CONFIG REQUIRED)
+    gf_pick_target(GF_GLAD_TARGET glad::glad)
+  else()
+    set(GF_GLAD_TARGET "")
   endif()
   find_package(SDL3 CONFIG REQUIRED)
-  find_package(glad CONFIG REQUIRED)
   find_package(ZLIB REQUIRED)
   find_package(Stb MODULE QUIET)
 
   gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
-  gf_pick_target(GF_GLAD_TARGET glad::glad)
-  if(TARGET OpenGL::GL)
-    gf_pick_target(GF_OPENGL_TARGET OpenGL::GL)
-  elseif(ANDROID)
+  if(ANDROID)
     set(GF_OPENGL_TARGET GLESv3)
+  elseif(TARGET OpenGL::GL)
+    gf_pick_target(GF_OPENGL_TARGET OpenGL::GL)
   endif()
 
   if(NOT STB_INCLUDE_DIR)
@@ -139,12 +141,16 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(NOT SDL3_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/SDL3/SDL.h")
     set(SDL3_INCLUDE_DIR "${STB_INCLUDE_DIR}")
   endif()
-  if(NOT GLAD_INCLUDE_DIR)
-    unset(GLAD_INCLUDE_DIR CACHE)
-  endif()
-  find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h)
-  if(NOT GLAD_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/glad/glad.h")
-    set(GLAD_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+  if(NOT ANDROID)
+    if(NOT GLAD_INCLUDE_DIR)
+      unset(GLAD_INCLUDE_DIR CACHE)
+    endif()
+    find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h)
+    if(NOT GLAD_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/glad/glad.h")
+      set(GLAD_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+    endif()
+  else()
+    set(GLAD_INCLUDE_DIR "")
   endif()
   if(NOT MINIAUDIO_INCLUDE_DIR)
     unset(MINIAUDIO_INCLUDE_DIR CACHE)
@@ -169,7 +175,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(NOT SDL3_INCLUDE_DIR)
     message(FATAL_ERROR "Could not locate SDL3/SDL.h.")
   endif()
-  if(NOT GLAD_INCLUDE_DIR)
+  if(NOT ANDROID AND NOT GLAD_INCLUDE_DIR)
     message(FATAL_ERROR "Could not locate glad/glad.h.")
   endif()
   if(NOT STB_INCLUDE_DIR)
@@ -278,7 +284,11 @@ if(GF_HAS_EOS_SDK)
 endif()
 
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  add_compile_definitions(GF_USE_MINIAUDIO=1 SDL_MAIN_HANDLED)
+  if(ANDROID)
+    add_compile_definitions(GF_USE_MINIAUDIO=1)
+  else()
+    add_compile_definitions(GF_USE_MINIAUDIO=1 SDL_MAIN_HANDLED)
+  endif()
 
   # Compile it as multiple OBJECT libraries (note: not compiling physics,
   # as not used by gameplayfootball)
@@ -370,7 +380,11 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     list(APPEND LIBRARIES dl m pthread)
   endif()
 
-  if(WIN32)
+  if(ANDROID)
+    add_library(gameplayfootball SHARED ${CORE_SOURCES} ${CORE_HEADERS})
+    set_target_properties(gameplayfootball PROPERTIES OUTPUT_NAME "main")
+    list(APPEND LIBRARIES EGL android log)
+  elseif(WIN32)
     add_executable(gameplayfootball WIN32 ${CORE_SOURCES} ${CORE_HEADERS})
     if(MSVC)
       target_link_options(gameplayfootball PRIVATE "/ENTRY:mainCRTStartup")
@@ -407,34 +421,39 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     # glibc ignores this note.
     target_link_options(gameplayfootball PRIVATE "LINKER:-z,stack-size=8388608")
   endif()
-  add_custom_command(TARGET gameplayfootball POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:gameplayfootball>/data
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${PROJECT_SOURCE_DIR}/data/football.config
-      $<TARGET_FILE_DIR:gameplayfootball>/football.config
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${PROJECT_SOURCE_DIR}/data/football.config
-      $<TARGET_FILE_DIR:gameplayfootball>/data/football.config
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${PROJECT_SOURCE_DIR}/data/online_config.json
-      $<TARGET_FILE_DIR:gameplayfootball>/online_config.json
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${PROJECT_SOURCE_DIR}/data/online_config.json
-      $<TARGET_FILE_DIR:gameplayfootball>/data/online_config.json
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-      ${PROJECT_SOURCE_DIR}/data/databases
-      $<TARGET_FILE_DIR:gameplayfootball>/databases
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-      ${PROJECT_SOURCE_DIR}/data/locale
-      $<TARGET_FILE_DIR:gameplayfootball>/locale
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-      ${PROJECT_SOURCE_DIR}/data/media
-      $<TARGET_FILE_DIR:gameplayfootball>/media
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-      ${PROJECT_SOURCE_DIR}/data/locale
-      $<TARGET_FILE_DIR:gameplayfootball>/data/locale
-    COMMENT "Copying runtime assets for gameplayfootball"
-  )
+  if(ANDROID)
+    # Android APK bundles assets via Gradle (assets.srcDirs) and extracts them
+    # to SDL_GetAndroidInternalStoragePath() at startup.
+  else()
+    add_custom_command(TARGET gameplayfootball POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:gameplayfootball>/data
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/data/football.config
+        $<TARGET_FILE_DIR:gameplayfootball>/football.config
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/data/football.config
+        $<TARGET_FILE_DIR:gameplayfootball>/data/football.config
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/data/online_config.json
+        $<TARGET_FILE_DIR:gameplayfootball>/online_config.json
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/data/online_config.json
+        $<TARGET_FILE_DIR:gameplayfootball>/data/online_config.json
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/data/databases
+        $<TARGET_FILE_DIR:gameplayfootball>/databases
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/data/locale
+        $<TARGET_FILE_DIR:gameplayfootball>/locale
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/data/media
+        $<TARGET_FILE_DIR:gameplayfootball>/media
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/data/locale
+        $<TARGET_FILE_DIR:gameplayfootball>/data/locale
+      COMMENT "Copying runtime assets for gameplayfootball"
+    )
+  endif()
   # On Windows + modern CMake, copy imported shared-library DLLs next to the
   # executable so local runs and CI packaging find SDL/OpenAL/SQLite without
   # requiring PATH edits. Falls back to scripts/package_windows.ps1 for

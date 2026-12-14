@@ -25,6 +25,7 @@ public:
   void CycleAwayTeam();
   void CycleTimeOfDay();
   void CycleWeather();
+  void ToggleKeeper();
   void GoBack();
 
 private:
@@ -33,6 +34,7 @@ private:
 
   std::vector<FootballAcademyScenarioId> scenarioIds;
   FootballAcademyScenarioId selectedId = FootballAcademyScenarioId::EmptyGoalClose;
+  bool withKeeper = false;
 
   std::vector<std::pair<std::string, std::string>> teams;
   size_t homeTeamIdx = 0;
@@ -51,6 +53,7 @@ private:
   Gui2Button* awayTeamBtn = nullptr;
   Gui2Button* timeOfDayBtn = nullptr;
   Gui2Button* weatherBtn = nullptr;
+  Gui2Button* keeperToggleBtn = nullptr;
   Gui2Button* startBtn = nullptr;
   Gui2Button* backBtn = nullptr;
 };

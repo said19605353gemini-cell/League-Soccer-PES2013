@@ -20,6 +20,7 @@ enum class FootballAcademyScenarioId {
   CounterattackEasy,
   CounterattackHard,
   SingleGoalVersusLazy,
+  OneGoalWithKeeper,
   Count
 };
 
@@ -88,5 +89,8 @@ std::vector<FootballAcademyScenarioId> GetAllAcademyScenarioIds();
 FootballAcademyScenarioId ParseAcademyScenarioKey(const std::string& key);
 FootballAcademyScenario BuildAcademyScenario(FootballAcademyScenarioId id, float pitchHalfW,
                                              float pitchHalfH);
+bool ScenarioHasGoalkeeper(const FootballAcademyScenario& scen);
+void SetAcademyGoalkeeperEnabled(FootballAcademyScenario& scen, bool enabled, float pitchHalfW,
+                                 float pitchHalfH);
 
 #endif

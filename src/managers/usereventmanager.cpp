@@ -11,6 +11,8 @@
 
 #include "usereventmanager.hpp"
 
+#include <cmath>
+
 #include "environmentmanager.hpp"
 
 extern void AddGamepad(int deviceIndex, int gamepadID);
@@ -191,6 +193,12 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
         mousePressed[event.button.button] = false;
       mousePressedMutex.unlock();
       break;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+      seenTouchInput.store(true);
+      HandleTouchEvent(event);
+      break;
     case SDL_EVENT_JOYSTICK_AXIS_MOTION: {
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int joyID = FindJoystickSlot(event.jaxis.which);
@@ -366,6 +374,16 @@ void UserEventManager::ReleaseAllInputs() {
     for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++)
       joyButtonPressed[j][i] = false;
   }
+  {
+    std::lock_guard<std::mutex> tlock(touchMutex);
+    touchStickFinger = 0;
+    touchStickX = 0.0f;
+    touchStickY = 0.0f;
+    for (int i = 0; i < 6; ++i) {
+      touchBtnFingers[i] = 0;
+      touchBtnStates[i] = false;
+    }
+  }
 }
 
 bool UserEventManager::GetJoystickAxisInitialState(int joyID, int axisID, float* state) const {
@@ -511,6 +529,152 @@ void UserEventManager::SetJoystickAxisCalibration(int joyID, int axisID, float m
   if (joyAxisCalibration[joyID][axisID][2] > joyAxisCalibration[joyID][axisID][1])
     joyAxisCalibration[joyID][axisID][2] = joyAxisCalibration[joyID][axisID][1];
   joyAxis[joyID][axisID] = rest;
+}
+
+void UserEventManager::SetTouchGameplayActive(bool active) {
+  const bool prev = touchGameplayActive.exchange(active);
+  if (prev && !active) {
+    std::lock_guard<std::mutex> lock(touchMutex);
+    touchStickFinger = 0;
+    touchStickX = 0.0f;
+    touchStickY = 0.0f;
+    for (int i = 0; i < 6; ++i) {
+      touchBtnFingers[i] = 0;
+      touchBtnStates[i] = false;
+    }
+  }
+}
+
+void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
+  if (!touchGameplayActive.load()) {
+    return;
+  }
+
+  static constexpr float kStickCx = 0.145f;
+  static constexpr float kStickCy = 0.740f;
+  static constexpr float kStickR = 0.115f;
+  static constexpr float kBtnCx[6] = {0.790f, 0.720f, 0.855f, 0.915f, 0.920f, 0.650f};
+  static constexpr float kBtnCy[6] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f};
+  static constexpr float kBtnR[6] = {0.075f, 0.070f, 0.070f, 0.080f, 0.068f, 0.065f};
+
+  const SDL_FingerID fid = event.tfinger.fingerID;
+  const float fx = event.tfinger.x;
+  const float fy = event.tfinger.y;
+
+  std::lock_guard<std::mutex> lock(touchMutex);
+  if (event.type == SDL_EVENT_FINGER_DOWN) {
+    if (fx >= 0.885f && fy <= 0.125f) {
+      touchPausePending.store(true);
+      return;
+    }
+    if (fx >= 0.675f && fx < 0.880f && fy <= 0.125f) {
+      touchAcademyGkPending.store(true);
+      return;
+    }
+    if (touchStickFinger == 0 && fx < 0.45f && fy > 0.34f) {
+      touchStickFinger = fid;
+      float dx = (fx - kStickCx) / kStickR;
+      float dy = (kStickCy - fy) / kStickR;
+      const float len = std::sqrt(dx * dx + dy * dy);
+      if (len > 1.0f) {
+        dx /= len;
+        dy /= len;
+      }
+      touchStickX = (len < 0.12f) ? 0.0f : dx;
+      touchStickY = (len < 0.12f) ? 0.0f : dy;
+      return;
+    }
+    int bestBtn = -1;
+    float bestDist2 = 1.0e9f;
+    for (int i = 0; i < 6; ++i) {
+      const float dx = fx - kBtnCx[i];
+      const float dy = fy - kBtnCy[i];
+      const float d2 = dx * dx + dy * dy;
+      const float maxR = kBtnR[i] * 1.25f;
+      if (d2 <= maxR * maxR && d2 < bestDist2) {
+        bestDist2 = d2;
+        bestBtn = i;
+      }
+    }
+    if (bestBtn >= 0) {
+      touchBtnFingers[bestBtn] = fid;
+      touchBtnStates[bestBtn] = true;
+    }
+  } else if (event.type == SDL_EVENT_FINGER_MOTION) {
+    if (fid == touchStickFinger && touchStickFinger != 0) {
+      float dx = (fx - kStickCx) / kStickR;
+      float dy = (kStickCy - fy) / kStickR;
+      const float len = std::sqrt(dx * dx + dy * dy);
+      if (len > 1.0f) {
+        dx /= len;
+        dy /= len;
+      }
+      touchStickX = (len < 0.12f) ? 0.0f : dx;
+      touchStickY = (len < 0.12f) ? 0.0f : dy;
+    }
+  } else if (event.type == SDL_EVENT_FINGER_UP) {
+    if (fid == touchStickFinger && touchStickFinger != 0) {
+      touchStickFinger = 0;
+      touchStickX = 0.0f;
+      touchStickY = 0.0f;
+    }
+    for (int i = 0; i < 6; ++i) {
+      if (touchBtnFingers[i] == fid) {
+        touchBtnFingers[i] = 0;
+        touchBtnStates[i] = false;
+      }
+    }
+  }
+}
+
+Vector3 UserEventManager::GetTouchDirection() const {
+  if (!touchGameplayActive.load()) {
+    return Vector3(0, 0, 0);
+  }
+  std::lock_guard<std::mutex> lock(touchMutex);
+  return Vector3(touchStickX, touchStickY, 0.0f);
+}
+
+bool UserEventManager::GetTouchButton(int buttonFunction) const {
+  if (!touchGameplayActive.load()) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(touchMutex);
+  switch (buttonFunction) {
+    case 6:   // e_ButtonFunction_ShortPass
+      return touchBtnStates[0];
+    case 4:   // e_ButtonFunction_LongPass
+      return touchBtnStates[1];
+    case 5:   // e_ButtonFunction_HighPass
+      return touchBtnStates[2];
+    case 7:   // e_ButtonFunction_Shot
+      return touchBtnStates[3];
+    case 14:  // e_ButtonFunction_Sprint
+      return touchBtnStates[4];
+    case 12:  // e_ButtonFunction_Switch
+      return touchBtnStates[5];
+    default:
+      return false;
+  }
+}
+
+bool UserEventManager::ConsumeTouchPauseRequested() {
+  return touchPausePending.exchange(false);
+}
+
+bool UserEventManager::ConsumeTouchAcademyGkRequested() {
+  return touchAcademyGkPending.exchange(false);
+}
+
+void UserEventManager::GetTouchVisualState(float& outStickX, float& outStickY, bool& outStickActive,
+                                           bool outButtons[6]) const {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  outStickX = touchStickX;
+  outStickY = touchStickY;
+  outStickActive = (touchStickFinger != 0);
+  for (int i = 0; i < 6; ++i) {
+    outButtons[i] = touchBtnStates[i];
+  }
 }
 
 }  // namespace blunted

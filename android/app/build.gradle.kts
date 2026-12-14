@@ -1,0 +1,89 @@
+plugins {
+    id("com.android.application")
+}
+
+val vcpkgRoot = System.getenv("VCPKG_ROOT") ?: "${rootDir}/../vcpkg"
+val vcpkgTriplet = System.getenv("VCPKG_ANDROID_TRIPLET") ?: "arm64-android"
+
+android {
+    namespace = "com.leaguesoccer.game"
+    compileSdk = 35
+    ndkVersion = "27.2.12479018"
+
+    defaultConfig {
+        applicationId = "com.leaguesoccer.game"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.7.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags("-std=c++20")
+                arguments(
+                    "-DGAMEPLAYFOOTBALL_BUILD_GAME=ON",
+                    "-DBUILD_TESTING=OFF",
+                    "-DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON",
+                    "-DGAMEPLAYFOOTBALL_USE_WEBRTC=ON",
+                    "-DGAMEPLAYFOOTBALL_USE_CURL=ON",
+                    "-DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF",
+                    "-DANDROID_PLATFORM=android-28",
+                    "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRoot}/scripts/buildsystems/vcpkg.cmake",
+                    "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${android.ndkDirectory}/build/cmake/android.toolchain.cmake",
+                    "-DVCPKG_TARGET_TRIPLET=${vcpkgTriplet}",
+                    "-DANDROID_STL=c++_shared"
+                )
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../../CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("src/main/java")
+            assets.srcDirs("build/generated/game_assets")
+        }
+    }
+
+    androidResources {
+        noCompress += listOf("ktx2", "sqlite", "mp3", "wav", "ogg", "ttf")
+    }
+}
+
+val syncGameAssets = tasks.register<Sync>("syncGameAssets") {
+    val dataRoot = file("../../data")
+    into(layout.buildDirectory.dir("generated/game_assets"))
+    from(dataRoot) {
+        include("football.config", "online_config.json")
+        include("databases/**", "locale/**", "media/**")
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncGameAssets)
+}

@@ -22,4 +22,11 @@ crashdump.txt
 *.zip
 __pycache__/
 *.pyc
+android/.gradle/
+android/build/
+android/app/build/
+android/**/.cxx/
+android/.cxx/
+android/local.properties
+*.apk
 

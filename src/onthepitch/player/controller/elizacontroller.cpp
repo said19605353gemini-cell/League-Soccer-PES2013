@@ -957,6 +957,27 @@ Vector3 ElizaController::GetSupportPosition_ForceField(const MentalImage* mental
       spot.exp = 1.0f;
       forceField.push_back(spot);
     }
+
+    // Teammate penalty-box support: when ball carrier enters final third, nearby attackers/AMs
+    // surge into penalty spot / back-post channels for cutbacks & crosses.
+    const float attackDir = static_cast<float>(-team->GetSide());
+    if (mainManPos.coords[0] * attackDir > pitchHalfW - 26.0f &&
+        CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
+        CastPlayer()->GetFormationEntry().role != e_PlayerRole_CB) {
+      const float boxTargetX = attackDir * (pitchHalfW - 10.5f);
+      const float boxTargetY =
+          (std::fabs(mainManPos.coords[1]) > 7.5f)
+              ? (-signSide(mainManPos.coords[1]) * 6.5f)
+              : (signSide(currentPos.coords[1] != 0.0f ? currentPos.coords[1] : 1.0f) * 7.2f);
+      ForceSpot boxSupport;
+      boxSupport.origin = Vector3(boxTargetX, boxTargetY, 0.0f);
+      boxSupport.magnetType = e_MagnetType_Attract;
+      boxSupport.decayType = e_DecayType_Constant;
+      boxSupport.power = 1.15f;
+      boxSupport.scale = 34.0f;
+      boxSupport.exp = 1.0f;
+      forceField.push_back(boxSupport);
+    }
   }
 
   Vector3 forceFieldPosition =

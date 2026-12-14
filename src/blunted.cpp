@@ -100,6 +100,9 @@ void Initialize(Properties& config) {
   surfaceResourceManager->RegisterLoader("bmp", imageLoader);
   wavLoader = new WAVLoader();
   soundBufferResourceManager->RegisterLoader("wav", wavLoader);
+  soundBufferResourceManager->RegisterLoader("mp3", wavLoader);
+  soundBufferResourceManager->RegisterLoader("ogg", wavLoader);
+  soundBufferResourceManager->RegisterLoader("flac", wavLoader);
 
   TTF_Init();
 

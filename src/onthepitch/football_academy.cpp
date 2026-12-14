@@ -85,6 +85,7 @@ float GFootballRewardTracker::Update(const Vector3& ballPos, bool homeHasPossess
 std::vector<FootballAcademyScenarioId> GetAllAcademyScenarioIds() {
   return {
       FootballAcademyScenarioId::EmptyGoalClose,
+      FootballAcademyScenarioId::OneGoalWithKeeper,
       FootballAcademyScenarioId::EmptyGoal,
       FootballAcademyScenarioId::RunToScore,
       FootballAcademyScenarioId::RunToScoreWithKeeper,
@@ -121,6 +122,8 @@ FootballAcademyScenarioId ParseAcademyScenarioKey(const std::string& key) {
     return FootballAcademyScenarioId::CounterattackHard;
   if (key == "academy_single_goal_versus_lazy")
     return FootballAcademyScenarioId::SingleGoalVersusLazy;
+  if (key == "academy_one_goal_with_keeper")
+    return FootballAcademyScenarioId::OneGoalWithKeeper;
   return FootballAcademyScenarioId::None;
 }
 
@@ -333,6 +336,20 @@ FootballAcademyScenario BuildAcademyScenario(FootballAcademyScenarioId id, float
       }
     } break;
 
+    case FootballAcademyScenarioId::OneGoalWithKeeper: {
+      s.key = "academy_one_goal_with_keeper";
+      s.titleLocaleKey = "academy_scen_one_goal_keeper";
+      s.descLocaleKey = "academy_desc_one_goal_keeper";
+      s.attackersCount = 1;
+      s.defendersCount = 1;
+      s.lazyOpponents = false;
+      s.endOnPossessionLoss = true;
+      s.ballPosition = GFootballNormToPitchMeters(0.54f, 0.0f, pitchHalfW, pitchHalfH);
+      s.homeSpawns.push_back(
+          MakeSpawn(0.52f, 0.0f, 1.0f, 0.0f, pitchHalfW, pitchHalfH, false, false, true));
+      s.awaySpawns.push_back(MakeSpawn(0.96f, 0.0f, 0.0f, 0.0f, pitchHalfW, pitchHalfH, true));
+    } break;
+
     case FootballAcademyScenarioId::None:
     case FootballAcademyScenarioId::Count:
     default:
@@ -340,4 +357,32 @@ FootballAcademyScenario BuildAcademyScenario(FootballAcademyScenarioId id, float
   }
 
   return s;
+}
+
+bool ScenarioHasGoalkeeper(const FootballAcademyScenario& scen) {
+  for (const auto& sp : scen.awaySpawns) {
+    if (sp.isGoalie)
+      return true;
+  }
+  return false;
+}
+
+void SetAcademyGoalkeeperEnabled(FootballAcademyScenario& scen, bool enabled, float pitchHalfW,
+                                 float pitchHalfH) {
+  // Strip any existing GK or lazy sideline bench placeholder cleanly.
+  auto& aw = scen.awaySpawns;
+  aw.erase(std::remove_if(aw.begin(), aw.end(),
+                          [](const AcademyPlayerSpawn& sp) { return sp.isGoalie || sp.lazy; }),
+           aw.end());
+
+  if (enabled) {
+    aw.insert(aw.begin(), MakeSpawn(0.96f, 0.0f, 0.0f, 0.0f, pitchHalfW, pitchHalfH, true));
+    scen.defendersCount = static_cast<int>(aw.size());
+    scen.lazyOpponents = false;
+  } else {
+    scen.defendersCount = static_cast<int>(aw.size());
+    if (aw.empty()) {
+      scen.defendersCount = 0;
+    }
+  }
 }

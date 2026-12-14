@@ -1,8 +1,11 @@
 #include "menuscene.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <miniaudio.h>
 
 #include "../main.hpp"
 #include "managers/resourcemanagerpool.hpp"
@@ -44,6 +47,28 @@ unsigned long ReadWavDurationMs(const std::string& path) {
   if (byteRate == 0 || dataSize == 0)
     return 24000;
   return static_cast<unsigned long>((static_cast<uint64_t>(dataSize) * 1000ULL) / byteRate);
+}
+
+unsigned long ReadAudioDurationMs(const std::string& path) {
+  ma_decoder_config cfg = ma_decoder_config_init(ma_format_s16, 0, 0);
+  ma_decoder dec{};
+  if (ma_decoder_init_file(path.c_str(), &cfg, &dec) == MA_SUCCESS) {
+    ma_uint64 frames = 0;
+    const ma_uint32 rate = dec.outputSampleRate;
+    const ma_result lr = ma_decoder_get_length_in_pcm_frames(&dec, &frames);
+    ma_decoder_uninit(&dec);
+    if (lr == MA_SUCCESS && frames > 0 && rate > 0) {
+      return std::max(3000UL, static_cast<unsigned long>((frames * 1000ULL) / rate));
+    }
+  }
+  return ReadWavDurationMs(path);
+}
+
+std::string PrettyTrackTitle(const std::filesystem::path& p) {
+  std::string stem = p.stem().string();
+  std::replace(stem.begin(), stem.end(), '_', ' ');
+  std::replace(stem.begin(), stem.end(), '-', ' ');
+  return stem.empty() ? "Stadium Mix" : stem;
 }
 
 }  // namespace
@@ -90,27 +115,60 @@ MenuScene::MenuScene() {
     hoverSound->SetLoop(false);
     GetScene3D()->AddObject(hoverSound);
 
-    const MenuTrackEntry candidates[] = {
-        {"media/sounds/menu_track_1.wav", "Rio Stadium Groove", 0},
-        {"media/sounds/menu_track_2.wav", "Champions Lights", 0},
-        {"media/sounds/menu_track_3.wav", "Arena Anthem", 0},
-        {"media/sounds/menu_track_4.wav", "Istanbul Derby Pulse", 0},
-        {"media/sounds/menu_bgm.wav", "PES 2013 Menu Mix", 0},
-    };
-    for (int i = 0; i < 4; ++i) {
-      if (std::filesystem::exists(candidates[i].path)) {
-        MenuTrackEntry e = candidates[i];
-        e.duration_ms = ReadWavDurationMs(e.path);
+    // Scan media/sounds/menu/ for custom or packaged .mp3/.wav tracks in order
+    const std::filesystem::path customMenuDir("media/sounds/menu");
+    if (std::filesystem::exists(customMenuDir) && std::filesystem::is_directory(customMenuDir)) {
+      std::vector<std::filesystem::path> found;
+      for (const auto& entry : std::filesystem::directory_iterator(customMenuDir)) {
+        if (!entry.is_regular_file())
+          continue;
+        std::string ext = entry.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext == ".mp3" || ext == ".wav" || ext == ".ogg" || ext == ".flac") {
+          found.push_back(entry.path());
+        }
+      }
+      std::sort(found.begin(), found.end());
+      for (const auto& p : found) {
+        MenuTrackEntry e;
+        e.path = p.generic_string();
+        e.title = PrettyTrackTitle(p);
+        e.duration_ms = ReadAudioDurationMs(e.path);
         playlist.push_back(e);
       }
     }
-    if (playlist.empty() && std::filesystem::exists(candidates[4].path)) {
-      MenuTrackEntry e = candidates[4];
-      e.duration_ms = ReadWavDurationMs(e.path);
-      playlist.push_back(e);
+
+    const MenuTrackEntry candidates[] = {
+        {"media/sounds/menu_track_1.mp3", "Rio Stadium Groove", 0},
+        {"media/sounds/menu_track_1.wav", "Rio Stadium Groove", 0},
+        {"media/sounds/menu_track_2.mp3", "Champions Lights", 0},
+        {"media/sounds/menu_track_2.wav", "Champions Lights", 0},
+        {"media/sounds/menu_track_3.mp3", "Arena Anthem", 0},
+        {"media/sounds/menu_track_3.wav", "Arena Anthem", 0},
+        {"media/sounds/menu_track_4.mp3", "Istanbul Derby Pulse", 0},
+        {"media/sounds/menu_track_4.wav", "Istanbul Derby Pulse", 0},
+    };
+    for (int base = 0; base < 8; base += 2) {
+      for (int off = 0; off < 2; ++off) {
+        const auto& cand = candidates[base + off];
+        if (std::filesystem::exists(cand.path)) {
+          MenuTrackEntry e = cand;
+          e.duration_ms = ReadAudioDurationMs(e.path);
+          playlist.push_back(e);
+          break;
+        }
+      }
     }
-    if (!playlist.empty()) {
-      StartTrack(0);
+    if (playlist.empty()) {
+      for (const char* fallback : {"media/sounds/menu_bgm.mp3", "media/sounds/menu_bgm.wav"}) {
+        if (std::filesystem::exists(fallback)) {
+          MenuTrackEntry e{fallback, "PES 2013 Menu Mix", 0};
+          e.duration_ms = ReadAudioDurationMs(e.path);
+          playlist.push_back(e);
+          break;
+        }
+      }
     }
   } catch (const std::exception&) {
     Log(e_Error, "MenuScene", "MenuScene", "Failed to load menu sounds");

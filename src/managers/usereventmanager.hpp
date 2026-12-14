@@ -72,6 +72,16 @@ public:
   // The axis value SDL observed when the device was opened (a trigger rests
   // near -32768, a stick near 0). Returns false when unavailable.
   bool GetJoystickAxisInitialState(int joyID, int axisID, float* state) const;
+
+  void SetTouchGameplayActive(bool active);
+  bool IsTouchGameplayActive() const { return touchGameplayActive.load(); }
+  bool HasSeenTouchInput() const { return seenTouchInput.load(); }
+  Vector3 GetTouchDirection() const;
+  bool GetTouchButton(int buttonFunction) const;
+  bool ConsumeTouchPauseRequested();
+  bool ConsumeTouchAcademyGkRequested();
+  void GetTouchVisualState(float& outStickX, float& outStickY, bool& outStickActive,
+                           bool outButtons[6]) const;
   bool GetJoyButtonState(int joyID, int sdlJoyButtonID) const;
   void SetJoyButtonState(int joyID, int sdlJoyButtonID, bool newState);
 
@@ -115,6 +125,19 @@ protected:
   mutable std::mutex keyPressedMutex;
   mutable std::mutex mousePressedMutex;
   mutable std::mutex joyButtonPressedMutex;
+  mutable std::mutex touchMutex;
+
+  std::atomic<bool> touchGameplayActive{false};
+  std::atomic<bool> seenTouchInput{false};
+  std::atomic<bool> touchPausePending{false};
+  std::atomic<bool> touchAcademyGkPending{false};
+  SDL_FingerID touchStickFinger = 0;
+  float touchStickX = 0.0f;
+  float touchStickY = 0.0f;
+  SDL_FingerID touchBtnFingers[6] = {0, 0, 0, 0, 0, 0};
+  bool touchBtnStates[6] = {false, false, false, false, false, false};
+
+  void HandleTouchEvent(const SDL_Event& event);
 
   // Resolve the dense slot that currently owns the given SDL joystick instance
   // ID, or -1 if it is not tracked.

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../main.hpp"
+#include "menuscene.hpp"
 #include "onthepitch/humanspeed.hpp"
 #include "onthepitch/match.hpp"
 #include "onthepitch/playercontrolsettings.hpp"
@@ -159,114 +160,57 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     : Gui2Page(windowManager, pageData),
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
-  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
-  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
-
-  Gui2Frame* settingsFrame = new Gui2Frame(windowManager, "frame_settings", 8, 10, 84, 78, true);
-  this->AddView(settingsFrame);
-  settingsFrame->Show();
-
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings", 3, 2.2f, 78, 3.5f,
-                                       Localization::GetInstance().Translate("settings_title"));
-  title->SetColor(cyan);
-  settingsFrame->AddView(title);
-  title->Show();
-
-  Gui2Caption* subtitle =
-      new Gui2Caption(windowManager, "caption_settings_subtitle", 3, 6.2f, 78, 2.3f,
-                      TR("settings_subtitle"));
-  subtitle->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright1));
-  settingsFrame->AddView(subtitle);
-  subtitle->Show();
-
-  // Right-side PES 2013 category description card
-  Gui2Frame* descPanel =
-      new Gui2Frame(windowManager, "frame_settings_info", 38, 11, 43, 56, true);
-  settingsFrame->AddView(descPanel);
-  descPanel->Show();
-
-  Gui2Caption* descTitle = new Gui2Caption(windowManager, "caption_settings_desc_title", 2.5f, 3,
-                                           38, 3.2f, TR("settings_desc_gameplay_title"));
-  descTitle->SetColor(gold);
-  descPanel->AddView(descTitle);
-  descTitle->Show();
-
-  Gui2Text* descText = new Gui2Text(windowManager, "text_settings_desc_body", 2.5f, 9, 38, 42,
-                                    2.5f, 38, TR("settings_desc_gameplay"));
-  descPanel->AddView(descText);
-  descText->Show();
-
-  auto updateDesc = [descTitle, descText](const char* titleKey, const char* bodyKey) {
-    descTitle->SetCaption(TR(titleKey));
-    descText->ClearText();
-    descText->AddText(TR(bodyKey));
-  };
-
-  Gui2Button* buttonGameplay =
-      new Gui2Button(windowManager, "button_gameplay", 0, 0, 32, 4.5f,
-                     Localization::GetInstance().Translate("settings_gameplay"));
-  Gui2Button* buttonController =
-      new Gui2Button(windowManager, "button_controller", 0, 0, 32, 4.5f,
-                     Localization::GetInstance().Translate("settings_controller"));
-  Gui2Button* buttonGraphics =
-      new Gui2Button(windowManager, "button_graphics", 0, 0, 32, 4.5f,
-                     Localization::GetInstance().Translate("settings_graphics"));
-  Gui2Button* buttonAudio = new Gui2Button(windowManager, "button_audio", 0, 0, 32, 4.5f,
-                                           Localization::GetInstance().Translate("settings_audio"));
-  Gui2Button* buttonLanguage =
-      new Gui2Button(windowManager, "button_language", 0, 0, 32, 4.5f,
-                     Localization::GetInstance().Translate("settings_language"));
-  Gui2Button* buttonBack = new Gui2Button(windowManager, "button_settings_back", 0, 0, 32, 4.5f,
-                                          Localization::GetInstance().Translate("action_back"));
-
-  buttonGameplay->sig_OnClick.connect([this](...) { GoGameplay(); });
-  buttonController->sig_OnClick.connect([this](...) { GoController(); });
-  buttonGraphics->sig_OnClick.connect([this](...) { GoGraphics(); });
-  buttonAudio->sig_OnClick.connect([this](...) { GoAudio(); });
-  buttonLanguage->sig_OnClick.connect([this](...) { GoLanguage(); });
-  buttonBack->sig_OnClick.connect([this](...) { GoBack(); });
-
-  buttonGameplay->sig_OnGainFocus.connect(
-      [updateDesc](...) { updateDesc("settings_desc_gameplay_title", "settings_desc_gameplay"); });
-  buttonController->sig_OnGainFocus.connect([updateDesc](...) {
-    updateDesc("settings_desc_controller_title", "settings_desc_controller");
-  });
-  buttonGraphics->sig_OnGainFocus.connect(
-      [updateDesc](...) { updateDesc("settings_desc_graphics_title", "settings_desc_graphics"); });
-  buttonAudio->sig_OnGainFocus.connect(
-      [updateDesc](...) { updateDesc("settings_desc_audio_title", "settings_desc_audio"); });
-  buttonLanguage->sig_OnGainFocus.connect(
-      [updateDesc](...) { updateDesc("settings_desc_language_title", "settings_desc_language"); });
-  buttonBack->sig_OnGainFocus.connect(
-      [updateDesc](...) { updateDesc("settings_desc_back_title", "settings_desc_back"); });
-
-  Gui2Grid* grid = new Gui2Grid(windowManager, "settingsgrid", 3, 11, 33, 56);
-
-  grid->AddView(buttonGameplay, 0, 0);
-  grid->AddView(buttonController, 1, 0);
-  grid->AddView(buttonGraphics, 2, 0);
-  grid->AddView(buttonAudio, 3, 0);
-  grid->AddView(buttonLanguage, 4, 0);
-  grid->AddView(buttonBack, 5, 0);
-
-  grid->UpdateLayout(0.6f);
-
-  settingsFrame->AddView(grid);
-  grid->Show();
-
-  Gui2Caption* footerCap =
-      new Gui2Caption(windowManager, "caption_settings_footer", 3, 72.5f, 78, 2.3f,
-                      TR("settings_footer_hints"));
-  footerCap->SetColor(cyan);
-  settingsFrame->AddView(footerCap);
-  footerCap->Show();
-
-  buttonGameplay->SetFocus();
-
+  isSelectable = true;
+  canvas = new Gui2Image(windowManager, "image_pes13_settings", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+  this->SetFocus();
   this->Show();
+  RenderCanvas();
 }
 
 SettingsPage::~SettingsPage() {}
+
+void SettingsPage::RenderCanvas() {
+  needsRedraw = false;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  std::vector<pes13::SettingsRowItem> rows = {
+      {TR("settings_match_screen"), "", TR("settings_desc_match_screen"), 0, 0, false, true},
+      {TR("settings_audio"), "", TR("settings_desc_audio"), 0, 0, false, true},
+      {TR("settings_game_speed"), "", TR("settings_desc_game_speed"), 0, 0, false, true},
+      {TR("settings_gameplay"), "", TR("settings_desc_gameplay"), 0, 0, false, true},
+      {TR("settings_controller"), "", TR("settings_desc_controller"), 0, 0, false, true},
+      {TR("settings_graphics"), "", TR("settings_desc_graphics"), 0, 0, false, true},
+      {TR("settings_language"), "", TR("settings_desc_language"), 0, 0, false, true},
+  };
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    pes13::DrawSettingsScreen(dst, font, TR("settings_title"), rows, selectedRow, hoveredRow,
+                              trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
+                              TR("action_confirm"), TR("action_back"));
+  });
+}
+
+void SettingsPage::ActivateRow(int row) {
+  windowManager->PlayClickSound();
+  switch (row) {
+    case 0: GoMatchScreen(); break;
+    case 1: GoAudio(); break;
+    case 2: GoGameSpeed(); break;
+    case 3: GoGameplay(); break;
+    case 4: GoController(); break;
+    case 5: GoGraphics(); break;
+    case 6: GoLanguage(); break;
+    default: break;
+  }
+}
 
 void SettingsPage::Process() {
   Gui2Page::Process();
@@ -294,6 +238,124 @@ void SettingsPage::Process() {
     printf("[menu-smoke] Settings page reached successfully\n");
     GetMenuTask()->QuitGame();
   }
+
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  float rawX = 0.0f, rawY = 0.0f;
+  SDL_GetMouseState(&rawX, &rawY);
+  const int mx = static_cast<int>(rawX);
+  const int my = static_cast<int>(rawY);
+  const bool mouseMoved = (mx != prevMouseX || my != prevMouseY);
+  prevMouseX = mx;
+  prevMouseY = my;
+
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (const auto& rh : rowHits) {
+      if (pes13::HitRect(mouse, rh.x, rh.y, rh.w, rh.h)) {
+        nowHover = rh.index;
+        break;
+      }
+    }
+  }
+  if (mouseMoved && nowHover != hoveredRow) {
+    hoveredRow = nowHover;
+    if (nowHover >= 0 && nowHover != selectedRow) {
+      selectedRow = nowHover;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHover >= 0) {
+    selectedRow = nowHover;
+    ActivateRow(selectedRow);
+    return;
+  }
+
+  if (needsRedraw || now_ms >= lastEqTick_ms + 180) {
+    RenderCanvas();
+  }
+}
+
+void SettingsPage::ProcessWindowingEvent(WindowingEvent* event) {
+  constexpr int kRows = 7;
+  if (event->IsTabNext() || event->IsTabPrev()) {
+    const int d = event->IsTabNext() ? 1 : -1;
+    selectedRow = ((selectedRow + d) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[1]) > 0.5f) {
+    const int d = (dir.coords[1] > 0.0f) ? 1 : -1;
+    selectedRow = ((selectedRow + d) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    ActivateRow(selectedRow);
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
+
+void SettingsPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  constexpr int kRows = 7;
+  if (event->GetKeyOnce(SDLK_UP)) {
+    selectedRow = ((selectedRow - 1) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_DOWN)) {
+    selectedRow = (selectedRow + 1) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RETURN) || event->GetKeyOnce(SDLK_KP_ENTER)) {
+    ActivateRow(selectedRow);
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_M)) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
+
+void SettingsPage::GoMatchScreen() {
+  CreatePage(e_PageID_MatchScreen);
 }
 
 void SettingsPage::GoGameplay() {
@@ -310,6 +372,10 @@ void SettingsPage::GoGraphics() {
 
 void SettingsPage::GoAudio() {
   CreatePage(e_PageID_Audio);
+}
+
+void SettingsPage::GoGameSpeed() {
+  CreatePage(e_PageID_GameSpeed);
 }
 
 void SettingsPage::GoLanguage() {
@@ -3066,62 +3132,104 @@ void GraphicsPage::SetResolution(int resIndex) {
   captureKey->SetFocus();
 }
 
-// AUDIO MENU
+// AUDIO MENU (PES 2013 HD Ses Ayarları — matches Screenshot 3)
 
 AudioPage::AudioPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData),
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_audio", 15, 15, 70, 70, true);
-  this->AddView(frame);
-  frame->Show();
-
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_audio", 2, 2, 66, 3.2f,
-                                       Localization::GetInstance().Translate("audio_title"));
-  title->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
-  frame->AddView(title);
-  title->Show();
-
-  sliderVolume = new Gui2Slider(windowManager, "volumeslider", 0, 0, 36, 6,
-                                Localization::GetInstance().Translate("audio_volume"));
-  sliderVolume->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"), 0.5f);
-
-  Gui2Button* backButton =
-      new Gui2Button(windowManager, "button_settings_audio_back", 0, 0, 36, 3.5,
-                     Localization::GetInstance().Translate("action_back"));
-  backButton->sig_OnClick.connect([this](...) { GoBack(); });
-
-  Gui2Grid* grid = new Gui2Grid(windowManager, "volumegrid", 2, 8, 36, 35);
-
-  grid->AddView(sliderVolume, 0, 0);
-  grid->AddView(backButton, 1, 0);
-
-  grid->UpdateLayout(0.5);
-
-  sliderVolume->SetValue(clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f));
-  UpdateVolumeCaption();
-  sliderVolume->sig_OnChange.connect([this](Gui2Slider*) {
-    GetConfiguration()->Set("audio_volume", sliderVolume->GetValue());
-    UpdateVolumeCaption();
-  });
-
-  frame->AddView(grid);
-  FitSettingsFrameToGrid(frame, grid);
-  grid->Show();
-
-  sliderVolume->SetFocus();
-
-  frame->Show();
-
+  isSelectable = true;
+  canvas = new Gui2Image(windowManager, "image_pes13_audio", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+  this->SetFocus();
   this->Show();
+  RenderCanvas();
 }
 
 AudioPage::~AudioPage() {}
 
-void AudioPage::UpdateVolumeCaption() {
-  sliderVolume->SetCaption(
-      Localization::GetInstance().Translate("audio_volume") + " " +
-      int_to_str(static_cast<int>(std::round(sliderVolume->GetValue() * 100))) + "%");
+void AudioPage::RenderCanvas() {
+  needsRedraw = false;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  const std::string lang = GetConfiguration()->Get("audio_commentary_lang", "en");
+  const bool commOn = (lang != "off" && lang != "none" && lang != "0");
+  const float commVol = clamp(GetConfiguration()->GetReal("audio_commentary_volume", 1.0f), 0.0f, 1.5f);
+  const float masterVol = clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
+  const bool chantsOn = GetConfiguration()->GetBool("audio_chants_enabled", true);
+  const bool menuBgmOn = GetConfiguration()->GetBool("audio_menu_music", true);
+
+  std::string langLabel = commOn ? TR("audio_lang_en") : TR("option_off");
+
+  std::vector<pes13::SettingsRowItem> rows = {
+      {TR("audio_comm_toggle"), commOn ? TR("option_on") : TR("option_off"),
+       TR("audio_tip_comm_toggle"), 0, 0, true, true},
+      {TR("audio_comm_volume"), "", TR("audio_tip_comm_volume"), 12,
+       std::clamp(static_cast<int>(std::lround((commVol / 1.5f) * 12.0f)), 0, 12), false, commOn},
+      {TR("audio_crowd_volume"), "", TR("audio_tip_crowd_volume"), 12,
+       std::clamp(static_cast<int>(std::lround(masterVol * 12.0f)), 0, 12), false, true},
+      {TR("audio_bgm_toggle"), menuBgmOn ? TR("option_on") : TR("option_off"),
+       TR("audio_tip_bgm"), 0, 0, true, true},
+      {TR("audio_chants_toggle"), chantsOn ? TR("option_on") : TR("option_off"),
+       TR("audio_tip_chants"), 0, 0, true, true},
+      {TR("audio_comm_lang"), langLabel, TR("audio_tip_comm_lang"), 0, 0, true, true},
+  };
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    pes13::DrawSettingsScreen(dst, font, TR("audio_title"), rows, selectedRow, hoveredRow,
+                              trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
+                              TR("action_ok"), TR("action_back"));
+  });
+}
+
+void AudioPage::AdjustRow(int row, int delta) {
+  windowManager->PlayHoverSound();
+  switch (row) {
+    case 0: {
+      const std::string lang = GetConfiguration()->Get("audio_commentary_lang", "en");
+      const bool commOn = (lang != "off" && lang != "none" && lang != "0");
+      GetConfiguration()->Set("audio_commentary_lang", commOn ? "off" : "en");
+      break;
+    }
+    case 1: {
+      float v = clamp(GetConfiguration()->GetReal("audio_commentary_volume", 1.0f), 0.0f, 1.5f);
+      v = clamp(v + delta * 0.125f, 0.0f, 1.5f);
+      GetConfiguration()->Set("audio_commentary_volume", v);
+      break;
+    }
+    case 2: {
+      float v = clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
+      v = clamp(v + delta * (1.0f / 12.0f), 0.0f, 1.0f);
+      GetConfiguration()->Set("audio_volume", v);
+      break;
+    }
+    case 3: {
+      const bool cur = GetConfiguration()->GetBool("audio_menu_music", true);
+      GetConfiguration()->SetBool("audio_menu_music", !cur);
+      break;
+    }
+    case 4: {
+      const bool cur = GetConfiguration()->GetBool("audio_chants_enabled", true);
+      GetConfiguration()->SetBool("audio_chants_enabled", !cur);
+      break;
+    }
+    case 5: {
+      const std::string cur = GetConfiguration()->Get("audio_commentary_lang", "en");
+      const bool commOn = (cur != "off" && cur != "none" && cur != "0");
+      GetConfiguration()->Set("audio_commentary_lang", commOn ? "off" : "en");
+      break;
+    }
+    default:
+      break;
+  }
+  needsRedraw = true;
 }
 
 void AudioPage::Process() {
@@ -3134,91 +3242,594 @@ void AudioPage::Process() {
     printf("[menu-smoke] Settings Audio page reached successfully\n");
     GetMenuTask()->QuitGame();
   }
-}
 
-void AudioPage::Exit() {
-  GetConfiguration()->Set("audio_volume", sliderVolume->GetValue());
-  GetConfiguration()->SaveFile(GetConfigFilename());
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  float rawX = 0.0f, rawY = 0.0f;
+  SDL_GetMouseState(&rawX, &rawY);
+  const int mx = static_cast<int>(rawX);
+  const int my = static_cast<int>(rawY);
+  const bool mouseMoved = (mx != prevMouseX || my != prevMouseY);
+  prevMouseX = mx;
+  prevMouseY = my;
 
-  Gui2Page::Exit();
-}
-
-// LANGUAGE MENU (task 4.6 - localization scaffolding)
-
-LanguagePage::LanguagePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
-    : Gui2Page(windowManager, pageData) {
-  const Vector3 cyan = windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);
-  const Vector3 gold = windowManager->GetStyle()->GetColor(e_DecorationType_Toggled);
-
-  Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_language", 15, 12, 70, 76, true);
-  this->AddView(frame);
-  frame->Show();
-
-  Gui2Caption* title = new Gui2Caption(windowManager, "caption_language", 2, 2, 66, 3.2f,
-                                       Localization::GetInstance().Translate("language_title"));
-  title->SetColor(cyan);
-  frame->AddView(title);
-  title->Show();
-
-  Gui2Caption* note = new Gui2Caption(windowManager, "caption_language_note", 2, 6.5f, 66, 2.5f,
-                                      Localization::GetInstance().Translate("language_select"));
-  note->SetColor(gold);
-  frame->AddView(note);
-  note->Show();
-
-  const std::vector<std::string>& langs = Localization::GetAvailableLanguages();
-  Gui2Grid* grid = new Gui2Grid(windowManager, "languagegrid", 2, 12, 66, 62);
-
-  if (langs.empty()) {
-    AddSettingsNotice(this, windowManager, "caption_language_empty", 40, TR("language_none_found"));
-    Gui2Button* backButton = AddSettingsBackButton(this, windowManager, "button_language_back");
-    backButton->SetFocus();
-    this->Show();
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
     return;
   }
 
-  Gui2Button* activeButton = nullptr;
-  for (int i = 0; i < static_cast<int>(langs.size()); ++i) {
-    const std::string& code = langs[i];
-    const bool isCurrent = (code == Localization::GetInstance().GetCurrentLanguage());
-    std::string displayName = Localization::GetLanguageDisplayName(code);
-    if (isCurrent) {
-      displayName += "  [" + TR("language_active_tag") + "]";
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (const auto& rh : rowHits) {
+      if (pes13::HitRect(mouse, rh.x, rh.y, rh.w, rh.h)) {
+        nowHover = rh.index;
+        break;
+      }
     }
-    Gui2Button* btn =
-        new Gui2Button(windowManager, "button_lang_" + code, 0, 0, 34, 3.5f, displayName);
-    if (isCurrent) {
-      btn->SetColor(gold);
-      activeButton = btn;
-    }
-    btn->sig_OnClick.connect([this, code](...) { SelectLanguage(code); });
-    grid->AddView(btn, i, 0);
-    if (i == 0 && !activeButton)
-      btn->SetFocus();
   }
-  if (activeButton)
-    activeButton->SetFocus();
+  if (mouseMoved && nowHover != hoveredRow) {
+    hoveredRow = nowHover;
+    if (nowHover >= 0 && nowHover != selectedRow) {
+      selectedRow = nowHover;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHover >= 0) {
+    selectedRow = nowHover;
+    const int delta = (mouse.x < 71.5f) ? -1 : 1;
+    AdjustRow(selectedRow, (nowHover == 0 || nowHover >= 3) ? 1 : delta);
+    return;
+  }
 
-  Gui2Button* backButton = new Gui2Button(windowManager, "button_language_back", 0, 0, 34, 3.5f,
-                                          Localization::GetInstance().Translate("action_back"));
-  backButton->sig_OnClick.connect([this](...) { GoBack(); });
-  grid->AddView(backButton, static_cast<int>(langs.size()), 0);
+  if (needsRedraw || now_ms >= lastEqTick_ms + 180) {
+    RenderCanvas();
+  }
+}
 
-  grid->UpdateLayout(0.5);
-  frame->AddView(grid);
-  FitSettingsFrameToGrid(frame, grid);
-  grid->Show();
+void AudioPage::ProcessWindowingEvent(WindowingEvent* event) {
+  constexpr int kRows = 6;
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[1]) > 0.5f) {
+    const int d = (dir.coords[1] > 0.0f) ? 1 : -1;
+    selectedRow = ((selectedRow + d) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (fabs(dir.coords[0]) > 0.5f) {
+    AdjustRow(selectedRow, (dir.coords[0] > 0.0f) ? 1 : -1);
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    AdjustRow(selectedRow, 1);
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
 
+void AudioPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  constexpr int kRows = 6;
+  if (event->GetKeyOnce(SDLK_UP)) {
+    selectedRow = ((selectedRow - 1) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_DOWN)) {
+    selectedRow = (selectedRow + 1) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_LEFT)) {
+    AdjustRow(selectedRow, -1);
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RIGHT) || event->GetKeyOnce(SDLK_RETURN) ||
+      event->GetKeyOnce(SDLK_KP_ENTER)) {
+    AdjustRow(selectedRow, 1);
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
+
+void AudioPage::Exit() {
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  Gui2Page::Exit();
+}
+
+// GAME SPEED MENU (Oyun Hızı Ayarları -2 .. +2 — matches Screenshot 1)
+
+GameSpeedPage::GameSpeedPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
+    : Gui2Page(windowManager, pageData) {
+  isSelectable = true;
+  gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
+  canvas = new Gui2Image(windowManager, "image_pes13_gamespeed", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+  this->SetFocus();
   this->Show();
+  RenderCanvas();
+}
+
+GameSpeedPage::~GameSpeedPage() {}
+
+void GameSpeedPage::RenderCanvas() {
+  needsRedraw = false;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+  const std::string valStr =
+      (gameSpeed > 0) ? ("+" + std::to_string(gameSpeed)) : std::to_string(gameSpeed);
+  std::vector<pes13::SettingsRowItem> rows = {
+      {TR("gamespeed_row_label"), valStr, TR("gamespeed_tip"), 0, 0, true, true},
+  };
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    pes13::DrawSettingsScreen(dst, font, TR("gamespeed_title"), rows, 0, 0, trackTitle, now_ms,
+                              hoveredMusicPill, musicPillHitPx, rowHits, TR("action_confirm"),
+                              TR("action_back"));
+  });
+}
+
+void GameSpeedPage::AdjustSpeed(int delta) {
+  gameSpeed = clamp(gameSpeed + delta, -2, 2);
+  GetConfiguration()->SetInt("match_game_speed", gameSpeed);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (GetScheduler() && GetGameTask() && GetGameTask()->GetMatch()) {
+    GetScheduler()->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+  }
+  windowManager->PlayHoverSound();
+  needsRedraw = true;
+}
+
+void GameSpeedPage::Process() {
+  Gui2Page::Process();
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+  if (mouse.clicked && !rowHits.empty() &&
+      pes13::HitRect(mouse, rowHits[0].x, rowHits[0].y, rowHits[0].w, rowHits[0].h)) {
+    AdjustSpeed((mouse.x < 71.5f) ? -1 : 1);
+    return;
+  }
+  if (needsRedraw || now_ms >= lastEqTick_ms + 180) {
+    RenderCanvas();
+  }
+}
+
+void GameSpeedPage::ProcessWindowingEvent(WindowingEvent* event) {
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[0]) > 0.5f) {
+    AdjustSpeed((dir.coords[0] > 0.0f) ? 1 : -1);
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate() || event->IsEscape()) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
+
+void GameSpeedPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  if (event->GetKeyOnce(SDLK_LEFT)) {
+    AdjustSpeed(-1);
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RIGHT)) {
+    AdjustSpeed(1);
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RETURN) || event->GetKeyOnce(SDLK_KP_ENTER)) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
+
+// MATCH SCREEN SETTINGS (Maç Ekranı Ayarları — matches Screenshot 5)
+
+MatchScreenPage::MatchScreenPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
+    : Gui2Page(windowManager, pageData) {
+  isSelectable = true;
+  canvas = new Gui2Image(windowManager, "image_pes13_matchscreen", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+  this->SetFocus();
+  this->Show();
+  RenderCanvas();
+}
+
+MatchScreenPage::~MatchScreenPage() {}
+
+void MatchScreenPage::RenderCanvas() {
+  needsRedraw = false;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  const int radarMode = clamp(GetConfiguration()->GetInt("hud_radar_mode", 0), 0, 2);
+  const std::string radarStr =
+      (radarMode == 1) ? TR("hud_radar_top")
+                       : ((radarMode == 2) ? TR("option_off") : TR("hud_radar_bottom"));
+  const bool powerOn = GetConfiguration()->GetBool("hud_powerbar", true);
+  const bool staminaOn = GetConfiguration()->GetBool("hud_stamina", true);
+  const bool scoreOn = GetConfiguration()->GetBool("hud_scoreboard", true);
+  const bool nameOn = GetConfiguration()->GetBool("hud_player_name", true);
+  const bool choreoOn = GetConfiguration()->GetBool("match_choreo_enabled", true);
+  const bool coloredNetsOn = GetConfiguration()->GetBool("match_colored_nets", true);
+
+  std::vector<pes13::SettingsRowItem> rows = {
+      {TR("hud_opt_radar"), radarStr, TR("hud_tip_radar"), 0, 0, true, true},
+      {TR("hud_opt_power"), TR(powerOn ? "option_on" : "option_off"), TR("hud_tip_power"), 0, 0, true,
+       true},
+      {TR("hud_opt_stamina"), TR(staminaOn ? "option_on" : "option_off"), TR("hud_tip_stamina"), 0,
+       0, true, true},
+      {TR("hud_opt_scoreboard"), TR(scoreOn ? "option_on" : "option_off"), TR("hud_tip_scoreboard"),
+       0, 0, true, true},
+      {TR("hud_opt_player_name"), TR(nameOn ? "option_on" : "option_off"),
+       TR("hud_tip_player_name"), 0, 0, true, true},
+      {TR("hud_opt_choreo"), TR(choreoOn ? "option_on" : "option_off"), TR("hud_tip_choreo"), 0, 0,
+       true, true},
+      {TR("hud_opt_colored_nets"), TR(coloredNetsOn ? "option_on" : "option_off"),
+       TR("hud_tip_colored_nets"), 0, 0, true, true},
+  };
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    pes13::DrawSettingsScreen(dst, font, TR("settings_match_screen"), rows, selectedRow, hoveredRow,
+                              trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
+                              TR("action_confirm"), TR("action_back"));
+  });
+}
+
+void MatchScreenPage::AdjustRow(int row, int delta) {
+  windowManager->PlayHoverSound();
+  switch (row) {
+    case 0: {
+      int r = clamp(GetConfiguration()->GetInt("hud_radar_mode", 0), 0, 2);
+      r = ((r + delta) % 3 + 3) % 3;
+      GetConfiguration()->SetInt("hud_radar_mode", r);
+      break;
+    }
+    case 1:
+      GetConfiguration()->SetBool("hud_powerbar", !GetConfiguration()->GetBool("hud_powerbar", true));
+      break;
+    case 2:
+      GetConfiguration()->SetBool("hud_stamina", !GetConfiguration()->GetBool("hud_stamina", true));
+      break;
+    case 3:
+      GetConfiguration()->SetBool("hud_scoreboard",
+                                  !GetConfiguration()->GetBool("hud_scoreboard", true));
+      break;
+    case 4:
+      GetConfiguration()->SetBool("hud_player_name",
+                                  !GetConfiguration()->GetBool("hud_player_name", true));
+      break;
+    case 5:
+      GetConfiguration()->SetBool("match_choreo_enabled",
+                                  !GetConfiguration()->GetBool("match_choreo_enabled", true));
+      break;
+    case 6:
+      GetConfiguration()->SetBool("match_colored_nets",
+                                  !GetConfiguration()->GetBool("match_colored_nets", true));
+      break;
+    default:
+      break;
+  }
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  needsRedraw = true;
+}
+
+void MatchScreenPage::Process() {
+  Gui2Page::Process();
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  float rawX = 0.0f, rawY = 0.0f;
+  SDL_GetMouseState(&rawX, &rawY);
+  const int mx = static_cast<int>(rawX);
+  const int my = static_cast<int>(rawY);
+  const bool mouseMoved = (mx != prevMouseX || my != prevMouseY);
+  prevMouseX = mx;
+  prevMouseY = my;
+
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (const auto& rh : rowHits) {
+      if (pes13::HitRect(mouse, rh.x, rh.y, rh.w, rh.h)) {
+        nowHover = rh.index;
+        break;
+      }
+    }
+  }
+  if (mouseMoved && nowHover != hoveredRow) {
+    hoveredRow = nowHover;
+    if (nowHover >= 0 && nowHover != selectedRow) {
+      selectedRow = nowHover;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHover >= 0) {
+    selectedRow = nowHover;
+    AdjustRow(selectedRow, (mouse.x < 71.5f) ? -1 : 1);
+    return;
+  }
+  if (needsRedraw || now_ms >= lastEqTick_ms + 180) {
+    RenderCanvas();
+  }
+}
+
+void MatchScreenPage::ProcessWindowingEvent(WindowingEvent* event) {
+  constexpr int kRows = 7;
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[1]) > 0.5f) {
+    const int d = (dir.coords[1] > 0.0f) ? 1 : -1;
+    selectedRow = ((selectedRow + d) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (fabs(dir.coords[0]) > 0.5f) {
+    AdjustRow(selectedRow, (dir.coords[0] > 0.0f) ? 1 : -1);
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    AdjustRow(selectedRow, 1);
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
+
+void MatchScreenPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  constexpr int kRows = 7;
+  if (event->GetKeyOnce(SDLK_UP)) {
+    selectedRow = ((selectedRow - 1) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_DOWN)) {
+    selectedRow = (selectedRow + 1) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_LEFT)) {
+    AdjustRow(selectedRow, -1);
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RIGHT) || event->GetKeyOnce(SDLK_RETURN) ||
+      event->GetKeyOnce(SDLK_KP_ENTER)) {
+    AdjustRow(selectedRow, 1);
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
+
+// LANGUAGE MENU (PES 2013 HD Dil Ayarları)
+
+LanguagePage::LanguagePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
+    : Gui2Page(windowManager, pageData) {
+  isSelectable = true;
+  langs = Localization::GetAvailableLanguages();
+  const std::string cur = Localization::GetInstance().GetCurrentLanguage();
+  for (int i = 0; i < static_cast<int>(langs.size()); ++i) {
+    if (langs[i] == cur) {
+      selectedRow = i;
+      break;
+    }
+  }
+  canvas = new Gui2Image(windowManager, "image_pes13_language", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+  this->SetFocus();
+  this->Show();
+  RenderCanvas();
 }
 
 LanguagePage::~LanguagePage() {}
+
+void LanguagePage::RenderCanvas() {
+  needsRedraw = false;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  std::vector<pes13::SettingsRowItem> rows;
+  const std::string cur = Localization::GetInstance().GetCurrentLanguage();
+  for (const std::string& code : langs) {
+    const bool isCurrent = (code == cur);
+    rows.push_back({Localization::GetLanguageDisplayName(code),
+                    isCurrent ? ("[" + TR("language_active_tag") + "]") : "",
+                    TR("language_select"), 0, 0, false, true});
+  }
+  if (rows.empty()) {
+    rows.push_back({TR("language_none_found"), "", "", 0, 0, false, false});
+  }
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    pes13::DrawSettingsScreen(dst, font, TR("language_title"), rows, selectedRow, hoveredRow,
+                              trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
+                              TR("action_confirm"), TR("action_back"));
+  });
+}
+
+void LanguagePage::Process() {
+  Gui2Page::Process();
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  float rawX = 0.0f, rawY = 0.0f;
+  SDL_GetMouseState(&rawX, &rawY);
+  const int mx = static_cast<int>(rawX);
+  const int my = static_cast<int>(rawY);
+  const bool mouseMoved = (mx != prevMouseX || my != prevMouseY);
+  prevMouseX = mx;
+  prevMouseY = my;
+
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (const auto& rh : rowHits) {
+      if (pes13::HitRect(mouse, rh.x, rh.y, rh.w, rh.h)) {
+        nowHover = rh.index;
+        break;
+      }
+    }
+  }
+  if (mouseMoved && nowHover != hoveredRow) {
+    hoveredRow = nowHover;
+    if (nowHover >= 0 && nowHover != selectedRow) {
+      selectedRow = nowHover;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHover >= 0 && nowHover < static_cast<int>(langs.size())) {
+    SelectLanguage(langs[nowHover]);
+    return;
+  }
+  if (needsRedraw || now_ms >= lastEqTick_ms + 180) {
+    RenderCanvas();
+  }
+}
+
+void LanguagePage::ProcessWindowingEvent(WindowingEvent* event) {
+  const int n = std::max(1, static_cast<int>(langs.size()));
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[1]) > 0.5f) {
+    const int d = (dir.coords[1] > 0.0f) ? 1 : -1;
+    selectedRow = ((selectedRow + d) % n + n) % n;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate() && selectedRow >= 0 && selectedRow < static_cast<int>(langs.size())) {
+    SelectLanguage(langs[selectedRow]);
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
+
+void LanguagePage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  const int n = std::max(1, static_cast<int>(langs.size()));
+  if (event->GetKeyOnce(SDLK_UP)) {
+    selectedRow = ((selectedRow - 1) % n + n) % n;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_DOWN)) {
+    selectedRow = (selectedRow + 1) % n;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if ((event->GetKeyOnce(SDLK_RETURN) || event->GetKeyOnce(SDLK_KP_ENTER)) &&
+      selectedRow >= 0 && selectedRow < static_cast<int>(langs.size())) {
+    SelectLanguage(langs[selectedRow]);
+    event->Accept();
+    return;
+  }
+  event->Ignore();
+}
 
 void LanguagePage::SelectLanguage(const std::string& languageCode) {
   Localization::GetInstance().Load(languageCode);
   GetConfiguration()->Set("locale_language", languageCode);
   GetConfiguration()->SaveFile(GetConfigFilename());
-  // Replace this entry in the page path so Going Back returns straight to SettingsPage in the new language.
   windowManager->GetPagePath()->Pop();
   CreatePage(e_PageID_Language);
 }

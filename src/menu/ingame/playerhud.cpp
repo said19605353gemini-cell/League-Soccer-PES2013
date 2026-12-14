@@ -7,6 +7,7 @@
 #include <filesystem>
 
 #include "../../data/playerdata.hpp"
+#include "../../main.hpp"
 #include "../../onthepitch/humangamer.hpp"
 #include "../../onthepitch/match.hpp"
 #include "../../onthepitch/player/controller/humancontroller.hpp"
@@ -262,6 +263,10 @@ void Gui2PlayerHUD::Put() {
   if (!match)
     return;
 
+  const bool showStamina = GetConfiguration()->GetBool("hud_stamina", true);
+  const bool showPowerBar = GetConfiguration()->GetBool("hud_powerbar", true);
+  const bool showOverheadName = GetConfiguration()->GetBool("hud_player_name", true);
+
   // Query human or designated player for Team 0 & Team 1
   for (int t = 0; t < 2; t++) {
     Team* team = match->GetTeam(t);
@@ -333,18 +338,23 @@ void Gui2PlayerHUD::Put() {
       }
 
       float stamina = activePlayer->GetFatigueFactorInv();
-      if (std::fabs(stamina - lastStamina[t]) > 0.02f) {
-        boost::intrusive_ptr<Image2D> stmImg = staminaImage[t]->GetImage2D();
-        Vector3 color;
-        if (stamina >= 0.50f) {
-          color = Vector3(70, 220, 70);  // Green
-        } else if (stamina >= 0.25f) {
-          color = Vector3(240, 195, 40);  // Yellow
-        } else {
-          color = Vector3(225, 45, 45);  // Red
+      if (showStamina) {
+        staminaImage[t]->Show();
+        if (std::fabs(stamina - lastStamina[t]) > 0.02f) {
+          boost::intrusive_ptr<Image2D> stmImg = staminaImage[t]->GetImage2D();
+          Vector3 color;
+          if (stamina >= 0.50f) {
+            color = Vector3(70, 220, 70);  // Green
+          } else if (stamina >= 0.25f) {
+            color = Vector3(240, 195, 40);  // Yellow
+          } else {
+            color = Vector3(225, 45, 45);  // Red
+          }
+          drawBar(stmImg, stamina, color);
+          lastStamina[t] = stamina;
         }
-        drawBar(stmImg, stamina, color);
-        lastStamina[t] = stamina;
+      } else {
+        staminaImage[t]->Hide();
       }
     }
 
@@ -356,7 +366,7 @@ void Gui2PlayerHUD::Put() {
         gaugeFactor = hc->GetGaugeFactor();
       }
     }
-    if (gaugeFactor > 0.01f) {
+    if (showPowerBar && gaugeFactor > 0.01f) {
       if (std::fabs(gaugeFactor - lastPowerGauge[t]) > 0.02f) {
         boost::intrusive_ptr<Image2D> pwrImg = powerGaugeImage[t]->GetImage2D();
         Vector3 color;
@@ -372,7 +382,7 @@ void Gui2PlayerHUD::Put() {
       }
       powerGaugeImage[t]->Show();
     } else {
-      if (lastPowerGauge[t] > 0.01f) {
+      if (lastPowerGauge[t] > 0.01f || !showPowerBar) {
         powerGaugeImage[t]->Hide();
         lastPowerGauge[t] = 0.0f;
       }
@@ -383,8 +393,8 @@ void Gui2PlayerHUD::Put() {
     if (!gamers.empty() && gamers[0]->GetSelectedPlayerID() >= 0) {
       humanSelected = team->GetPlayer(gamers[0]->GetSelectedPlayerID());
     }
-    if (humanSelected && humanSelected->IsActive() && humanSelected->GetPlayerData() &&
-        match->GetCamera() && !match->GetPause()) {
+    if (showOverheadName && humanSelected && humanSelected->IsActive() &&
+        humanSelected->GetPlayerData() && match->GetCamera() && !match->GetPause()) {
       const std::string fullName = BuildOverheadFullName(humanSelected->GetPlayerData());
       if (!fullName.empty()) {
         if (fullName != lastOverheadName[t]) {

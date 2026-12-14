@@ -17,7 +17,7 @@ FootballAcademyPage::FootballAcademyPage(Gui2WindowManager* windowManager,
 
   // Load clubs cleanly for drills (prefer user's seeded database clubs).
   if (GetDB()) {
-    auto res = GetDB()->Query("select id, name from teams order by id limit 24");
+    auto res = GetDB()->Query("select id, name from teams order by name");
     for (const auto& row : res->data) {
       if (row.size() >= 2)
         teams.emplace_back(row[0], row[1]);
@@ -116,15 +116,21 @@ FootballAcademyPage::FootballAcademyPage(Gui2WindowManager* windowManager,
   infoFrame->AddView(awayTeamBtn);
   awayTeamBtn->Show();
 
-  timeOfDayBtn = new Gui2Button(windowManager, "btn_acad_tod", 2, 46.0f, 21.2f, 4.5f, "");
+  timeOfDayBtn = new Gui2Button(windowManager, "btn_acad_tod", 2, 46.0f, 14.0f, 4.5f, "");
   timeOfDayBtn->sig_OnClick.connect([this](Gui2Button*) { CycleTimeOfDay(); });
   infoFrame->AddView(timeOfDayBtn);
   timeOfDayBtn->Show();
 
-  weatherBtn = new Gui2Button(windowManager, "btn_acad_weather", 24.8f, 46.0f, 21.2f, 4.5f, "");
+  weatherBtn = new Gui2Button(windowManager, "btn_acad_weather", 17.0f, 46.0f, 14.0f, 4.5f, "");
   weatherBtn->sig_OnClick.connect([this](Gui2Button*) { CycleWeather(); });
   infoFrame->AddView(weatherBtn);
   weatherBtn->Show();
+
+  keeperToggleBtn =
+      new Gui2Button(windowManager, "btn_acad_keeper", 32.0f, 46.0f, 14.0f, 4.5f, "");
+  keeperToggleBtn->sig_OnClick.connect([this](Gui2Button*) { ToggleKeeper(); });
+  infoFrame->AddView(keeperToggleBtn);
+  keeperToggleBtn->Show();
 
   startBtn =
       new Gui2Button(windowManager, "btn_acad_start", 2, 53.5f, 44, 5.6f, TR("academy_btn_start"));
@@ -148,6 +154,7 @@ FootballAcademyPage::FootballAcademyPage(Gui2WindowManager* windowManager,
   footerFrame->AddView(footerCaption);
   footerCaption->Show();
 
+  withKeeper = ScenarioHasGoalkeeper(BuildAcademyScenario(selectedId, pitchHalfW, pitchHalfH));
   UpdateDetailsPanel();
   UpdateMatchOptionCaptions();
 
@@ -171,7 +178,10 @@ void FootballAcademyPage::SelectScenario(FootballAcademyScenarioId id) {
   if (selectedId == id)
     return;
   selectedId = id;
+  withKeeper = ScenarioHasGoalkeeper(BuildAcademyScenario(id, pitchHalfW, pitchHalfH));
+  withKeeper = ScenarioHasGoalkeeper(BuildAcademyScenario(selectedId, pitchHalfW, pitchHalfH));
   UpdateDetailsPanel();
+  UpdateMatchOptionCaptions();
 }
 
 void FootballAcademyPage::CycleHomeTeam() {
@@ -202,8 +212,16 @@ void FootballAcademyPage::CycleWeather() {
   UpdateMatchOptionCaptions();
 }
 
+void FootballAcademyPage::ToggleKeeper() {
+  withKeeper = !withKeeper;
+  withKeeper = ScenarioHasGoalkeeper(BuildAcademyScenario(selectedId, pitchHalfW, pitchHalfH));
+  UpdateDetailsPanel();
+  UpdateMatchOptionCaptions();
+}
+
 void FootballAcademyPage::UpdateDetailsPanel() {
-  const FootballAcademyScenario scen = BuildAcademyScenario(selectedId, pitchHalfW, pitchHalfH);
+  FootballAcademyScenario scen = BuildAcademyScenario(selectedId, pitchHalfW, pitchHalfH);
+  SetAcademyGoalkeeperEnabled(scen, withKeeper, pitchHalfW, pitchHalfH);
   detailTitle->SetCaption(TR(scen.titleLocaleKey));
   detailSpecs->SetCaption(TRF(
       "academy_specs_format",
@@ -225,11 +243,15 @@ void FootballAcademyPage::UpdateMatchOptionCaptions() {
       (weather == 1) ? "match_weather_overcast" : ((weather == 2) ? "match_weather_rainy" : "match_weather_clear");
   timeOfDayBtn->SetCaption(TR(todKey));
   weatherBtn->SetCaption(TR(wKey));
+  if (keeperToggleBtn) {
+    keeperToggleBtn->SetCaption(TR(withKeeper ? "academy_gk_on" : "academy_gk_off"));
+  }
 }
 
 void FootballAcademyPage::LaunchScenario() {
   const FootballAcademyScenario scen = BuildAcademyScenario(selectedId, pitchHalfW, pitchHalfH);
   GetConfiguration()->Set("academy_scenario", scen.key);
+  GetConfiguration()->SetBool("academy_with_gk", withKeeper);
   GetConfiguration()->SetInt("match_timeofday", timeOfDay);
   GetConfiguration()->SetInt("match_weather", weather);
   GetConfiguration()->SaveFile(GetConfigFilename());

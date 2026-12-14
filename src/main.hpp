@@ -63,6 +63,8 @@ std::vector<int> TakeRemovedControllerIndices();
 // "menu_smoke_virtual_gamepad". Returns false if there is none.
 bool DetachSmokeVirtualGamepad();
 
+#if !defined(__ANDROID__)
 int main(int argc, const char** argv);
+#endif
 
 #endif

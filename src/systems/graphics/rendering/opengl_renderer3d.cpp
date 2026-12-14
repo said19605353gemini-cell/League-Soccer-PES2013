@@ -9,6 +9,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "opengl_renderer3d.hpp"
 
 #include <glad/glad.h>
@@ -3056,3 +3057,4 @@ void OpenGLRenderer3D::operator()() {
 }
 
 }  // namespace blunted
+#endif  // !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)

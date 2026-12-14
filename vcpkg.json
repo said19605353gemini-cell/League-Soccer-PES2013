@@ -11,6 +11,7 @@
     "curl",
     {
       "name": "glad",
+      "platform": "!android",
       "features": [ "gl-api-33", "extensions" ]
     },
     "zlib"

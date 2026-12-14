@@ -7,7 +7,7 @@
 #include <map>
 #include <vector>
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 #define SOKOL_GLES3
 #include <GLES3/gl3.h>
 #else
@@ -143,16 +143,23 @@ struct Scene3DFsUniforms {
   float materialParams[4];        // x = shininess, y = selfIllum, z = exposure, w = saturationBoost
   float skyColorAndFog[4];        // xyz = sky color, w = fogDensity
   float cameraPosAndFogScale[4];  // xyz = cam pos, w = fogScale
-  float ringPos0[4];              // xy, active, 0
+  float ringPos0[4];              // xy, active, isGoalNetFlag
   float ringColor0[4];            // rgb, 0
   float ringPos1[4];              // xy, active, 0
   float ringColor1[4];            // rgb, unlitFlag (1.0 = skybox)
+  float netHomeColor1[4];         // rgb, unused
+  float netHomeColor2[4];         // rgb, unused
+  float netAwayColor1[4];         // rgb, unused
+  float netAwayColor2[4];         // rgb, unused
 };
 
 struct CrowdVsUniforms {
   float viewMatrix[16];
   float projectionMatrix[16];
   float timeSec;
+  float _pad[3];
+  float homeColor1[4];  // rgb, w = choreoPulse (0..1)
+  float homeColor2[4];  // rgb, w = unused
 };
 
 struct CrowdFsUniforms {
@@ -162,7 +169,7 @@ struct CrowdFsUniforms {
   float cameraPosAndSat[4];
 };
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 #define GF_GLSL_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #else
 #define GF_GLSL_HEADER "#version 330\n"
@@ -248,6 +255,10 @@ uniform vec4 ringPos0;
 uniform vec4 ringColor0;
 uniform vec4 ringPos1;
 uniform vec4 ringColor1;
+uniform vec4 netHomeColor1;
+uniform vec4 netHomeColor2;
+uniform vec4 netAwayColor1;
+uniform vec4 netAwayColor2;
 
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
@@ -271,6 +282,13 @@ void main() {
   float pitchWetness = lightColorAndWet.w;
 
   vec3 albedo = base.rgb;
+  if (ringPos0.w > 0.5) {
+    float stripePat = step(0.5, fract((v_worldPos.y + v_worldPos.z) * 1.15));
+    vec3 nc = (v_worldPos.x < 0.0)
+                  ? mix(netHomeColor1.rgb, netHomeColor2.rgb, stripePat)
+                  : mix(netAwayColor1.rgb, netAwayColor2.rgb, stripePat);
+    albedo = clamp(max(albedo, vec3(0.65)) * nc * 1.15, 0.0, 1.0);
+  }
   bool isTurf = (v_worldPos.z < 0.08 && N.z > 0.92 &&
                  albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);
   if (isTurf) {
@@ -348,6 +366,8 @@ constexpr const char* kCrowdVsSrc = GF_GLSL_HEADER R"(
 uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
 uniform float timeSec;
+uniform vec4 homeColor1;
+uniform vec4 homeColor2;
 
 in vec3 position;
 in vec3 normal;
@@ -362,11 +382,14 @@ out vec3 v_worldPos;
 void main() {
   float scale = instancePosScale.w;
   float phase = instanceColorPhase.w;
+  float choreo = clamp(homeColor1.w, 0.0, 1.0);
   vec2 toCenter = normalize(-instancePosScale.xy + vec2(1e-4, 0.0));
   vec2 right = vec2(-toCenter.y, toCenter.x);
 
   vec3 localPos = position * scale;
-  float wave = sin(timeSec * 4.2 + phase) * 0.055 + sin(timeSec * 1.9 + phase * 0.7) * 0.025;
+  float waveAmp = mix(0.055, 0.15, choreo);
+  float wave = sin(timeSec * mix(4.2, 6.8, choreo) + phase) * waveAmp +
+               sin(timeSec * 1.9 + phase * 0.7) * 0.025;
   localPos.z += max(0.0, wave);
 
   vec3 worldPos = instancePosScale.xyz;
@@ -378,7 +401,9 @@ void main() {
   worldNormal.z = normal.z;
 
   if (partId < 0.5) {
-    v_color = instanceColorPhase.rgb;
+    float cardBand = step(0.5, fract((instancePosScale.x + instancePosScale.y) * 0.12 + timeSec * 0.35));
+    vec3 choreoCard = mix(homeColor1.rgb, homeColor2.rgb, cardBand);
+    v_color = mix(instanceColorPhase.rgb, choreoCard, choreo * 0.88);
   } else if (partId < 1.5) {
     v_color = vec3(0.84, 0.67, 0.54);
   } else {
@@ -599,6 +624,19 @@ bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
   fsU.ringColor1[2] = atmo.ringColor[1].coords[2];
   fsU.ringColor1[3] = 0.0f;
 
+  fsU.netHomeColor1[0] = atmo.homeNetColor1.coords[0];
+  fsU.netHomeColor1[1] = atmo.homeNetColor1.coords[1];
+  fsU.netHomeColor1[2] = atmo.homeNetColor1.coords[2];
+  fsU.netHomeColor2[0] = atmo.homeNetColor2.coords[0];
+  fsU.netHomeColor2[1] = atmo.homeNetColor2.coords[1];
+  fsU.netHomeColor2[2] = atmo.homeNetColor2.coords[2];
+  fsU.netAwayColor1[0] = atmo.awayNetColor1.coords[0];
+  fsU.netAwayColor1[1] = atmo.awayNetColor1.coords[1];
+  fsU.netAwayColor1[2] = atmo.awayNetColor1.coords[2];
+  fsU.netAwayColor2[0] = atmo.awayNetColor2.coords[0];
+  fsU.netAwayColor2[1] = atmo.awayNetColor2.coords[1];
+  fsU.netAwayColor2[2] = atmo.awayNetColor2.coords[2];
+
   auto bindTextureForSlot = [&](int texId, sg_bindings& bind) {
     auto it = sgState->textures.find(texId);
     if (it != sgState->textures.end() && it->second.img.id != SG_INVALID_ID) {
@@ -681,8 +719,18 @@ bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
           continue;
         }
         int texId = 0;
+        bool isGoalNet = false;
         if (idxChunk.material.diffuseTexture) {
           texId = idxChunk.material.diffuseTexture->GetResource()->GetID();
+          const std::string& texIdent = idxChunk.material.diffuseTexture->GetIdentString();
+          isGoalNet = (texIdent.find("goalnetting") != std::string::npos);
+        }
+        if (isGoalNet && !skyboxPass) {
+          sg_apply_pipeline(sgState->pipSceneStaticNoCull);
+          sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
+        } else if (isGoalNet == false && !skyboxPass && !useSkin) {
+          sg_apply_pipeline(sgState->pipSceneStaticCull);
+          sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
         }
         bindTextureForSlot(texId, bind);
         sg_apply_bindings(&bind);
@@ -690,6 +738,7 @@ bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
         fsU.groundAmbientAndSpec[3] = idxChunk.material.specular_amount;
         fsU.materialParams[0] = idxChunk.material.shininess;
         fsU.materialParams[1] = static_cast<float>(idxChunk.material.self_illumination.coords[0]);
+        fsU.ringPos0[3] = isGoalNet ? 1.0f : 0.0f;
         fsU.ringColor1[3] = skyboxPass ? 1.0f : 0.0f;
         sg_apply_uniforms(SG_SHADERSTAGE_FS, 0, SG_RANGE(fsU));
 
@@ -726,6 +775,13 @@ void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
   PackMatrix4ColumnMajor(viewMatrix, vsU.viewMatrix);
   PackMatrix4ColumnMajor(projectionMatrix, vsU.projectionMatrix);
   vsU.timeSec = timeSec;
+  vsU.homeColor1[0] = static_cast<float>(atmo.homeNetColor1.coords[0]);
+  vsU.homeColor1[1] = static_cast<float>(atmo.homeNetColor1.coords[1]);
+  vsU.homeColor1[2] = static_cast<float>(atmo.homeNetColor1.coords[2]);
+  vsU.homeColor1[3] = atmo.choreoPulse;
+  vsU.homeColor2[0] = static_cast<float>(atmo.homeNetColor2.coords[0]);
+  vsU.homeColor2[1] = static_cast<float>(atmo.homeNetColor2.coords[1]);
+  vsU.homeColor2[2] = static_cast<float>(atmo.homeNetColor2.coords[2]);
   sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
 
   CrowdFsUniforms fsU{};
@@ -907,6 +963,10 @@ void SokolRenderer3D::InitializePipelines() {
   s3d.fs.uniform_blocks[0].uniforms[8] = {"ringColor0", SG_UNIFORMTYPE_FLOAT4, 1};
   s3d.fs.uniform_blocks[0].uniforms[9] = {"ringPos1", SG_UNIFORMTYPE_FLOAT4, 1};
   s3d.fs.uniform_blocks[0].uniforms[10] = {"ringColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[11] = {"netHomeColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[12] = {"netHomeColor2", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[13] = {"netAwayColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[14] = {"netAwayColor2", SG_UNIFORMTYPE_FLOAT4, 1};
 
   s3d.fs.images[0] = {true, false, SG_IMAGETYPE_2D, SG_IMAGESAMPLETYPE_FLOAT};
   s3d.fs.samplers[0] = {true, SG_SAMPLERTYPE_SAMPLE};
@@ -960,6 +1020,8 @@ void SokolRenderer3D::InitializePipelines() {
   cShd.vs.uniform_blocks[0].uniforms[0] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
   cShd.vs.uniform_blocks[0].uniforms[1] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
   cShd.vs.uniform_blocks[0].uniforms[2] = {"timeSec", SG_UNIFORMTYPE_FLOAT, 1};
+  cShd.vs.uniform_blocks[0].uniforms[3] = {"homeColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+  cShd.vs.uniform_blocks[0].uniforms[4] = {"homeColor2", SG_UNIFORMTYPE_FLOAT4, 1};
   cShd.fs.source = kCrowdFsSrc;
   cShd.fs.uniform_blocks[0].size = sizeof(CrowdFsUniforms);
   cShd.fs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
@@ -1105,6 +1167,12 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 #endif
   SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
 
+  SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen) {
+    winFlags |= SDL_WINDOW_FULLSCREEN;
+  }
+
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
@@ -1112,31 +1180,78 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
-#if defined(__ANDROID__)
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-#else
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-#endif
 
-  SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-  if (fullscreen) {
-    winFlags |= SDL_WINDOW_FULLSCREEN;
-  }
   window = SDL_CreateWindow("League Soccer", width, height, winFlags);
   if (!window) {
     Log(e_FatalError, "SokolRenderer3D", "CreateContext",
         "Failed to create SDL window: " + std::string(SDL_GetError()));
     return false;
   }
-  SDL_RaiseWindow(window);
-  SDL_SetWindowTitle(window, "League Soccer");
-  SDL_StartTextInput(window);
-
   context = SDL_GL_CreateContext(window);
+#else
+  struct GlAttempt {
+    int major;
+    int minor;
+    SDL_GLProfile profile;
+    int accelerated;
+    int depthBits;
+    const char* label;
+  };
+  const GlAttempt kAttempts[] = {
+      {3, 3, SDL_GL_CONTEXT_PROFILE_CORE, 1, 24, "OpenGL 3.3 Core (Hardware)"},
+      {3, 3, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY, 1, 24, "OpenGL 3.3 Compat (Hardware)"},
+      {3, 3, SDL_GL_CONTEXT_PROFILE_CORE, 0, 24, "OpenGL 3.3 Core (Software/VM)"},
+      {3, 2, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY, 0, 16, "OpenGL 3.2 Compat (Software/VM 16-bit Z)"},
+  };
+
+  std::string lastGlError;
+  for (const auto& att : kAttempts) {
+    SDL_GL_ResetAttributes();
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, att.depthBits);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    if (att.accelerated >= 0) {
+      SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, att.accelerated);
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, att.profile);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, att.major);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, att.minor);
+
+    window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+    if (!window) {
+      lastGlError = SDL_GetError();
+      continue;
+    }
+    context = SDL_GL_CreateContext(window);
+    if (context) {
+      Log(e_Notice, "SokolRenderer3D", "CreateContext",
+          std::string("Initialized GL context via: ") + att.label);
+      break;
+    }
+    lastGlError = SDL_GetError();
+    Log(e_Warning, "SokolRenderer3D", "CreateContext",
+        std::string(att.label) + " unavailable (" + lastGlError + "), trying fallback...");
+    SDL_DestroyWindow(window);
+    window = nullptr;
+  }
+
+  if (!window || !context) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext",
+        "Failed to create GL context (tried Core/Compat/VM fallbacks): " + lastGlError);
+    if (window) {
+      SDL_DestroyWindow(window);
+      window = nullptr;
+    }
+    return false;
+  }
+#endif
+
   if (!context) {
     Log(e_FatalError, "SokolRenderer3D", "CreateContext",
         "Failed to create GL context: " + std::string(SDL_GetError()));
@@ -1144,9 +1259,12 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     window = nullptr;
     return false;
   }
+  SDL_RaiseWindow(window);
+  SDL_SetWindowTitle(window, "League Soccer");
+  SDL_StartTextInput(window);
   SDL_GL_MakeCurrent(window, context);
 
-#if !defined(__ANDROID__)
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
   if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
     Log(e_FatalError, "SokolRenderer3D", "CreateContext", "Failed to initialize GLAD");
     SDL_GL_DestroyContext(context);
@@ -1775,8 +1893,9 @@ void SokolRenderer3D::operator()() {
 
       const bool alwaysForward =
           event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_JOYSTICK_BUTTON_UP ||
-          event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_JOYSTICK_ADDED ||
-          event.type == SDL_EVENT_JOYSTICK_REMOVED || event.type == SDL_EVENT_KEYMAP_CHANGED;
+          event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_FINGER_UP ||
+          event.type == SDL_EVENT_JOYSTICK_ADDED || event.type == SDL_EVENT_JOYSTICK_REMOVED ||
+          event.type == SDL_EVENT_KEYMAP_CHANGED;
       if (contextIsActive || alwaysForward) {
         UserEventManager::GetInstance().InputSDLEvent(event);
       }

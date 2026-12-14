@@ -632,7 +632,7 @@ TEST(ShotAimTest, DirectionalRightShotHugsPostInsideGoalFrame) {
 
 TEST(FootballAcademyTest, AllElevenScenariosBuildWithValidPitchCoordinates) {
   const auto ids = GetAllAcademyScenarioIds();
-  EXPECT_EQ(ids.size(), 11u);
+  EXPECT_EQ(ids.size(), 12u);
   for (const auto id : ids) {
     const auto scen = BuildAcademyScenario(id, 55.0f, 36.0f);
     EXPECT_EQ(ParseAcademyScenarioKey(scen.key), id);

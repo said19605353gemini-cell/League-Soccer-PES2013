@@ -171,6 +171,12 @@ struct AtmosphereParams {
   int ssaoSampleCount = 12;
   int shadowPcfSamples = 8;
   int bloomQuality = 1;
+  // Team-colored goal nets (left goal = Home, right goal = Away) & pre-match choreography
+  Vector3 homeNetColor1 = Vector3(0.95f, 0.82f, 0.14f);
+  Vector3 homeNetColor2 = Vector3(0.08f, 0.20f, 0.56f);
+  Vector3 awayNetColor1 = Vector3(0.86f, 0.14f, 0.18f);
+  Vector3 awayNetColor2 = Vector3(0.94f, 0.96f, 0.98f);
+  float choreoPulse = 0.0f;
 };
 
 class Renderer3D : public Thread {

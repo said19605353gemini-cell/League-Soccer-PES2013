@@ -8,6 +8,8 @@
 #include "utils/gui2/widgets/frame.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
+class Gui2TouchControls;
+
 class Match;
 
 using namespace blunted;
@@ -37,6 +39,7 @@ protected:
   void UpdateTelemetryOverlay();
   Gui2Frame* telemetryFrame = nullptr;
   Gui2Caption* telemetryLines[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  Gui2TouchControls* touchControls = nullptr;
   bool telemetryVisible = false;
   unsigned long telemetryLastFpsTime_ms = 0;
   unsigned int telemetryFrameCounter = 0;

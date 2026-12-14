@@ -634,6 +634,13 @@ void TeamSelectPage::RenderCanvas() {
                        : (side == 0 ? "1. TARAF" : "2. TARAF");
         pes13::DrawTextUTF8(dst, font, tag, cx + cw - 52, subY + 4, std::max(10, subH - 10),
                             {168, 214, 255, 230}, 88, true, true);
+      } else {
+        const auto& countList = showingTeam ? teams[side] : leagues;
+        const int curIdx = showingTeam ? teamIdx[side] : leagueIdx[side];
+        const std::string pageBadge =
+            std::to_string(curIdx + 1) + "/" + std::to_string(std::max(1, (int)countList.size()));
+        pes13::DrawTextUTF8(dst, font, pageBadge, cx + cw - 36, subY + 4, std::max(10, subH - 10),
+                            {168, 214, 255, 230}, 70, true, true);
       }
 
       if (showingTeam) {
@@ -814,9 +821,27 @@ void TeamSelectPage::RenderCanvas() {
                          {tx + pad, ty + pad, tileSz - 2 * pad, tileSz - 2 * pad}, true, imgAlpha);
       }
 
+      // Draw < and > page-scroll arrows on strip ends when list exceeds visible tiles
+      if (totalItems > visibleCount) {
+        const int arrowW = std::max(18, static_cast<int>(sw * 0.042f));
+        const int arrowH = std::max(28, tileSz - 16);
+        const int ay = stripY + (stripH - arrowH) / 2;
+        const SDL_Rect leftArr{sx + 2, ay, arrowW, arrowH};
+        const SDL_Rect rightArr{sx + sw - arrowW - 2, ay, arrowW, arrowH};
+        const Uint8 aa = isSideActive ? 235 : 95;
+        pes13::DrawBevelPill(dst, leftArr, {20, 44, 84, aa}, {10, 22, 46, aa},
+                             {90, 185, 245, aa}, 1);
+        pes13::DrawTextUTF8(dst, font, "<", leftArr.x + arrowW / 2, ay + arrowH / 4,
+                            std::max(14, arrowH / 2), {255, 255, 255, aa}, arrowW, true, true);
+        pes13::DrawBevelPill(dst, rightArr, {20, 44, 84, aa}, {10, 22, 46, aa},
+                             {90, 185, 245, aa}, 1);
+        pes13::DrawTextUTF8(dst, font, ">", rightArr.x + arrowW / 2, ay + arrowH / 4,
+                            std::max(14, arrowH / 2), {255, 255, 255, aa}, arrowW, true, true);
+      }
+
       // Independent pagination dots under each 4-tile strip
       if (totalItems > 1) {
-        const int maxDots = std::min(totalItems, 16);
+        const int maxDots = std::min(totalItems, 24);
         const int dotGap = std::min(13, std::max(7, (sw - 40) / std::max(1, maxDots)));
         const int dotsW = (maxDots - 1) * dotGap;
         const int dStartX = sx + (sw - dotsW) / 2;
@@ -992,6 +1017,25 @@ void TeamSelectPage::Process() {
   }
 
   if (mouse.clicked) {
+    // Strip left/right page arrows (jump by kVisibleStripTilesPerSide)
+    for (int side = 0; side < 2; ++side) {
+      if (!IsSideInteractive(side))
+        continue;
+      const float sxPct = (side == 0) ? 1.5f : 51.5f;
+      const float swPct = 47.0f;
+      const auto& list = (sideStage[side] >= 1) ? teams[side] : leagues;
+      if (static_cast<int>(list.size()) > kVisibleStripTilesPerSide) {
+        if (pes13::HitRect(mouse, sxPct, 73.0f, 3.0f, 15.5f)) {
+          MoveStripSelection(side, -kVisibleStripTilesPerSide);
+          return;
+        }
+        if (pes13::HitRect(mouse, sxPct + swPct - 3.0f, 73.0f, 3.0f, 15.5f)) {
+          MoveStripSelection(side, kVisibleStripTilesPerSide);
+          return;
+        }
+      }
+    }
+
     if (newHoverSide >= 0 && newHoverTile >= 0) {
       if (sideStage[newHoverSide] >= 1) {
         teamIdx[newHoverSide] = newHoverTile;
@@ -1137,6 +1181,18 @@ void TeamSelectPage::ProcessKeyboardEvent(KeyboardEvent* event) {
   if (!dualLocalMode && (event->GetKeyOnce(SDLK_R) || event->GetKeyOnce(SDLK_X))) {
     const int side = onlineFlow ? myOnlineSide : singleSideFocus;
     RandomizeSide(side);
+    event->Accept();
+    return;
+  }
+  if (!dualLocalMode && (event->GetKeyOnce(SDLK_PAGEDOWN) || event->GetKeyOnce(SDLK_RIGHTBRACKET))) {
+    const int side = onlineFlow ? myOnlineSide : singleSideFocus;
+    MoveStripSelection(side, kVisibleStripTilesPerSide);
+    event->Accept();
+    return;
+  }
+  if (!dualLocalMode && (event->GetKeyOnce(SDLK_PAGEUP) || event->GetKeyOnce(SDLK_LEFTBRACKET))) {
+    const int side = onlineFlow ? myOnlineSide : singleSideFocus;
+    MoveStripSelection(side, -kVisibleStripTilesPerSide);
     event->Accept();
     return;
   }

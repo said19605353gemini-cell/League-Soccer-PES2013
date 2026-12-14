@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>League Soccer — PES 2013 Edition v0.7.0 (Play in Browser &amp; Download)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge-pes">PES 2013</span>
+      <div>
+        <h1>LEAGUE SOCCER <small>v0.7.0</small></h1>
+        <p class="subtitle">FC 2027 • 15 Lig • 280 Takım • Web + Windows + Android + Linux + macOS</p>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button id="tab-play" class="nav-btn active">Tarayıcıda Oyna</button>
+      <button id="tab-downloads" class="nav-btn">İndir (Cross-Platform)</button>
+    </nav>
+    <div class="top-actions">
+      <button id="btn-audio-toggle" class="pill-btn on">Ses &amp; EN Spiker: AÇIK</button>
+      <a class="pill-btn link-btn" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/latest" target="_blank" rel="noopener">GitHub Release</a>
+    </div>
+  </header>
+
+  <main id="view-play" class="main-wrap">
+    <!-- Pre-Match Lobby / Team Selector -->
+    <section id="lobby-panel" class="panel">
+      <div class="quick-derbies">
+        <span class="label-muted">Hızlı Derbiler:</span>
+        <button class="derby-btn" data-home="Fenerbahçe" data-away="Galatasaray">FB vs GS</button>
+        <button class="derby-btn" data-home="Real Madrid" data-away="Barcelona">RMA vs BAR</button>
+        <button class="derby-btn" data-home="Manchester City" data-away="Liverpool">MCI vs LIV</button>
+        <button class="derby-btn" data-home="Bayern Munich" data-away="Borussia Dortmund">BAY vs BVB</button>
+        <button class="derby-btn" data-home="Beşiktaş" data-away="Trabzonspor">BJK vs TS</button>
+        <button class="derby-btn" data-home="Türkiye" data-away="Brazil">TUR vs BRA</button>
+      </div>
+
+      <div class="match-setup-grid">
+        <div class="team-card">
+          <div class="team-card-hdr home-hdr">İÇ SAHA (KONTROL SENDE)</div>
+          <label>Lig
+            <select id="home-league"></select>
+          </label>
+          <label>Takım
+            <select id="home-team"></select>
+          </label>
+          <div id="home-preview" class="team-preview"></div>
+          <div id="home-xi" class="xi-list"></div>
+        </div>
+
+        <div class="center-options">
+          <div class="vs-crest">VS</div>
+          <label>Oyun Modu
+            <select id="match-mode">
+              <option value="exhibition">Gösteri Maçı (7v7)</option>
+              <option value="train_gk">Antrenman: Tek Kale (Kaleci AÇIK)</option>
+              <option value="train_open">Antrenman: Tek Kale (Kaleci KAPALI)</option>
+            </select>
+          </label>
+          <label>Maç Süresi
+            <select id="match-duration">
+              <option value="120">2 Dakika (Hızlı)</option>
+              <option value="180" selected>3 Dakika (Standart)</option>
+              <option value="300">5 Dakika (Uzun)</option>
+            </select>
+          </label>
+          <label>Stadyum / Hava
+            <select id="match-weather">
+              <option value="night" selected>Gece (Projektör + Koreografi)</option>
+              <option value="day">Gündüz (Açık Güneşli)</option>
+              <option value="rain">Yağmurlu Gece</option>
+            </select>
+          </label>
+          <button id="btn-kickoff" class="kickoff-btn">MAÇA BAŞLA (SANTRA)</button>
+          <div class="controls-hint">
+            <b>Klavye:</b> Yön/WASD • <b>S</b> Pas • <b>W</b> Ara Pas • <b>A</b> Orta • <b>D</b> Şut (Shift+D Plase) • <b>E</b> Depar • <b>Q</b> Oyuncu Değiş • <b>K</b> Kaleci Aç/Kapa • <b>P/ESC</b> Duraklat<br/>
+            <b>Kol &amp; Mobil:</b> Xbox/PS USB/BT Gamepad veya Dokunmatik Analog + Butonlar otomatik aktif.
+          </div>
+        </div>
+
+        <div class="team-card">
+          <div class="team-card-hdr away-hdr">DEPLASMAN (CPU)</div>
+          <label>Lig
+            <select id="away-league"></select>
+          </label>
+          <label>Takım
+            <select id="away-team"></select>
+          </label>
+          <div id="away-preview" class="team-preview"></div>
+          <div id="away-xi" class="xi-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Canvas Arena -->
+    <section id="arena-panel" class="arena hidden">
+      <div class="arena-toolbar">
+        <div id="scoreboard-bar" class="scoreboard">
+          <span id="sb-home" class="sb-team">HOME</span>
+          <span id="sb-score" class="sb-score">0 - 0</span>
+          <span id="sb-away" class="sb-team">AWAY</span>
+          <span id="sb-clock" class="sb-clock">00:00</span>
+        </div>
+        <div id="comm-ticker" class="comm-ticker">Live English Commentary Ready</div>
+        <div class="arena-btns">
+          <button id="btn-toggle-gk" class="tool-btn hidden">Kaleci: AÇIK (K)</button>
+          <button id="btn-restart" class="tool-btn">Yeniden Başlat</button>
+          <button id="btn-back-lobby" class="tool-btn danger">Takım Seçimi</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="pitch-canvas" width="1280" height="720"></canvas>
+        <!-- Touch controls overlay (auto shown on touch / narrow viewport or toggleable) -->
+        <div id="touch-hud" class="touch-hud">
+          <div id="touch-stick-zone" class="touch-stick-zone">
+            <div class="touch-stick-ring">
+              <div id="touch-stick-knob" class="touch-stick-knob"></div>
+            </div>
+          </div>
+          <div class="touch-buttons-zone">
+            <button class="t-btn t-sprint" data-act="sprint">KOŞU</button>
+            <button class="t-btn t-cross" data-act="cross">ORTA</button>
+            <button class="t-btn t-through" data-act="through">ARA</button>
+            <button class="t-btn t-shoot" data-act="shoot">ŞUT</button>
+            <button class="t-btn t-pass" data-act="pass">PAS</button>
+            <button class="t-btn t-switch" data-act="switch">DEĞİŞ</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Cross-Platform Downloads Portal -->
+  <main id="view-downloads" class="main-wrap hidden">
+    <section class="panel downloads-panel">
+      <h2>League Soccer v0.7.0 — Çapraz Platform İndirmeleri</h2>
+      <p class="dl-lead">Tüm masaüstü, mobil ve web paketleri GitHub Actions üzerinde C++20 + SDL3 + sokol_gfx + miniaudio + WebRTC + Firebase mimarisiyle derlenir. Windows x64 sürümü statik <code>/MT</code> olup harici DLL gerektirmez (VMware / Win10 uyumlu).</p>
+
+      <div class="dl-grid">
+        <div class="dl-card featured">
+          <div class="dl-tag">ÖNERİLEN • STATIC /MT</div>
+          <h3>Windows 64-bit (x64)</h3>
+          <p>Tek tıkla çalışır (`OyunuBaslat.bat`), <code>config.exe</code> Mod Seçici, EOS DLL bağımlılığı yok (System32 DLL only), VMware/Virtual-GPU OpenGL fallback.</p>
+          <a class="kickoff-btn dl-link" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/download/v0.7.0/League-Soccer-PES2013-v0.7.0-win64-MT.zip" target="_blank" rel="noopener">win64-MT.zip İndir</a>
+        </div>
+
+        <div class="dl-card">
+          <div class="dl-tag">32-BIT STATIC /MT</div>
+          <h3>Windows 32-bit (x86)</h3>
+          <p>Eski 32-bit Windows sistemler için tam statik <code>/MT</code> x86 derlemesi.</p>
+          <a class="kickoff-btn dl-link" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/download/v0.7.0/League-Soccer-PES2013-v0.7.0-win32-x86-MT.zip" target="_blank" rel="noopener">win32-x86-MT.zip İndir</a>
+        </div>
+
+        <div class="dl-card featured">
+          <div class="dl-tag">MOBİL • GLES 3.0</div>
+          <h3>Android (arm64-v8a APK)</h3>
+          <p>Çoklu dokunmatik sanal analog &amp; şut/pas butonları, PC ile çapraz WebRTC + Firebase online eşleşme.</p>
+          <a class="kickoff-btn dl-link" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/download/v0.7.0/League-Soccer-PES2013-v0.7.0-android-arm64.apk" target="_blank" rel="noopener">android-arm64.apk İndir</a>
+        </div>
+
+        <div class="dl-card">
+          <div class="dl-tag">DESKTOP LINUX</div>
+          <h3>Linux x86_64</h3>
+          <p>SDL3 + OpenGL 3.3 Core + WebRTC tam sürüm arşivi (<code>.tar.gz</code>).</p>
+          <a class="kickoff-btn dl-link" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/download/v0.7.0/League-Soccer-PES2013-v0.7.0-linux-x64.tar.gz" target="_blank" rel="noopener">linux-x64.tar.gz İndir</a>
+        </div>
+
+        <div class="dl-card">
+          <div class="dl-tag">APPLE SILICON</div>
+          <h3>macOS (arm64 .app)</h3>
+          <p>Apple M1/M2/M3/M4 için imzasız paketlenmiş <code>Gameplay Football.app</code> zip paketi.</p>
+          <a class="kickoff-btn dl-link" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/download/v0.7.0/League-Soccer-PES2013-v0.7.0-macos-arm64.zip" target="_blank" rel="noopener">macos-arm64.zip İndir</a>
+        </div>
+
+        <div class="dl-card">
+          <div class="dl-tag">TARAYICI ARŞİVİ</div>
+          <h3>Web Sürümü (Offline Bundle)</h3>
+          <p>Kendi sunucunuzda barındırabileceğiniz statik tarayıcı sürümü + SHA256SUMS.</p>
+          <a class="kickoff-btn dl-link" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases/tag/v0.7.0" target="_blank" rel="noopener">Tüm Sürüm Dosyaları</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

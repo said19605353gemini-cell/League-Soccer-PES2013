@@ -372,6 +372,11 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   bestPossessionTeamID = -1;
   SetMatchPhase(e_MatchPhase_PreMatch);
 
+  const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
+  if (gameSpeed != 0) {
+    GetScheduler()->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+  }
+
   gameSequenceInfo = GetScheduler()->GetTaskSequenceInfo("game");
 
   previousProcessTime_ms =
@@ -398,7 +403,11 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
       matchData->GetTeamData(0)->GetColor1(), matchData->GetTeamData(0)->GetColor2(),
       matchData->GetTeamData(1)->GetColor1(), matchData->GetTeamData(1)->GetColor2());
   root->AddView(radar.get());
-  radar->Show();
+  if (GetConfiguration()->GetInt("hud_radar_mode", 0) != 2) {
+    radar->Show();
+  } else {
+    radar->Hide();
+  }
 
   tacticsDebug = nullptr;
   if (1 == 2) {
@@ -430,7 +439,11 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   scoreboard = std::make_unique<Gui2ScoreBoard>(menuTask->GetWindowManager(), this);
   root->AddView(scoreboard.get());
-  scoreboard->Show();
+  if (GetConfiguration()->GetBool("hud_scoreboard", true)) {
+    scoreboard->Show();
+  } else {
+    scoreboard->Hide();
+  }
 
   playerHUD = std::make_unique<Gui2PlayerHUD>(menuTask->GetWindowManager(), this);
   root->AddView(playerHUD.get());
@@ -455,6 +468,9 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
     academyHUD = std::make_unique<Gui2AcademyHUD>(menuTask->GetWindowManager());
     root->AddView(academyHUD.get());
     ApplyAcademyScenario(academyId);
+    if (GetConfiguration()->Exists("academy_with_gk")) {
+      SetAcademyGoalkeeper(GetConfiguration()->GetBool("academy_with_gk", true));
+    }
   }
 
   // for usage in destructor
@@ -574,6 +590,9 @@ void Match::Exit() {
   GetDynamicNode()->RemoveObject(GetSmallDebugCircle1());
   GetDynamicNode()->RemoveObject(GetSmallDebugCircle2());
   GetDynamicNode()->RemoveObject(GetLargeDebugCircle());
+
+  ClearShotDrama();
+  GetScheduler()->ResetTaskSequenceTime("game");
 
   scene3D->DeleteNode(GetDynamicNode());
   scene3D->DeleteNode(stadiumNode);
@@ -780,6 +799,32 @@ void Match::SetMatchEnvironment(int timeOfDay, int weather) {
   atmo.sharpenStrength = GetConfiguration()->GetBool("graphics_sharpen", true) ? 0.72f : 0.0f;
   atmo.exposure *= clamp(GetConfiguration()->GetReal("graphics_gamma", 1.0f), 0.70f, 1.40f);
 
+  auto normClubColor = [](const Vector3& raw, const Vector3& fallback) {
+    Vector3 c(clamp(raw.coords[0] / 255.0f, 0.0f, 1.0f),
+              clamp(raw.coords[1] / 255.0f, 0.0f, 1.0f),
+              clamp(raw.coords[2] / 255.0f, 0.0f, 1.0f));
+    if (c.GetLength() < 0.12f)
+      c = fallback;
+    return c;
+  };
+  if (GetConfiguration()->GetBool("match_colored_nets", true)) {
+    if (matchData && matchData->GetTeamData(0) && matchData->GetTeamData(1)) {
+      atmo.homeNetColor1 = normClubColor(matchData->GetTeamData(0)->GetColor1(), Vector3(0.95f, 0.80f, 0.12f));
+      atmo.homeNetColor2 = normClubColor(matchData->GetTeamData(0)->GetColor2(), Vector3(0.10f, 0.25f, 0.65f));
+      atmo.awayNetColor1 = normClubColor(matchData->GetTeamData(1)->GetColor1(), Vector3(0.88f, 0.16f, 0.18f));
+      atmo.awayNetColor2 = normClubColor(matchData->GetTeamData(1)->GetColor2(), Vector3(0.94f, 0.96f, 0.98f));
+    }
+  } else {
+    const Vector3 white1(0.95f, 0.96f, 0.98f);
+    const Vector3 white2(0.84f, 0.87f, 0.90f);
+    atmo.homeNetColor1 = white1;
+    atmo.homeNetColor2 = white2;
+    atmo.awayNetColor1 = white1;
+    atmo.awayNetColor2 = white2;
+  }
+  atmo.choreoPulse =
+      (!IsAcademyMode() && GetConfiguration()->GetBool("match_choreo_enabled", true)) ? 1.0f : 0.0f;
+
   if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
     GetGraphicsSystem()->GetRenderer3D()->SetAtmosphereParams(atmo);
   }
@@ -809,10 +854,29 @@ GFootballObservation Match::GetAcademyObservation() const {
 
 void Match::ApplyAcademyScenario(FootballAcademyScenarioId id) {
   academyScenario = BuildAcademyScenario(id, pitchHalfW, pitchHalfH);
+  academyWithKeeper = ScenarioHasGoalkeeper(academyScenario);
   academyGoals = 0;
   academyAttempts = 0;
   academyTotalReward = 0.0f;
   ResetAcademyScenario();
+}
+
+void Match::SetAcademyGoalkeeper(bool enabled) {
+  if (!IsAcademyMode())
+    return;
+  academyWithKeeper = enabled;
+  SetAcademyGoalkeeperEnabled(academyScenario, enabled, pitchHalfW, pitchHalfH);
+  GetConfiguration()->SetBool("academy_with_gk", enabled);
+  ResetAcademyScenario();
+  SpamMessage(enabled ? TR("academy_gk_msg_on") : TR("academy_gk_msg_off"), 1800);
+}
+
+void Match::ToggleAcademyGoalkeeper() {
+  SetAcademyGoalkeeper(!academyWithKeeper.load());
+}
+
+void Match::RequestAcademyGoalkeeperToggle() {
+  pendingAcademyGkToggle.store(true);
 }
 
 void Match::ResetAcademyScenario() {
@@ -1047,8 +1111,14 @@ void Match::UpdateControllerSetup() {
 }
 
 void Match::SetHUDVisible(bool visible) {
-  if (radar)
-    visible ? radar->Show() : radar->Hide();
+  if (radar) {
+    const bool showRadar = visible && (GetConfiguration()->GetInt("hud_radar_mode", 0) != 2);
+    showRadar ? radar->Show() : radar->Hide();
+  }
+  if (scoreboard) {
+    const bool showBoard = visible && GetConfiguration()->GetBool("hud_scoreboard", true);
+    showBoard ? scoreboard->Show() : scoreboard->Hide();
+  }
   if (playerHUD)
     visible ? playerHUD->Show() : playerHUD->Hide();
   if (academyHUD)
@@ -1217,6 +1287,50 @@ void Match::TriggerCommentary(CommentaryEvent event) {
   commentary.Trigger(event, actualTime_ms, listenerPos);
 }
 
+void Match::Pause(bool doPause) {
+  if (doPause) {
+    ClearShotDrama();
+  }
+  pause = doPause;
+}
+
+void Match::ClearShotDrama() {
+  shotDramaTimer_ms = 0;
+  shotDramaDefendingTeamID = -1;
+  if (shotDramaSlowMoActive) {
+    shotDramaSlowMoActive = false;
+    const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
+    GetScheduler()->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+  }
+}
+
+void Match::TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, float shotSpeed) {
+  if (attackingTeamID < 0 || attackingTeamID > 1)
+    return;
+  recentShotActive = true;
+  lastShotTime_ms = actualTime_ms;
+  lastShotTeamID = attackingTeamID;
+
+  if (IsGoalScored() || !IsInPlay() || shotSpeed < 18.0f)
+    return;
+
+  const int defendingID = 1 - attackingTeamID;
+  const int defSide = teams[defendingID] ? teams[defendingID]->GetSide() : 1;
+  const float goalX = pitchHalfW * static_cast<float>(defSide);
+  const float distToGoal = (Vector3(goalX, 0.0f, 0.0f) - shotOrigin.Get2D()).GetLength();
+  if (distToGoal > 34.0f)
+    return;
+
+  shotDramaDuration_ms = 660;
+  shotDramaTimer_ms = shotDramaDuration_ms;
+  shotDramaDefendingTeamID = defendingID;
+
+  if (!online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+    GetScheduler()->SetTaskSequenceTime("game", 16);
+    shotDramaSlowMoActive = true;
+  }
+}
+
 void Match::TriggerPlayerCommentary(Player* player, bool isGoal) {
   if (!player || !player->GetPlayerData())
     return;
@@ -1249,6 +1363,10 @@ void Match::AddExcitementBoost(float amount, int duration_ms) {
 }
 
 void Match::UpdateCrowdAudio() {
+  const Vector3 commPos = cameraNode ? cameraNode->GetPosition() : Vector3(0, 0, 50);
+  if (!pause) {
+    commentary.Process(actualTime_ms, commPos);
+  }
   if (!pause) {
     float currentExcitement = 0.15f;
     if (IsGoalScored()) {
@@ -1467,6 +1585,25 @@ void Match::UpdateIngameCamera() {
   }
   ballPos.coords[2] *= 0.1f;
 
+  float dramaW = 0.0f;
+  if (shotDramaTimer_ms > 0 && shotDramaDefendingTeamID >= 0 && shotDramaDefendingTeamID <= 1 &&
+      !IsGoalScored() && IsInPlay()) {
+    const int elapsed = std::max(0, shotDramaDuration_ms - shotDramaTimer_ms);
+    const float rampIn = clamp(static_cast<float>(elapsed) / 90.0f, 0.0f, 1.0f);
+    const float fadeOut = clamp(static_cast<float>(shotDramaTimer_ms) / 240.0f, 0.0f, 1.0f);
+    dramaW = std::min(rampIn, fadeOut);
+    const int defSide = teams[shotDramaDefendingTeamID] ? teams[shotDramaDefendingTeamID]->GetSide() : 1;
+    Vector3 gkPos(pitchHalfW * static_cast<float>(defSide), 0.0f, 1.0f);
+    if (teams[shotDramaDefendingTeamID]) {
+      if (Player* gk = teams[shotDramaDefendingTeamID]->GetGoalie()) {
+        if (gk->IsActive()) {
+          gkPos = gk->GetPosition();
+        }
+      }
+    }
+    ballPos = ballPos * (1.0f - 0.22f * dramaW) + gkPos * (0.22f * dramaW);
+  }
+
   float maxW = pitchHalfW * 0.84f * (1.0 / (zoom + 0.01f));
   float maxH = pitchHalfH * 0.60f * (1.0 / (zoom + 0.01f)) * (height * 0.75f + 0.25f);
   if (fabs(ballPos.coords[0]) > maxW)
@@ -1610,6 +1747,10 @@ void Match::UpdateIngameCamera() {
       cameraFarCap = 240.0f;
     }
 
+    if (dramaW > 0.001f) {
+      cameraFOV = clamp(cameraFOV - 3.2f * dramaW, 16.0f, 52.0f);
+    }
+
   } else {
     // scorer cam
 
@@ -1657,6 +1798,12 @@ void Match::Process() {
       ResetAcademyScenario();
     }
     academyPrevResetKey = rNow;
+
+    const bool kNow = UserEventManager::GetInstance().GetKeyboardState(SDLK_K);
+    if ((kNow && !academyPrevKeeperKey) || pendingAcademyGkToggle.exchange(false)) {
+      ToggleAcademyGoalkeeper();
+    }
+    academyPrevKeeperKey = kNow;
   }
 
   // Tell the game page once; the full-time screen used to be re-created
@@ -1748,14 +1895,31 @@ void Match::Process() {
       }
     }
     actualTime_ms += 10;
+    if (shotDramaTimer_ms > 0) {
+      shotDramaTimer_ms = std::max(0, shotDramaTimer_ms - 10);
+      if (shotDramaTimer_ms <= 160 && shotDramaSlowMoActive) {
+        shotDramaSlowMoActive = false;
+        const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
+        GetScheduler()->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+      }
+      if (!IsInPlay() || IsGoalScored()) {
+        ClearShotDrama();
+      }
+    }
     if (IsGoalScored())
       goalScoredTimer += 10;
     else
       goalScoredTimer = 0;
 
-    if (IsInPlay() && !IsInSetPiece() && !IsGoalScored() && !IsAcademyMode() &&
-        fabs(ball->Predict(0).coords[0]) > pitchHalfW * 0.58f && (actualTime_ms % 250 == 0)) {
-      TriggerCommentary(CommentaryEvent::Attack);
+    if (recentShotActive && IsInPlay() && !IsGoalScored() &&
+        (actualTime_ms - lastShotTime_ms < 2600)) {
+      const Vector3 bNow = ball->Predict(0);
+      if (fabs(bNow.coords[0]) >= pitchHalfW - 0.15f && fabs(bNow.coords[1]) < goalHalfWidth + 3.2f) {
+        TriggerCommentary(CommentaryEvent::CloseMiss);
+        recentShotActive = false;
+      }
+    } else if (recentShotActive && actualTime_ms >= lastShotTime_ms + 2800) {
+      recentShotActive = false;
     }
 
     if (IsInPlay() && !IsInSetPiece() && designatedPossessionPlayer)
@@ -1783,6 +1947,8 @@ void Match::Process() {
         teams[0]->GetController()->UpdateTactics();
       }
       if (t1goal || t2goal) {
+        ClearShotDrama();
+        recentShotActive = false;
         periodGoals++;
         AddExcitementBoost(1.0f, 5000);
 
@@ -1842,10 +2008,22 @@ void Match::Process() {
         if (!IsAcademyMode()) {
           if (!ownGoal) {
             lastGoalScorer = teams[GetLastGoalTeamID()]->GetLastTouchPlayer();
+            const int s0 = matchData->GetGoalCount(0);
+            const int s1 = matchData->GetGoalCount(1);
+            const int diff = std::abs(s0 - s1);
+            const CommentaryEvent goalCtxEv =
+                (s0 == s1) ? CommentaryEvent::EqualizerGoal
+                           : ((diff >= 2) ? CommentaryEvent::DominantLead
+                                          : CommentaryEvent::GoAheadGoal);
             if (lastGoalScorer) {
-              TriggerPlayerCommentary(lastGoalScorer, true);
+              if (!commentary.TriggerPlayer(lastGoalScorer->GetPlayerData()->GetDatabaseID(), true,
+                                            actualTime_ms,
+                                            cameraNode ? cameraNode->GetPosition()
+                                                       : Vector3(0, 0, 50))) {
+                TriggerCommentary(goalCtxEv);
+              }
             } else {
-              TriggerCommentary(CommentaryEvent::Goal);
+              TriggerCommentary(goalCtxEv);
             }
             std::string goalWord = Localization::GetInstance().Translate("ingame_goal");
             if (lastGoalScorer) {
@@ -1927,20 +2105,49 @@ void Match::Process() {
       const Vector3 bPos = ball->Predict(0);
       const Vector3 bVel = ball->GetMovement();
       if (GetBestPossessionTeamID() >= 0) {
-        Team* possTeam = GetTeam(GetBestPossessionTeamID());
+        const int possId = GetBestPossessionTeamID();
+        Team* possTeam = GetTeam(possId);
+        if (possId != prevPossessionTeamID) {
+          prevPossessionTeamID = possId;
+          possessionChangeTime_ms = actualTime_ms;
+          possessionChangeX = bPos.coords[0];
+        }
         float sideValue = 0;
         sideValue += (GetTeam(0)->GetFadingTeamPossessionAmount() - 0.5f) * GetTeam(0)->GetSide();
         sideValue += (GetTeam(1)->GetFadingTeamPossessionAmount() - 0.5f) * GetTeam(1)->GetSide();
         possessionSideHistory->Insert(sideValue);
 
-        if (possTeam && fabs(bPos.coords[0]) > pitchHalfW * 0.62f &&
-            (bPos.coords[0] * -possTeam->GetSide() > 0.0f ||
-             bVel.coords[0] * -possTeam->GetSide() > 2.0f)) {
-          TriggerCommentary(CommentaryEvent::Attack);
+        if (possTeam && !IsInSetPiece() && !IsGoalScored() && !IsAcademyMode()) {
+          const int oppSide = -possTeam->GetSide();
+          const float advancedFromOwn = (bPos.coords[0] - possessionChangeX) * oppSide;
+          const bool fromOwnHalf = (possessionChangeX * oppSide < -4.0f);
+          if (fromOwnHalf && advancedFromOwn > 22.0f &&
+              (actualTime_ms - possessionChangeTime_ms) <= 4500 &&
+              bVel.coords[0] * oppSide > 2.5f) {
+            TriggerCommentary(CommentaryEvent::CounterAttack);
+          } else if (bPos.coords[0] * oppSide > (pitchHalfW - 18.5f) &&
+                     fabs(bPos.coords[1]) < 21.0f && bVel.coords[0] * oppSide > 1.0f) {
+            TriggerCommentary(CommentaryEvent::PenaltyBoxDanger);
+          } else if (fabs(bPos.coords[0]) > pitchHalfW * 0.58f &&
+                     (bPos.coords[0] * oppSide > 0.0f || bVel.coords[0] * oppSide > 2.0f)) {
+            TriggerCommentary(CommentaryEvent::Attack);
+          }
         }
       }
-      if (!commentary.IsSpeaking(actualTime_ms) && (actualTime_ms % 14000) < 30) {
-        TriggerCommentary(CommentaryEvent::Ambient);
+      if (!commentary.IsSpeaking(actualTime_ms) && (actualTime_ms % 12000) < 30) {
+        const int minute = static_cast<int>(matchTime_ms / 60000UL);
+        const int s0 = matchData ? matchData->GetGoalCount(0) : 0;
+        const int s1 = matchData ? matchData->GetGoalCount(1) : 0;
+        const int diff = std::abs(s0 - s1);
+        if (minute >= 78 && diff <= 1) {
+          TriggerCommentary(CommentaryEvent::LateDrama);
+        } else if (diff >= 2 && random(0.0f, 1.0f) < 0.55f) {
+          TriggerCommentary(CommentaryEvent::DominantLead);
+        } else if (fabs(bPos.coords[0]) < pitchHalfW * 0.35f) {
+          TriggerCommentary(CommentaryEvent::MidfieldBattle);
+        } else {
+          TriggerCommentary(CommentaryEvent::Ambient);
+        }
       }
     }
 
@@ -1967,28 +2174,54 @@ void Match::Process() {
   if (autoUpdateIngameCamera)
     UpdateIngameCamera();
 
-  if (!pause && !IsAcademyMode()) {
-    unsigned int zoomTime = 2000;
-    unsigned int startTime = 0;
-    if (actualTime_ms < zoomTime + startTime) {  // nice effect at the start
+  if (!pause && !IsAcademyMode() && GetConfiguration()->GetBool("match_choreo_enabled", true)) {
+    const unsigned int choreoDuration = 4500;
+    if (actualTime_ms == 120 && matchData && matchData->GetTeamData(0)) {
+      SpamMessage(TRF("match_choreo_banner", {matchData->GetTeamData(0)->GetName()}), 3800);
+    }
+    if (actualTime_ms <= choreoDuration + 100 && GetGraphicsSystem() &&
+        GetGraphicsSystem()->GetRenderer3D()) {
+      AtmosphereParams atmo = GetGraphicsSystem()->GetRenderer3D()->GetAtmosphereParams();
+      const float pulse =
+          (actualTime_ms < choreoDuration)
+              ? clamp(1.0f - std::max(0.0f, (static_cast<float>(actualTime_ms) - 3400.0f) / 1100.0f),
+                      0.0f, 1.0f)
+              : 0.0f;
+      if (fabs(atmo.choreoPulse - pulse) > 0.02f || (actualTime_ms >= choreoDuration && atmo.choreoPulse > 0.0f)) {
+        atmo.choreoPulse = pulse;
+        GetGraphicsSystem()->GetRenderer3D()->SetAtmosphereParams(atmo);
+      }
+    }
+    if (actualTime_ms < choreoDuration) {
+      // 4.5s Pre-Match Stadium Choreography sweep across packed stands -> center circle kickoff
+      const float t = static_cast<float>(actualTime_ms) / static_cast<float>(choreoDuration);
+      Vector3 standPos;
+      if (t < 0.45f) {
+        const float u = t / 0.45f;
+        standPos = Vector3(-34.0f + u * 26.0f, -38.0f + u * 8.0f, 22.0f + sin(u * pi) * 6.0f);
+      } else {
+        const float u = (t - 0.45f) / 0.55f;
+        const float smoothU = 0.5f - 0.5f * cos(u * pi);
+        standPos = Vector3(-8.0f * (1.0f - smoothU), -30.0f * (1.0f - smoothU),
+                           26.0f * (1.0f - smoothU) + 52.0f * smoothU);
+      }
 
-      Quaternion initialOrientation = QUATERNION_IDENTITY;
-      initialOrientation.SetAngleAxis(0.0f * pi, Vector3(1, 0, 0));
-      Quaternion zOrientation = QUATERNION_IDENTITY;
-      initialOrientation = zOrientation * initialOrientation;
+      Quaternion choreoOrient;
+      Vector3 lookTarget = (t < 0.45f) ? Vector3(0.0f, 12.0f, 3.0f) : Vector3(0.0f, 0.0f, 0.0f);
+      Vector3 lookDir = (lookTarget - standPos).GetNormalized(Vector3(0, 1, -0.4f));
+      const float pitchAng = std::acos(clamp(-lookDir.coords[2], -1.0f, 1.0f));
+      const float yawAng = std::atan2(lookDir.coords[1], lookDir.coords[0]) - 0.5f * pi;
+      Quaternion qPitch, qYaw;
+      qPitch.SetAngleAxis(pitchAng * 0.55f, Vector3(1, 0, 0));
+      qYaw.SetAngleAxis(yawAng, Vector3(0, 0, 1));
 
-      Vector3 initialPosition = Vector3(0.0f, 0.0f, 60.0);
-
-      int subTime = clamp(actualTime_ms - startTime, 0, zoomTime);
-      float bias = subTime / (float)(zoomTime);
-      bias *= pi;
-      bias = sin(bias - 0.5f * pi) * -0.5f + 0.5f;
-
-      cameraOrientation = cameraOrientation.GetSlerped(bias, QUATERNION_IDENTITY);
-      cameraNodeOrientation = cameraNodeOrientation.GetSlerped(bias, initialOrientation);
-      cameraNodePosition = cameraNodePosition * (1.0f - bias) + initialPosition * bias;
-      cameraFOV = cameraFOV * (1.0f - bias) + 40 * bias;
-      cameraNearCap = cameraNearCap * (1.0f - bias) + 2.0f * bias;
+      const float blendOut = clamp((t - 0.72f) / 0.28f, 0.0f, 1.0f);
+      const float sBlend = blendOut * blendOut * (3.0f - 2.0f * blendOut);
+      cameraOrientation = qPitch.GetSlerped(sBlend, cameraOrientation);
+      cameraNodeOrientation = qYaw.GetSlerped(sBlend, cameraNodeOrientation);
+      cameraNodePosition = standPos * (1.0f - sBlend) + cameraNodePosition * sBlend;
+      cameraFOV = 44.0f * (1.0f - sBlend) + cameraFOV * sBlend;
+      cameraNearCap = 2.0f * (1.0f - sBlend) + cameraNearCap * sBlend;
     }
   }  // end if !pause
 
@@ -2281,7 +2514,7 @@ void Match::Put() {
         hudProgress = hudAcademyProgress;
       }
       academyHUD->UpdateTelemetry(TR(academyScenario.titleLocaleKey), hudGoals, hudAttempts,
-                                  hudReward, hudProgress);
+                                  hudReward, hudProgress, academyWithKeeper.load());
     }
 
     if (tacticsDebug) {
@@ -2621,8 +2854,10 @@ void Match::CheckHumanoidCollision(Player* p1, Player* p2, std::vector<PlayerBou
         bounceBias += ballDistanceDiffFactor;
       }
 
-      bounceBias += p1->GetStat("physical_balance") * 1.0f;
-      bounceBias -= p2->GetStat("physical_balance") * 1.0f;
+      bounceBias += p1->GetStat("physical_balance") * 1.25f;
+      bounceBias -= p2->GetStat("physical_balance") * 1.25f;
+      bounceBias += p1->GetStat("physical_stamina") * 0.25f;
+      bounceBias -= p2->GetStat("physical_stamina") * 0.25f;
 
       bounceBias = clamp(bounceBias, -1.0f, 1.0f);
       bounceBias *= 0.5f;
@@ -3118,8 +3353,9 @@ void Match::CheckBallCollisions() {
       const float ballSpeed = ball->GetMovement().GetLength();
       const float ballZ = ball->Predict(0).coords[2];
       const bool canCatch =
-          (ballSpeed < 24.0f) || (ballSpeed < 33.0f && ballZ < 2.25f && random(0.0f, 1.0f) < 0.65f);
+          (ballSpeed < 20.5f) || (ballSpeed < 25.0f && ballZ < 1.85f && random(0.0f, 1.0f) < 0.45f);
       if (canCatch) {
+        ClearShotDrama();
         collidingGoalie->CastHumanoid()->SelectRetainAnim();
         collidingGoalie->GetTeam()->SetLastTouchPlayer(collidingGoalie,
                                                        e_TouchType_Intentional_Nonkicked);
@@ -3128,10 +3364,11 @@ void Match::CheckBallCollisions() {
         lastBodyBallCollisionTime_ms = actualTime_ms;
         return;
       }
+      ClearShotDrama();
       const float sideSign = (ball->Predict(0).coords[1] >= 0.0f) ? 1.0f : -1.0f;
-      const float parrySpeed = clamp(ballSpeed * 0.28f, 3.5f, 10.5f);
+      const float parrySpeed = clamp(ballSpeed * 0.42f + 2.5f, 5.5f, 16.8f);
       const Vector3 parryDir =
-          Vector3(-collidingGoalie->GetTeam()->GetSide() * 0.75f, sideSign * 1.15f, 0.22f)
+          Vector3(-collidingGoalie->GetTeam()->GetSide() * 0.62f, sideSign * 1.25f, 0.28f)
               .GetNormalized();
       ball->Touch(parryDir * parrySpeed);
       ball->SetRotation(0, 0, 0, 0.2f);

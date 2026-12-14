@@ -1,8 +1,20 @@
 #include "log.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#pragma comment(lib, "user32.lib")
+#endif
 
 namespace blunted {
 
@@ -60,6 +72,12 @@ void Log(e_LogType logType, const std::string& className, const std::string& met
 
   if (logType == e_FatalError) {
     LogClose();
+
+#ifdef _WIN32
+    if (std::getenv("GF_SMOKE_TEST") == nullptr) {
+      MessageBoxA(nullptr, bla, "League Soccer - Startup Error", MB_OK | MB_ICONERROR);
+    }
+#endif
 
 #ifndef NDEBUG
     // for gdb backtracing

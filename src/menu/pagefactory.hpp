@@ -92,7 +92,9 @@ enum e_PageID {
   e_PageID_OwnerSponsors,
   e_PageID_OwnerBoardRoom,
   e_PageID_FootballAcademy,
-  e_PageID_Online
+  e_PageID_Online,
+  e_PageID_GameSpeed,
+  e_PageID_MatchScreen
 };
 
 class PageFactory : public Gui2PageFactory {

@@ -60,9 +60,10 @@ void HIDKeyboard::Process() {
     LoadConfig();
 
   std::unique_lock<std::mutex> blah(mutex);
+  UserEventManager& uem = UserEventManager::GetInstance();
   for (int i = 0; i < e_ButtonFunction_Size; i++) {
     previousFunctionButtonState[i] = functionButtonState[i];
-    functionButtonState[i] = UserEventManager::GetInstance().GetKeyboardState(functionMapping[i]);
+    functionButtonState[i] = uem.GetKeyboardState(functionMapping[i]) || uem.GetTouchButton(i);
   }
 }
 
@@ -99,6 +100,9 @@ Vector3 HIDKeyboard::GetDirection() {
     inputDirection.coords[1] += 1;
   if (GetButton(e_ButtonFunction_Down))
     inputDirection.coords[1] -= 1;
-  inputDirection.Normalize(0);
+  inputDirection += UserEventManager::GetInstance().GetTouchDirection();
+  if (inputDirection.GetLength() > 1.0f) {
+    inputDirection.Normalize(0);
+  }
   return inputDirection;
 }

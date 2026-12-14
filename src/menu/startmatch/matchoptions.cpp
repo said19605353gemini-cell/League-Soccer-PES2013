@@ -34,27 +34,14 @@ bool MenuSmokeAutoQuickMatchEnabled() {
 }
 
 int CommentaryChoiceFromConfig() {
-  const std::string val = GetConfiguration()->Get("audio_commentary_lang", "auto");
-  if (val == "tr")
-    return 1;
-  if (val == "en")
-    return 2;
+  const std::string val = GetConfiguration()->Get("audio_commentary_lang", "en");
   if (val == "off" || val == "none" || val == "0")
-    return 3;
+    return 1;
   return 0;
 }
 
 const char* CommentaryConfigFromChoice(int choice) {
-  switch (choice) {
-    case 1:
-      return "tr";
-    case 2:
-      return "en";
-    case 3:
-      return "off";
-    default:
-      return "auto";
-  }
+  return (choice == 1) ? "off" : "en";
 }
 
 const char* StadiumNameKey(int st) {
@@ -82,9 +69,7 @@ const char* WeatherNameKey(int w) {
 }
 
 const char* CommentaryNameKey(int c) {
-  static const char* kKeys[4] = {"match_comm_auto", "match_comm_tr", "match_comm_en",
-                                 "match_comm_off"};
-  return kKeys[std::clamp(c, 0, 3)];
+  return (c == 1) ? "match_comm_off" : "match_comm_en";
 }
 
 SDL_Color VectorToSDL(const Vector3& v, SDL_Color fallback) {
@@ -651,7 +636,7 @@ void MatchOptionsPage::StepSettingRow(int row, int delta) {
     } else if (row == 3) {
       weather = ((weather + delta) % 3 + 3) % 3;
     } else if (row == 4) {
-      commentary = ((commentary + delta) % 4 + 4) % 4;
+      commentary = ((commentary + delta) % 2 + 2) % 2;
     }
     windowManager->PlayHoverSound();
     needsRedraw = true;

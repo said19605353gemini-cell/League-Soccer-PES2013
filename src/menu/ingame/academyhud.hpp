@@ -15,7 +15,7 @@ public:
   virtual ~Gui2AcademyHUD();
 
   void UpdateTelemetry(const std::string& scenarioTitle, int goals, int attempts,
-                       float episodeReward, float progress);
+                       float episodeReward, float progress, bool withKeeper = true);
 
 private:
   Gui2Image* bgImage = nullptr;
@@ -30,6 +30,7 @@ private:
   int lastAttempts = -1;
   int lastRewardTenths = -9999;
   int lastProgressPct = -1;
+  int lastKeeperState = -1;
   std::string lastTitle;
 };
 

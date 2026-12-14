@@ -623,6 +623,8 @@ set(MENU_SOURCES
    src/menu/ingame/statsoverlay.cpp
    src/menu/ingame/playerhud.cpp
    src/menu/ingame/academyhud.cpp
+   src/menu/ingame/touchcontrols.cpp
+   src/menu/ingame/touchcontrols.hpp
    src/menu/ingame/matchhistorypage.cpp
    src/menu/ingame/setpieceeditor.cpp
    src/menu/settings.cpp

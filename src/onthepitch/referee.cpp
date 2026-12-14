@@ -15,7 +15,9 @@ Referee::Referee(Match* match) : match(match) {
   buffer.teamID = 0;
   buffer.stopTime = 0;
   buffer.prepareTime = 0;
-  buffer.startTime = buffer.prepareTime + 2000;
+  const bool choreoEnabled =
+      !(match && match->IsAcademyMode()) && GetConfiguration()->GetBool("match_choreo_enabled", true);
+  buffer.startTime = buffer.prepareTime + (choreoEnabled ? 4500 : 2000);
   buffer.restartPos = Vector3(0, 0, 0);
   buffer.taker = nullptr;
   buffer.endPhase = true;
@@ -537,7 +539,11 @@ bool Referee::CheckFoul() {
       match->TriggerCommentary(CommentaryEvent::RedCard);
     }
     if (foul.foulType == 1) {
-      match->TriggerCommentary(CommentaryEvent::Foul);
+      if (!penalty && fabs(foul.foulPosition.coords[0]) > pitchHalfW * 0.45f) {
+        match->TriggerCommentary(CommentaryEvent::FreeKick);
+      } else {
+        match->TriggerCommentary(CommentaryEvent::Foul);
+      }
     }
     match->SpamMessage(spamMessage);
 

@@ -1,0 +1,363 @@
+name: Cross-Platform Release Builds
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish/update (e.g. v0.7.0)'
+        required: true
+        default: 'v0.7.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    name: Windows x64 (Static /MT)
+    runs-on: windows-2022
+    continue-on-error: true
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+      VCPKG_TARGET_TRIPLET: x64-windows-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_ROOT }}/downloads
+            ${{ github.workspace }}/build-win64/vcpkg_installed
+          key: rel-vcpkg-win64-${{ hashFiles('vcpkg.json') }}
+          restore-keys: rel-vcpkg-win64-
+
+      - name: Configure & Build Release
+        shell: pwsh
+        run: |
+          cmake -S . -B build-win64 `
+            -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
+            -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
+            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF `
+            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
+            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
+            -DGAMEPLAYFOOTBALL_USE_CURL=ON
+          cmake --build build-win64 --config Release --parallel 4
+
+      - name: Package Windows x64 zip
+        id: pkg
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.tag }}" }
+          if (-not $tag) { $tag = "v0.7.0" }
+          $name = "League-Soccer-PES2013-$tag-win64-MT"
+          $out = "dist/$name"
+          New-Item -ItemType Directory -Force -Path $out,"$out/data" | Out-Null
+          Copy-Item "build-win64/Release/gameplayfootball.exe","build-win64/Release/config.exe","data/football.config" $out -Force
+          Copy-Item "data/football.config" "$out/data/football.config" -Force
+          Copy-Item "OyunuBaslat.bat","LICENSE","README.md" $out -Force
+          Copy-Item "data/databases","$out/databases" -Recurse -Force
+          Copy-Item "data/locale","$out/locale" -Recurse -Force
+          Copy-Item "data/media","$out/media" -Recurse -Force
+          Compress-Archive -Path "$out" -DestinationPath "dist/$name.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-win64
+          path: dist/*.zip
+
+  build-windows-x86:
+    name: Windows x86 (Static /MT)
+    runs-on: windows-2022
+    continue-on-error: true
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+      VCPKG_TARGET_TRIPLET: x86-windows-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_ROOT }}/downloads
+            ${{ github.workspace }}/build-win32/vcpkg_installed
+          key: rel-vcpkg-win32-${{ hashFiles('vcpkg.json') }}
+          restore-keys: rel-vcpkg-win32-
+
+      - name: Configure & Build Release
+        shell: pwsh
+        run: |
+          cmake -S . -B build-win32 `
+            -G "Visual Studio 17 2022" -A Win32 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
+            -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
+            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF `
+            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
+            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
+            -DGAMEPLAYFOOTBALL_USE_CURL=ON
+          cmake --build build-win32 --config Release --parallel 4
+
+      - name: Package Windows x86 zip
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.tag }}" }
+          if (-not $tag) { $tag = "v0.7.0" }
+          $name = "League-Soccer-PES2013-$tag-win32-x86-MT"
+          $out = "dist/$name"
+          New-Item -ItemType Directory -Force -Path $out,"$out/data" | Out-Null
+          Copy-Item "build-win32/Release/gameplayfootball.exe","build-win32/Release/config.exe","data/football.config" $out -Force
+          Copy-Item "data/football.config" "$out/data/football.config" -Force
+          Copy-Item "OyunuBaslat.bat","LICENSE","README.md" $out -Force
+          Copy-Item "data/databases","$out/databases" -Recurse -Force
+          Copy-Item "data/locale","$out/locale" -Recurse -Force
+          Copy-Item "data/media","$out/media" -Recurse -Force
+          Compress-Archive -Path "$out" -DestinationPath "dist/$name.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-win32
+          path: dist/*.zip
+
+  build-linux-x64:
+    name: Linux x64
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_TARGET_TRIPLET: x64-linux
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build & X11/GL dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build pkg-config cmake curl zip unzip tar \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
+            libxss-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev libdbus-1-dev \
+            libasound2-dev libpulse-dev
+
+      - name: Bootstrap vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_ROOT }}/downloads
+            ${{ github.workspace }}/build-linux/vcpkg_installed
+          key: rel-vcpkg-linux-${{ hashFiles('vcpkg.json') }}
+          restore-keys: rel-vcpkg-linux-
+
+      - name: Configure & Build Release
+        run: |
+          cmake -S . -B build-linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF \
+            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
+            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
+            -DGAMEPLAYFOOTBALL_USE_CURL=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"
+          cmake --build build-linux --target gameplayfootball --parallel 3
+
+      - name: Package Linux tar.gz
+        run: |
+          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
+          tag="${tag:-v0.7.0}"
+          name="League-Soccer-PES2013-${tag}-linux-x64"
+          mkdir -p "dist/${name}/data"
+          cp build-linux/gameplayfootball "dist/${name}/"
+          cp data/football.config "dist/${name}/"
+          cp data/football.config "dist/${name}/data/"
+          cp -r data/databases data/locale data/media "dist/${name}/"
+          cp -r data/locale "dist/${name}/data/"
+          cp LICENSE README.md "dist/${name}/"
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/*.tar.gz
+
+  build-macos-arm64:
+    name: macOS arm64
+    runs-on: macos-15
+    continue-on-error: true
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_TARGET_TRIPLET: arm64-osx
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          brew update
+          brew install cmake ninja pkg-config
+
+      - name: Bootstrap vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_ROOT }}/downloads
+            ${{ github.workspace }}/build-macos-rel/vcpkg_installed
+          key: rel-vcpkg-macos-${{ hashFiles('vcpkg.json') }}
+          restore-keys: rel-vcpkg-macos-
+
+      - name: Configure & Build Release
+        run: |
+          cmake -S . -B build-macos-rel -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF \
+            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF \
+            -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
+            -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
+            -DGAMEPLAYFOOTBALL_USE_CURL=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"
+          cmake --build build-macos-rel --target gameplayfootball --parallel 3
+
+      - name: Package macOS zip
+        run: |
+          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
+          tag="${tag:-v0.7.0}"
+          name="League-Soccer-PES2013-${tag}-macos-arm64"
+          mkdir -p "dist/${name}/data"
+          cp build-macos-rel/gameplayfootball "dist/${name}/"
+          cp data/football.config "dist/${name}/"
+          cp data/football.config "dist/${name}/data/"
+          cp -r data/databases data/locale data/media "dist/${name}/"
+          cp -r data/locale "dist/${name}/data/"
+          cp LICENSE README.md "dist/${name}/"
+          (cd dist && zip -r "${name}.zip" "${name}")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/*.zip
+
+  build-android-arm64:
+    name: Android arm64-v8a APK
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_ANDROID_TRIPLET: arm64-android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config cmake curl zip unzip tar
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK & NDK 27.2
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27.2 & build-tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Bootstrap vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_ROOT }}/downloads
+          key: rel-vcpkg-android-${{ hashFiles('vcpkg.json') }}
+          restore-keys: rel-vcpkg-android-
+
+      - name: Build Android APK
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          cd android
+          gradle :app:assembleDebug --no-daemon
+
+      - name: Stage Android APK
+        run: |
+          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
+          tag="${tag:-v0.7.0}"
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/League-Soccer-PES2013-${tag}-android-arm64.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/*.apk
+
+  build-web:
+    name: Web Browser Bundle
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package Web bundle
+        run: |
+          python3 tools/export_web_database.py
+          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
+          tag="${tag:-v0.7.0}"
+          mkdir -p dist
+          (cd web && zip -r "../dist/League-Soccer-PES2013-${tag}-web.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: dist/*.zip
+
+  publish-release:
+    name: Publish Cross-Platform Release
+    needs: [build-windows-x64, build-windows-x86, build-linux-x64, build-macos-arm64, build-android-arm64, build-web]
+    if: always()
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          ls -lh release-assets || true
+          (cd release-assets && sha256sum * > SHA256SUMS-ci.txt) || true
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || github.event.inputs.tag }}
+          name: "League-Soccer PES 2013 Edition ${{ github.ref_type == 'tag' && github.ref_name || github.event.inputs.tag }}"
+          files: release-assets/*
+          make_latest: true

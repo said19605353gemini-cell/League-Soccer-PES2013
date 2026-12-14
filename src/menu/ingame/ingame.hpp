@@ -39,6 +39,7 @@ protected:
   void RenderCanvas();
   void ActivateItem(int idx);
   void ResumeMatch();
+  int PauseItemCount() const;
 
   int teamID;  // team that activated the ingame menu
   Gui2Image* canvas = nullptr;

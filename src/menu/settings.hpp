@@ -2,6 +2,7 @@
 #define _HPP_MENU_SETTINGS
 
 #include "../hid/ihidevice.hpp"
+#include "pes13_ui.hpp"
 #include "utils/gui2/page.hpp"
 #include "utils/gui2/widgets/button.hpp"
 #include "utils/gui2/widgets/caption.hpp"
@@ -19,16 +20,34 @@ class SettingsPage : public Gui2Page {
 public:
   SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~SettingsPage();
-  virtual void Process();
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
 
+  void GoMatchScreen();
   void GoGameplay();
   void GoController();
   void GoGraphics();
   void GoAudio();
+  void GoGameSpeed();
   void GoLanguage();
 
 protected:
+  void RenderCanvas();
+  void ActivateRow(int row);
+
+  Gui2Image* canvas = nullptr;
+  std::vector<pes13::SettingsHitBox> rowHits;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int selectedRow = 0;
+  int hoveredRow = -1;
+  int prevMouseX = -9999;
+  int prevMouseY = -9999;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
   unsigned long pageCreatedTime_ms;
+  unsigned long lastEqTick_ms = 0;
   bool autoAdvanceTriggered;
 };
 
@@ -247,16 +266,79 @@ public:
   AudioPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~AudioPage();
 
-  virtual void Process();
-  virtual void Exit();
+  virtual void Process() override;
+  virtual void Exit() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
 
 protected:
-  void UpdateVolumeCaption();
+  void RenderCanvas();
+  void AdjustRow(int row, int delta);
 
-  Gui2Slider* sliderVolume;
-
+  Gui2Image* canvas = nullptr;
+  std::vector<pes13::SettingsHitBox> rowHits;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int selectedRow = 0;
+  int hoveredRow = -1;
+  int prevMouseX = -9999;
+  int prevMouseY = -9999;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
   unsigned long pageCreatedTime_ms;
+  unsigned long lastEqTick_ms = 0;
   bool autoAdvanceTriggered;
+};
+
+class GameSpeedPage : public Gui2Page {
+public:
+  GameSpeedPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
+  virtual ~GameSpeedPage();
+
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
+
+protected:
+  void RenderCanvas();
+  void AdjustSpeed(int delta);
+
+  Gui2Image* canvas = nullptr;
+  std::vector<pes13::SettingsHitBox> rowHits;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int gameSpeed = 0;
+  int prevMouseX = -9999;
+  int prevMouseY = -9999;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
+  unsigned long lastEqTick_ms = 0;
+};
+
+class MatchScreenPage : public Gui2Page {
+public:
+  MatchScreenPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
+  virtual ~MatchScreenPage();
+
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
+
+protected:
+  void RenderCanvas();
+  void AdjustRow(int row, int delta);
+
+  Gui2Image* canvas = nullptr;
+  std::vector<pes13::SettingsHitBox> rowHits;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int selectedRow = 0;
+  int hoveredRow = -1;
+  int prevMouseX = -9999;
+  int prevMouseY = -9999;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
+  unsigned long lastEqTick_ms = 0;
 };
 
 class LanguagePage : public Gui2Page {
@@ -264,8 +346,26 @@ public:
   LanguagePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~LanguagePage();
 
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
+
 protected:
+  void RenderCanvas();
   void SelectLanguage(const std::string& languageCode);
+
+  Gui2Image* canvas = nullptr;
+  std::vector<std::string> langs;
+  std::vector<pes13::SettingsHitBox> rowHits;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int selectedRow = 0;
+  int hoveredRow = -1;
+  int prevMouseX = -9999;
+  int prevMouseY = -9999;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
+  unsigned long lastEqTick_ms = 0;
 };
 
 #endif

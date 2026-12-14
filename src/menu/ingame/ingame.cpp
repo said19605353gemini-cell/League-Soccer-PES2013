@@ -22,7 +22,7 @@ using namespace blunted;
 
 namespace {
 
-constexpr int kPauseItemCount = 9;
+constexpr int kBasePauseItemCount = 9;
 
 void DrawDottedSep(SDL_Surface* dst, int x0, int x1, int y, SDL_Color col, int stepPx = 10,
                    int dotSz = 3) {
@@ -56,6 +56,11 @@ void DrawPauseTriangle(SDL_Surface* dst, int tipRightX, int centerY, int halfH) 
 }
 
 }  // namespace
+
+int IngamePage::PauseItemCount() const {
+  Match* match = GetGameTask() ? GetGameTask()->GetMatch() : nullptr;
+  return (match && match->IsAcademyMode()) ? (kBasePauseItemCount + 1) : kBasePauseItemCount;
+}
 
 IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
@@ -120,7 +125,8 @@ void IngamePage::RenderCanvas() {
                           static_cast<int>(W * 0.72f), false, true);
     }
 
-    const std::string items[kPauseItemCount] = {
+    const bool academyMode = (match && match->IsAcademyMode());
+    std::vector<std::string> items = {
         TR("ingame_resume_match"),
         TR("ingame_game_plan"),
         TR("ingame_set_pieces"),
@@ -131,11 +137,16 @@ void IngamePage::RenderCanvas() {
         TR("ingame_return_teamselect"),
         TR("ingame_forfeit_match"),
     };
+    if (academyMode) {
+      items.insert(items.begin() + 1,
+                   TR(match->IsAcademyWithKeeper() ? "academy_gk_on" : "academy_gk_off"));
+    }
 
-    const float startYPct = 25.0f;
-    const float stepYPct = 6.2f;
+    const float startYPct = 23.5f;
+    const float stepYPct = academyMode ? 5.7f : 6.2f;
+    const int itemCount = static_cast<int>(items.size());
     const int fontPx = std::max(16, static_cast<int>(H * 0.031f));
-    for (int i = 0; i < kPauseItemCount; ++i) {
+    for (int i = 0; i < itemCount; ++i) {
       const float ryPct = startYPct + i * stepYPct;
       const int ry = static_cast<int>(H * ryPct / 100.0f);
       const int rh = static_cast<int>(H * 0.054f);
@@ -195,6 +206,19 @@ void IngamePage::RenderCanvas() {
 
 void IngamePage::ActivateItem(int idx) {
   windowManager->PlayClickSound();
+  Match* match = GetGameTask() ? GetGameTask()->GetMatch() : nullptr;
+  const bool academyMode = (match && match->IsAcademyMode());
+  if (academyMode) {
+    if (idx == 1) {
+      match->RequestAcademyGoalkeeperToggle();
+      ResumeMatch();
+      GoBack();
+      return;
+    }
+    if (idx > 1) {
+      idx -= 1;
+    }
+  }
   switch (idx) {
     case 0:
       ResumeMatch();
@@ -324,9 +348,10 @@ void IngamePage::ResumeMatch() {
 }
 
 void IngamePage::ProcessWindowingEvent(WindowingEvent* event) {
+  const int itemCount = PauseItemCount();
   if (event->IsTabNext() || event->IsTabPrev()) {
     const int delta = event->IsTabNext() ? 1 : -1;
-    selectedRow = ((selectedRow + delta) % kPauseItemCount + kPauseItemCount) % kPauseItemCount;
+    selectedRow = ((selectedRow + delta) % itemCount + itemCount) % itemCount;
     windowManager->PlayHoverSound();
     needsRedraw = true;
     event->Accept();
@@ -335,7 +360,7 @@ void IngamePage::ProcessWindowingEvent(WindowingEvent* event) {
   const Vector3 dir = event->GetDirection();
   if (fabs(dir.coords[1]) > 0.5f) {
     const int delta = (dir.coords[1] > 0.0f) ? 1 : -1;
-    selectedRow = ((selectedRow + delta) % kPauseItemCount + kPauseItemCount) % kPauseItemCount;
+    selectedRow = ((selectedRow + delta) % itemCount + itemCount) % itemCount;
     windowManager->PlayHoverSound();
     needsRedraw = true;
     event->Accept();
@@ -355,15 +380,16 @@ void IngamePage::ProcessWindowingEvent(WindowingEvent* event) {
 }
 
 void IngamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  const int itemCount = PauseItemCount();
   if (event->GetKeyOnce(SDLK_UP)) {
-    selectedRow = ((selectedRow - 1) % kPauseItemCount + kPauseItemCount) % kPauseItemCount;
+    selectedRow = ((selectedRow - 1) % itemCount + itemCount) % itemCount;
     windowManager->PlayHoverSound();
     needsRedraw = true;
     event->Accept();
     return;
   }
   if (event->GetKeyOnce(SDLK_DOWN)) {
-    selectedRow = (selectedRow + 1) % kPauseItemCount;
+    selectedRow = (selectedRow + 1) % itemCount;
     windowManager->PlayHoverSound();
     needsRedraw = true;
     event->Accept();

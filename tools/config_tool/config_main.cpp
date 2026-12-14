@@ -301,6 +301,14 @@ enum ControlId {
   IDC_LBL_SHOT_VAL = 1508,
   IDC_SLD_PASS_ASSIST = 1509,
   IDC_LBL_PASS_VAL = 1510,
+
+  // Tab 5: Mod Seçici (exTReme / PES 2013 Mod & Oynanış Yöneticisi)
+  IDC_CB_MOD_PROFILE = 1601,
+  IDC_BTN_APPLY_MOD = 1602,
+  IDC_CB_GAME_SPEED = 1603,
+  IDC_CHK_COLORED_NETS = 1604,
+  IDC_CHK_PREMATCH_CHOREO = 1605,
+  IDC_CHK_HUD_SCOREBOARD = 1606,
 };
 
 constexpr UINT_PTR kPollTimerId = 1;
@@ -366,7 +374,7 @@ struct AppState {
   HBRUSH bgBrush = nullptr;
   int currentTab = 0;
 
-  std::vector<HWND> tabWidgets[5];
+  std::vector<HWND> tabWidgets[6];
   std::vector<HBITMAP> loadedBmps;
   std::vector<JoystickEntry> joysticks;
   int selectedJoy = 0;
@@ -418,6 +426,11 @@ struct AppState {
   HWND cbStadium = nullptr, cbBall = nullptr;
   HWND sldShot = nullptr, lblShot = nullptr, sldPass = nullptr, lblPass = nullptr;
 
+  // Tab 5 (Mod Seçici)
+  HWND cbModProfile = nullptr, cbGameSpeed = nullptr;
+  HWND chkColoredNets = nullptr, chkPrematchChoreo = nullptr, chkHudScoreboard = nullptr;
+  HWND lblModInfo = nullptr;
+
   HWND lblStatus = nullptr;
 };
 
@@ -430,7 +443,7 @@ HWND AddCtrl(int tabIdx, const wchar_t* cls, const wchar_t* txt, DWORD style, in
       id >= 0 ? reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)) : nullptr,
       GetModuleHandleW(nullptr), nullptr);
   SendMessageW(ctrl, WM_SETFONT, reinterpret_cast<WPARAM>(g_app.uiFont), TRUE);
-  if (tabIdx >= 0 && tabIdx < 5)
+  if (tabIdx >= 0 && tabIdx < 6)
     g_app.tabWidgets[tabIdx].push_back(ctrl);
   return ctrl;
 }
@@ -554,7 +567,7 @@ HBITMAP LoadUiBmp(const std::string& filename) {
 
 void ShowActiveTab(int tabIdx) {
   g_app.currentTab = tabIdx;
-  for (int t = 0; t < 5; ++t) {
+  for (int t = 0; t < 6; ++t) {
     const int cmd = (t == tabIdx) ? SW_SHOW : SW_HIDE;
     for (HWND h : g_app.tabWidgets[t]) {
       ShowWindow(h, cmd);
@@ -953,6 +966,18 @@ void LoadConfigToAllTabs() {
   SendMessageW(g_app.sldPass, TBM_SETPOS, TRUE, passPct);
   swprintf_s(buf, L"%%%d", passPct);
   SetWindowTextW(g_app.lblPass, buf);
+
+  // Tab 5: Mod Seçici
+  const int modIdx = std::clamp(g_app.cfg.GetInt("mod_gameplay_profile", 1), 0, 3);
+  SendMessageW(g_app.cbModProfile, CB_SETCURSEL, modIdx, 0);
+  const int spdIdx = std::clamp(g_app.cfg.GetInt("match_game_speed", 0) + 2, 0, 4);
+  SendMessageW(g_app.cbGameSpeed, CB_SETCURSEL, spdIdx, 0);
+  SendMessageW(g_app.chkColoredNets, BM_SETCHECK,
+               g_app.cfg.GetBool("match_colored_nets", true) ? BST_CHECKED : BST_UNCHECKED, 0);
+  SendMessageW(g_app.chkPrematchChoreo, BM_SETCHECK,
+               g_app.cfg.GetBool("match_choreo_enabled", true) ? BST_CHECKED : BST_UNCHECKED, 0);
+  SendMessageW(g_app.chkHudScoreboard, BM_SETCHECK,
+               g_app.cfg.GetBool("hud_scoreboard", true) ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
 bool SaveAllToConfig() {
@@ -1049,6 +1074,20 @@ bool SaveAllToConfig() {
                 static_cast<float>(SendMessageW(g_app.sldShot, TBM_GETPOS, 0, 0)) / 100.0f);
   g_app.cfg.Set("gameplay_shortpass_autopower",
                 static_cast<float>(SendMessageW(g_app.sldPass, TBM_GETPOS, 0, 0)) / 100.0f);
+
+  // Tab 5: Mod Seçici
+  g_app.cfg.SetInt("mod_gameplay_profile",
+                   std::clamp(static_cast<int>(SendMessageW(g_app.cbModProfile, CB_GETCURSEL, 0, 0)),
+                              0, 3));
+  const int spdSel =
+      std::clamp(static_cast<int>(SendMessageW(g_app.cbGameSpeed, CB_GETCURSEL, 0, 0)), 0, 4);
+  g_app.cfg.SetInt("match_game_speed", spdSel - 2);
+  g_app.cfg.SetBool("match_colored_nets",
+                    SendMessageW(g_app.chkColoredNets, BM_GETCHECK, 0, 0) == BST_CHECKED);
+  g_app.cfg.SetBool("match_choreo_enabled",
+                    SendMessageW(g_app.chkPrematchChoreo, BM_GETCHECK, 0, 0) == BST_CHECKED);
+  g_app.cfg.SetBool("hud_scoreboard",
+                    SendMessageW(g_app.chkHudScoreboard, BM_GETCHECK, 0, 0) == BST_CHECKED);
 
   std::error_code ec;
   fs::create_directories(g_app.configPath.parent_path(), ec);
@@ -1457,10 +1496,11 @@ void BuildUiControls(HWND hwnd) {
                                   GetModuleHandleW(nullptr), nullptr);
   SendMessageW(g_app.tabCtrl, WM_SETFONT, reinterpret_cast<WPARAM>(g_app.uiFont), TRUE);
 
-  const wchar_t* tabTitles[5] = {
+  const wchar_t* tabTitles[6] = {
       L"G\u00f6r\u00fcnt\u00fc", L"Klavye", L"KntrlChz", L"Ses", L"\u00d6zellikler",
+      L"Mod Se\u00e7ici",
   };
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < 6; ++i) {
     TCITEMW tie = {};
     tie.mask = TCIF_TEXT;
     tie.pszText = const_cast<wchar_t*>(tabTitles[i]);
@@ -1729,6 +1769,37 @@ void BuildUiControls(HWND hwnd) {
   SendMessageW(g_app.sldPass, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
   g_app.lblPass = AddCtrl(4, L"STATIC", L"%70", 0, 422, 334, 65, 20, IDC_LBL_PASS_VAL);
 
+  // ---- TAB 5: Mod Seçici (exTReme 12 / PES 2013 Mod Paketi Yöneticisi) ----
+  AddCtrl(5, L"BUTTON", L"Mod Se\u00e7ici - Oynan\u0131\u015f ve Stadyum Paketi", BS_GROUPBOX, 22, 46, 514, 340, -1);
+  AddCtrl(5, L"STATIC", L"Oynan\u0131\u015f Modu:", 0, 40, 84, 130, 20, -1);
+  g_app.cbModProfile = AddCtrl(5, L"COMBOBOX", L"", CBS_DROPDOWNLIST, 178, 80, 240, 140, IDC_CB_MOD_PROFILE);
+  SendMessageW(g_app.cbModProfile, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"PES 2013 Klasik Denge"));
+  SendMessageW(g_app.cbModProfile, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"exTReme 12 Ak\u0131c\u0131 Arcade"));
+  SendMessageW(g_app.cbModProfile, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Sim\u00fclasyon Pro Ger\u00e7ek\u00e7i"));
+  SendMessageW(g_app.cbModProfile, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Turnuva Rekabet\u00e7i"));
+  AddCtrl(5, L"BUTTON", L"Uygula", BS_PUSHBUTTON, 426, 79, 90, 24, IDC_BTN_APPLY_MOD);
+
+  AddCtrl(5, L"STATIC", L"Oyun H\u0131z\u0131 (-2..+2):", 0, 40, 128, 130, 20, -1);
+  g_app.cbGameSpeed = AddCtrl(5, L"COMBOBOX", L"", CBS_DROPDOWNLIST, 178, 124, 180, 150, IDC_CB_GAME_SPEED);
+  const wchar_t* spds[5] = {L"-2 (Yava\u015f)", L"-1", L"0 (Standart)", L"+1 (Ak\u0131c\u0131)", L"+2 (H\u0131zl\u0131)"};
+  for (const wchar_t* s : spds)
+    SendMessageW(g_app.cbGameSpeed, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(s));
+
+  g_app.chkColoredNets = AddCtrl(
+      5, L"BUTTON", L"Tak\u0131m Renkli Kale A\u011flar\u0131 (Ev/Deplasman Kul\u00fcp Renkleri)",
+      BS_AUTOCHECKBOX, 40, 172, 460, 24, IDC_CHK_COLORED_NETS);
+  g_app.chkPrematchChoreo = AddCtrl(
+      5, L"BUTTON", L"Ma\u00e7 \u00d6ncesi Trib\u00fcn Koreografisi A\u00e7\u0131l\u0131\u015f \u015eovu",
+      BS_AUTOCHECKBOX, 40, 206, 460, 24, IDC_CHK_PREMATCH_CHOREO);
+  g_app.chkHudScoreboard = AddCtrl(
+      5, L"BUTTON", L"Ma\u00e7 \u0130\u00e7i Skor Tabelas\u0131 ve Yay\u0131n Aray\u00fcz\u00fc",
+      BS_AUTOCHECKBOX, 40, 240, 460, 24, IDC_CHK_HUD_SCOREBOARD);
+
+  g_app.lblModInfo = AddCtrl(
+      5, L"STATIC",
+      L"FC 2027 Kadrolar (15 Lig, 280 Tak\u0131m, S\u00fcper Lig + 1. Lig) & \u0130kili Spiker + WebRTC Online Aktif.",
+      0, 40, 290, 476, 44, -1);
+
   // ---- Bottom Bar (matches PES 2013 Ayarlar right-aligned buttons) ----
   g_app.lblStatus = CreateWindowExW(
       0, L"STATIC", (L"Ayarlar: " + g_app.configPath.filename().wstring()).c_str(),
@@ -1977,6 +2048,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
           RefreshKeyboardList();
           SetWindowTextW(g_app.lblStatus, L"Klavye varsay\u0131lanlar\u0131na d\u00f6n\u00fcld\u00fc.");
           break;
+
+        case IDC_BTN_APPLY_MOD: {
+          const int modIdx =
+              std::clamp(static_cast<int>(SendMessageW(g_app.cbModProfile, CB_GETCURSEL, 0, 0)), 0,
+                         3);
+          if (modIdx == 1) {  // exTReme 12 Akıcı Arcade
+            SendMessageW(g_app.cbGameSpeed, CB_SETCURSEL, 3, 0);  // +1
+            SendMessageW(g_app.sldShot, TBM_SETPOS, TRUE, 90);
+            SendMessageW(g_app.sldPass, TBM_SETPOS, TRUE, 82);
+          } else if (modIdx == 2) {  // Simülasyon Pro
+            SendMessageW(g_app.cbGameSpeed, CB_SETCURSEL, 2, 0);  // 0
+            SendMessageW(g_app.sldShot, TBM_SETPOS, TRUE, 62);
+            SendMessageW(g_app.sldPass, TBM_SETPOS, TRUE, 55);
+          } else if (modIdx == 3) {  // Turnuva
+            SendMessageW(g_app.cbGameSpeed, CB_SETCURSEL, 3, 0);  // +1
+            SendMessageW(g_app.sldShot, TBM_SETPOS, TRUE, 80);
+            SendMessageW(g_app.sldPass, TBM_SETPOS, TRUE, 70);
+          } else {  // PES 2013 Klasik
+            SendMessageW(g_app.cbGameSpeed, CB_SETCURSEL, 2, 0);  // 0
+            SendMessageW(g_app.sldShot, TBM_SETPOS, TRUE, 85);
+            SendMessageW(g_app.sldPass, TBM_SETPOS, TRUE, 75);
+          }
+          SetWindowTextW(g_app.lblStatus, L"Se\u00e7ilen Mod Profili uyguland\u0131.");
+        } break;
 
         case IDC_BTN_OK:
           if (SaveAllToConfig()) {

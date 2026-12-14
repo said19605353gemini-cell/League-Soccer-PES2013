@@ -79,29 +79,27 @@ inline float ComputePes13ShotElevation(float desiredPower, float distToGoal, flo
 
   float targetZ = 1.65f;
   if (style == ShotStyle::Finesse) {
-    // PES 2013 R2 Plaseli Sut: controlled curling arc aimed for the upper/mid far corner.
-    targetZ = 1.48f + p * 0.44f + roll * 0.30f;
-  } else if (p < 0.10f) {
-    // Deliberate very light tap: mix of low corner drives and mid-air finishes
-    targetZ = 0.55f + roll * 0.95f;
-  } else if (p <= 0.55f) {
-    // Standard PES shot: strong majority rises into the upper half / top corner (~14% low drive)
+    // PES 2013 R2 Plaseli Sut: controlled curling arc; still lifts over bar if severely over-held.
+    const float overHold = std::max(0.0f, p - 0.84f) / 0.16f;
+    targetZ = 1.44f + p * 0.48f + roll * 0.28f + overHold * (1.25f - skill * 0.45f);
+  } else if (p < 0.32f) {
+    // Light tap: low/mid driven placement toward the bottom corners (~0.35..1.15m)
+    targetZ = 0.35f + (p / 0.32f) * 0.45f + roll * 0.42f;
+  } else if (p <= 0.84f) {
+    // Sweet-spot sensitive press ("biraz fazla basarsa hizli ve kaleye"):
+    // rockets into mid-to-top bins inside the 2.44m crossbar!
+    const float t = (p - 0.32f) / 0.52f;
     if (roll < 0.14f) {
-      targetZ = 0.45f + (roll / 0.14f) * 0.45f;
-    } else if (roll < 0.60f) {
-      targetZ = 1.38f + ((roll - 0.14f) / 0.46f) * 0.48f;
+      targetZ = 0.52f + (roll / 0.14f) * 0.48f;
     } else {
-      targetZ = 1.86f + ((roll - 0.60f) / 0.40f) * 0.36f;
+      targetZ = 1.18f + t * 0.62f + roll * (0.34f + (1.0f - skill) * 0.06f);
     }
   } else {
-    // Power blast: ~90% soaring upper half / top-bin rockets
-    if (roll < 0.10f) {
-      targetZ = 0.55f + (roll / 0.10f) * 0.50f;
-    } else if (roll < 0.45f) {
-      targetZ = 1.55f + ((roll - 0.10f) / 0.35f) * 0.38f;
-    } else {
-      targetZ = 1.93f + ((roll - 0.45f) / 0.55f) * (0.33f + (1.0f - skill) * 0.06f);
-    }
+    // Over-charged full power ("fazla basarsa top disariya ciksin"):
+    // rockets soar high — 0.84->2.25m climbing to 3.5..4.4m at full gauge!
+    const float over = (p - 0.84f) / 0.16f;
+    const float skillControl = 1.0f - skill * 0.30f;
+    targetZ = 2.15f + over * (1.65f + roll * 0.75f) * skillControl;
   }
 
   // Compensate quadratic air drag so long-range shots arrive aloft at the goal line.
@@ -111,7 +109,8 @@ inline float ComputePes13ShotElevation(float desiredPower, float distToGoal, flo
       std::clamp((std::exp(kDrag * std::min(dist, 42.0f)) - 1.0f) / (kDrag * v), 0.18f, 1.85f);
   const float gravityDrop = 0.5f * 9.81f * flightT * flightT * (1.0f + 0.10f * kDrag * dist);
   const float slope = (targetZ - ballZ + gravityDrop) / dist;
-  return std::clamp(slope, 0.08f, 0.48f);
+  const float maxSlope = (p > 0.84f) ? 0.62f : 0.48f;
+  return std::clamp(slope, 0.06f, maxSlope);
 }
 
 #endif

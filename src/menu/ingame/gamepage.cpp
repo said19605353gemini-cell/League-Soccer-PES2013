@@ -10,9 +10,11 @@
 #include "gameover.hpp"
 #include "main.hpp"
 #include "managers/environmentmanager.hpp"
+#include "managers/usereventmanager.hpp"
 #include "phasemenu.hpp"
 #include "replaymenu.hpp"
 #include "systems/graphics/graphics_system.hpp"
+#include "touchcontrols.hpp"
 
 using namespace blunted;
 
@@ -59,12 +61,29 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   telemetryFrame->Hide();
   telemetryLastFpsTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
 
+  touchControls = new Gui2TouchControls(windowManager);
+  this->AddView(touchControls);
+  bool showTouch = false;
+#if defined(__ANDROID__)
+  showTouch = true;
+#else
+  showTouch = GetConfiguration()->GetBool("input_touch_controls", false) ||
+              UserEventManager::GetInstance().HasSeenTouchInput();
+#endif
+  if (showTouch) {
+    touchControls->Show();
+  } else {
+    touchControls->Hide();
+  }
+
   this->Show();
 
   this->SetFocus();
 }
 
 GamePage::~GamePage() {
+  UserEventManager::GetInstance().SetTouchGameplayActive(false);
+
   // todonow: only when connected in the first place?
   // problem is, this function may be called outside of gametask's or match's lifetime.
 
@@ -187,6 +206,31 @@ void GamePage::Process() {
   // A playing gamepad was unplugged: pause and ask the player to reconnect or
   // reassign controllers, instead of leaving that team silently uncontrolled.
   if (match) {
+#if defined(__ANDROID__)
+    const bool wantTouch = true;
+#else
+    const bool wantTouch = GetConfiguration()->GetBool("input_touch_controls", false) ||
+                           UserEventManager::GetInstance().HasSeenTouchInput();
+#endif
+    UserEventManager::GetInstance().SetTouchGameplayActive(wantTouch && !match->GetPause());
+    if (touchControls) {
+      if (wantTouch && !match->GetPause()) {
+        touchControls->Show();
+        touchControls->UpdateVisuals(match->IsAcademyMode());
+      } else {
+        touchControls->Hide();
+      }
+    }
+    if (UserEventManager::GetInstance().ConsumeTouchAcademyGkRequested() && match->IsAcademyMode()) {
+      match->RequestAcademyGoalkeeperToggle();
+    }
+    if (UserEventManager::GetInstance().ConsumeTouchPauseRequested()) {
+      Properties properties;
+      properties.Set("teamID", 0);
+      CreatePage((int)e_PageID_Ingame, properties);
+      return;
+    }
+
     const int disconnectedSide = GetMenuTask()->ConsumeControllerDisconnect();
     if (disconnectedSide != 0) {
       Properties properties;
@@ -308,6 +352,13 @@ void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
     if (match)
       match->ToggleStatsOverlay();
     return;
+  }
+
+  if (event->GetKeyOnce(SDLK_K)) {
+    if (match && match->IsAcademyMode()) {
+      match->RequestAcademyGoalkeeperToggle();
+      return;
+    }
   }
 
   if (event->GetKeyOnce(SDLK_ESCAPE)) {

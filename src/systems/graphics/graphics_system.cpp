@@ -26,6 +26,9 @@ void GraphicsSystem::Initialize(const Properties& config) {
                                                      vertexBufferResourceManager);
 
   // start thread for renderer
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+  renderer3DTask = new SokolRenderer3D();
+#else
   const std::string rendererName = config.Get("graphics3d_renderer", "sokol");
 #ifdef GF_USE_SOKOL_GFX
   if (rendererName == "sokol") {
@@ -35,6 +38,7 @@ void GraphicsSystem::Initialize(const Properties& config) {
   {
     renderer3DTask = new OpenGLRenderer3D();
   }
+#endif
   width = config.GetInt("context_x", 1280);
   height = config.GetInt("context_y", 720);
   bpp = config.GetInt("context_bpp", 32);
