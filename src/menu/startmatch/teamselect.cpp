@@ -52,37 +52,16 @@ TeamSelectPage::TeamSelectPage(Gui2WindowManager* windowManager, const Gui2PageD
   LoadTeamsForSide(1);
 
   if (onlineFlow) {
-    const auto rm = online::OnlineSession::GetInstance().GetCurrentRoom();
-    auto selectTeamByDbId = [&](int side, int dbTeamId) {
-      if (dbTeamId <= 0)
-        return;
-      auto res = GetDB()->Query(
-          "SELECT league_id FROM teams WHERE id = " + std::to_string(dbTeamId) + " LIMIT 1");
-      if (!res->data.empty()) {
-        const std::string wantLeague = res->data[0][0];
-        for (int li = 0; li < static_cast<int>(leagues.size()); ++li) {
-          if (leagues[li].id == wantLeague) {
-            leagueIdx[side] = li;
-            LoadTeamsForSide(side);
-            break;
-          }
-        }
-      }
-      const std::string target = std::to_string(dbTeamId);
-      for (int ti = 0; ti < static_cast<int>(teams[side].size()); ++ti) {
-        if (teams[side][ti].id == target) {
-          teamIdx[side] = ti;
-          break;
-        }
-      }
-    };
-    selectTeamByDbId(0, rm.hostTeamId);
-    selectTeamByDbId(1, rm.guestTeamId);
-    const int localSide = online::OnlineSession::GetInstance().GetLocalSideSelection();
-    myOnlineSide = (localSide == 1) ? 1 : 0;
+    auto& sess = online::OnlineSession::GetInstance();
+    const auto rm = sess.GetCurrentRoom();
+    SelectTeamByDbId(0, rm.hostTeamId);
+    SelectTeamByDbId(1, rm.guestTeamId);
+    myOnlineSide = sess.IsHost() ? 0 : 1;
     stage = (myOnlineSide == 1) ? 2 : 0;
-    lastOnlineStateVer = online::OnlineSession::GetInstance().GetStateVersion();
+    localTeamConfirmed = (myOnlineSide == 0) ? rm.hostTeamReady : rm.guestTeamReady;
+    lastOnlineStateVer = sess.GetStateVersion();
     lastOnlinePoll_ms = EnvironmentManager::GetInstance().GetTime_ms();
+    lastTeamSync_ms = lastOnlinePoll_ms;
   }
 
   canvas = new Gui2Image(windowManager, "image_pes13_teamselect", 0, 0, 100, 100);
@@ -150,7 +129,44 @@ void TeamSelectPage::LoadTeamsForSide(int side) {
   }
 }
 
+void TeamSelectPage::SelectTeamByDbId(int side, int dbTeamId) {
+  if (side < 0 || side > 1 || dbTeamId <= 0)
+    return;
+  auto res = GetDB()->Query(
+      "SELECT league_id FROM teams WHERE id = " + std::to_string(dbTeamId) + " LIMIT 1");
+  if (!res->data.empty()) {
+    const std::string wantLeague = res->data[0][0];
+    for (int li = 0; li < static_cast<int>(leagues.size()); ++li) {
+      if (leagues[li].id == wantLeague) {
+        if (leagueIdx[side] != li) {
+          leagueIdx[side] = li;
+          LoadTeamsForSide(side);
+        }
+        break;
+      }
+    }
+  }
+  const std::string target = std::to_string(dbTeamId);
+  for (int ti = 0; ti < static_cast<int>(teams[side].size()); ++ti) {
+    if (teams[side][ti].id == target) {
+      teamIdx[side] = ti;
+      break;
+    }
+  }
+}
+
+int TeamSelectPage::CurrentTeamDbId(int side) const {
+  if (side < 0 || side > 1 || teams[side].empty())
+    return 0;
+  const int idx = std::clamp(teamIdx[side], 0, static_cast<int>(teams[side].size()) - 1);
+  return std::atoi(teams[side][idx].id.c_str());
+}
+
 void TeamSelectPage::MoveStripSelection(int delta) {
+  if (onlineFlow) {
+    const bool pickingTeam = (stage == 1 || stage == 3);
+    stage = (myOnlineSide == 1) ? (pickingTeam ? 3 : 2) : (pickingTeam ? 1 : 0);
+  }
   const int side = (stage >= 2) ? 1 : 0;
   const bool pickingTeam = (stage == 1 || stage == 3);
   const auto& list = pickingTeam ? teams[side] : leagues;
@@ -165,6 +181,17 @@ void TeamSelectPage::MoveStripSelection(int delta) {
     teamIdx[side] = 0;
     LoadTeamsForSide(side);
   }
+  if (onlineFlow) {
+    const int pickedId = CurrentTeamDbId(myOnlineSide);
+    if (localTeamConfirmed) {
+      localTeamConfirmed = false;
+      teamSyncDirty = false;
+      online::OnlineSession::GetInstance().SetTeamReadyAsync(pickedId, false);
+    } else if (pickedId > 0) {
+      teamSyncDirty = true;
+      lastTeamSync_ms = EnvironmentManager::GetInstance().GetTime_ms();
+    }
+  }
   windowManager->PlayHoverSound();
   needsRedraw = true;
 }
@@ -172,30 +199,25 @@ void TeamSelectPage::MoveStripSelection(int delta) {
 void TeamSelectPage::ConfirmStage() {
   windowManager->PlayClickSound();
   if (onlineFlow) {
-    if (stage == 0) {
-      LoadTeamsForSide(0);
-      stage = 1;
-      needsRedraw = true;
-      return;
-    }
-    if (stage == 2) {
-      LoadTeamsForSide(1);
-      stage = 3;
-      needsRedraw = true;
-      return;
-    }
-    const int pickedSide = (stage == 3) ? 1 : 0;
-    if (!teams[myOnlineSide].empty() &&
-        teamIdx[myOnlineSide] < static_cast<int>(teams[myOnlineSide].size())) {
-      online::OnlineSession::GetInstance().UpdateMyTeamAsync(
-          std::atoi(teams[myOnlineSide][teamIdx[myOnlineSide]].id.c_str()));
-    }
-    if (pickedSide != myOnlineSide) {
+    if (stage == 0 || stage == 2) {
       stage = (myOnlineSide == 1) ? 3 : 1;
+      teamSyncDirty = true;
+      lastTeamSync_ms = EnvironmentManager::GetInstance().GetTime_ms();
       needsRedraw = true;
       return;
     }
-    GoOptionsMenu();
+    const int pickedId = CurrentTeamDbId(myOnlineSide);
+    auto& sess = online::OnlineSession::GetInstance();
+    if (sess.GetCurrentRoom().status == "in_match") {
+      if (pickedId > 0)
+        sess.UpdateMyTeamAsync(pickedId);
+      GoOptionsMenu();
+      return;
+    }
+    localTeamConfirmed = true;
+    teamSyncDirty = false;
+    sess.SetTeamReadyAsync(pickedId, true);
+    needsRedraw = true;
     return;
   }
 
@@ -262,11 +284,16 @@ void TeamSelectPage::RenderCanvas() {
     const int cardY = static_cast<int>(H * 0.145f);
     const int cardH = static_cast<int>(H * 0.555f);
 
+    const online::OnlineRoom onlineRoom =
+        onlineFlow ? online::OnlineSession::GetInstance().GetCurrentRoom() : online::OnlineRoom{};
+
     for (int side = 0; side < 2; ++side) {
       const int cx = static_cast<int>(W * cardXs[side]);
       const int cw = static_cast<int>(W * cardWFrac);
-      const bool isSideActive = (side == activeSide);
-      const bool showingTeam = (side == 0) ? (stage >= 1) : (stage >= 3);
+      const bool isSideActive = onlineFlow ? (side == myOnlineSide) : (side == activeSide);
+      const bool showingTeam =
+          onlineFlow ? ((side != myOnlineSide) ? true : activePickingTeam)
+                     : ((side == 0) ? (stage >= 1) : (stage >= 3));
 
       const EntryItem& lg =
           leagues[std::clamp(leagueIdx[side], 0, static_cast<int>(leagues.size()) - 1)];
@@ -347,9 +374,44 @@ void TeamSelectPage::RenderCanvas() {
                           pillY + 4, std::max(11, pillH - 9), {242, 248, 255, 255}, pillW - 8,
                           true, true);
 
-      if (!isSideActive) {
+      if (onlineFlow) {
+        const bool cardReady = (side == 0) ? onlineRoom.hostTeamReady : onlineRoom.guestTeamReady;
+        const std::string pcTag = (side == 0) ? "1. PC" : "2. PC";
+        const std::string statusTxt =
+            pcTag + (side == myOnlineSide ? " (SEN): " : " (RAKIP): ") +
+            (cardReady ? "HAZIR" : "SECIYOR...");
+        const SDL_Rect rPill{cx + 10, cardY + cardH + 6, cw - 20, 24};
+        pes13::DrawBevelPill(
+            dst, rPill,
+            cardReady ? SDL_Color{22, 128, 72, 242} : SDL_Color{20, 44, 82, 232},
+            cardReady ? SDL_Color{12, 72, 40, 248} : SDL_Color{10, 22, 46, 238},
+            cardReady ? SDL_Color{95, 245, 155, 255} : SDL_Color{0, 198, 255, 220}, 1);
+        pes13::DrawTextUTF8(dst, font, statusTxt, rPill.x + rPill.w / 2, rPill.y + 3, 14,
+                            cardReady ? SDL_Color{225, 255, 236, 255}
+                                      : SDL_Color{185, 228, 255, 245},
+                            rPill.w - 14, true, true);
+      } else if (!isSideActive) {
         pes13::FillRectAlpha(dst, {cx, cardY, cw, cardH}, 8, 10, 14, 105);
       }
+    }
+
+    if (onlineFlow) {
+      const bool peerReady =
+          (myOnlineSide == 0) ? onlineRoom.guestTeamReady : onlineRoom.hostTeamReady;
+      const std::string waitTxt =
+          (localTeamConfirmed && !peerReady)
+              ? "Takiminiz onaylandi! Rakibin takimini secmesi bekleniyor..."
+              : "Kendi takiminizi secip ENTER ile onaylayin (iki taraf da onaylayinca devam edilir)";
+      pes13::DrawBevelPill(
+          dst,
+          {static_cast<int>(W * 0.14f), static_cast<int>(H * 0.092f),
+           static_cast<int>(W * 0.72f), static_cast<int>(H * 0.042f)},
+          localTeamConfirmed ? SDL_Color{24, 108, 62, 235} : SDL_Color{14, 38, 74, 230},
+          localTeamConfirmed ? SDL_Color{12, 58, 34, 242} : SDL_Color{8, 20, 44, 238},
+          localTeamConfirmed ? SDL_Color{110, 245, 165, 250} : SDL_Color{255, 212, 52, 240}, 1);
+      pes13::DrawTextUTF8(dst, font, waitTxt, W / 2, static_cast<int>(H * 0.099f),
+                          std::max(11, static_cast<int>(H * 0.022f)),
+                          {245, 252, 255, 255}, static_cast<int>(W * 0.69f), true, true);
     }
 
     // Bottom horizontal square logo strip (matches Screenshot 2)
@@ -485,6 +547,8 @@ void TeamSelectPage::Process() {
 
     // Click inside Home card (x 20.5..48.5, y 14.5..70) or Away card (x 51.5..79.5)
     for (int side = 0; side < 2; ++side) {
+      if (onlineFlow && side != myOnlineSide)
+        continue;
       const float cx = (side == 0) ? 20.5f : 51.5f;
       if (pes13::HitRect(mouse, cx, 14.5f, 28.0f, 55.5f)) {
         // Check if clicking the [Lig] right-side pill vs [Kulüp] left-side pill
@@ -493,7 +557,13 @@ void TeamSelectPage::Process() {
           stage = clickRightPill ? 0 : 1;
         } else {
           stage = clickRightPill ? 2 : 3;
-          SetActiveController(1, true);
+          if (!onlineFlow)
+            SetActiveController(1, true);
+        }
+        if (onlineFlow && localTeamConfirmed) {
+          localTeamConfirmed = false;
+          online::OnlineSession::GetInstance().SetTeamReadyAsync(CurrentTeamDbId(myOnlineSide),
+                                                                 false);
         }
         windowManager->PlayClickSound();
         needsRedraw = true;
@@ -505,38 +575,37 @@ void TeamSelectPage::Process() {
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
-    if (now_ms >= lastOnlinePoll_ms + 1800) {
+    if (teamSyncDirty && now_ms >= lastTeamSync_ms + 350) {
+      teamSyncDirty = false;
+      const int pickedId = CurrentTeamDbId(myOnlineSide);
+      if (pickedId > 0) {
+        sess.UpdateMyTeamAsync(pickedId);
+      }
+    }
+    if (now_ms >= lastOnlinePoll_ms + 1000) {
       lastOnlinePoll_ms = now_ms;
       sess.PollCurrentRoomAsync();
+    }
+    const auto rm = sess.GetCurrentRoom();
+    if (rm.roomId.empty()) {
+      GoBack();
+      return;
+    }
+    if (rm.status == "match_options" || rm.status == "in_match") {
+      SelectTeamByDbId(0, rm.hostTeamId);
+      SelectTeamByDbId(1, rm.guestTeamId);
+      GoOptionsMenu();
+      return;
     }
     const uint64_t ver = sess.GetStateVersion();
     if (ver != lastOnlineStateVer) {
       lastOnlineStateVer = ver;
       const int oppSide = 1 - myOnlineSide;
-      const auto rm = sess.GetCurrentRoom();
       const int oppTeamDbId = (oppSide == 0) ? rm.hostTeamId : rm.guestTeamId;
       if (oppTeamDbId > 0) {
-        auto res = GetDB()->Query(
-            "SELECT league_id FROM teams WHERE id = " + std::to_string(oppTeamDbId) + " LIMIT 1");
-        if (!res->data.empty()) {
-          const std::string wantLeague = res->data[0][0];
-          for (int li = 0; li < static_cast<int>(leagues.size()); ++li) {
-            if (leagues[li].id == wantLeague) {
-              leagueIdx[oppSide] = li;
-              LoadTeamsForSide(oppSide);
-              break;
-            }
-          }
-        }
-        const std::string target = std::to_string(oppTeamDbId);
-        for (int ti = 0; ti < static_cast<int>(teams[oppSide].size()); ++ti) {
-          if (teams[oppSide][ti].id == target) {
-            teamIdx[oppSide] = ti;
-            break;
-          }
-        }
-        needsRedraw = true;
+        SelectTeamByDbId(oppSide, oppTeamDbId);
       }
+      needsRedraw = true;
     }
   }
   if (needsRedraw || now_ms >= lastEqTick_ms + 150) {
@@ -562,11 +631,9 @@ void TeamSelectPage::GoOptionsMenu() {
   }
 
   if (onlineFlow) {
-    const int localSide = online::OnlineSession::GetInstance().GetLocalSideSelection();
-    if (localSide == -1) {
-      online::OnlineSession::GetInstance().UpdateMyTeamAsync(std::atoi(id1.c_str()));
-    } else if (localSide == 1) {
-      online::OnlineSession::GetInstance().UpdateMyTeamAsync(std::atoi(id2.c_str()));
+    const auto rm = online::OnlineSession::GetInstance().GetCurrentRoom();
+    if (rm.status != "match_options" && rm.status != "in_match") {
+      online::OnlineSession::GetInstance().UpdateMyTeamAsync(CurrentTeamDbId(myOnlineSide));
     }
   }
 
@@ -579,6 +646,21 @@ void TeamSelectPage::GoOptionsMenu() {
 
 void TeamSelectPage::StepBack() {
   windowManager->PlayClickSound();
+  if (onlineFlow) {
+    if (localTeamConfirmed) {
+      localTeamConfirmed = false;
+      online::OnlineSession::GetInstance().SetTeamReadyAsync(CurrentTeamDbId(myOnlineSide), false);
+      needsRedraw = true;
+      return;
+    }
+    if (stage == 1 || stage == 3) {
+      stage -= 1;
+      needsRedraw = true;
+      return;
+    }
+    GoBack();
+    return;
+  }
   if (stage > 0) {
     stage--;
     if (stage < 2)
@@ -619,6 +701,10 @@ void TeamSelectPage::ProcessWindowingEvent(WindowingEvent* event) {
       stage += 1;
     else if (stage == 1 || stage == 3)
       stage -= 1;
+    if (onlineFlow && localTeamConfirmed) {
+      localTeamConfirmed = false;
+      online::OnlineSession::GetInstance().SetTeamReadyAsync(CurrentTeamDbId(myOnlineSide), false);
+    }
     windowManager->PlayHoverSound();
     needsRedraw = true;
     event->Accept();

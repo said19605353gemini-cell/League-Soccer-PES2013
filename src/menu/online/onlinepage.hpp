@@ -77,6 +77,7 @@ private:
   void ActivateSelectedTarget();
   void AppendCharToFocused(char ch);
   void BackspaceFocused();
+  void ClearFocused();
   void CycleFocus();
   void SubmitFocused();
   void LaunchOnlineMatch(int team1Id, int team2Id, bool isHost);

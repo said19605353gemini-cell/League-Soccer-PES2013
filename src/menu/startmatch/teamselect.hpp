@@ -34,6 +34,8 @@ protected:
 
   void LoadLeagues();
   void LoadTeamsForSide(int side);
+  void SelectTeamByDbId(int side, int dbTeamId);
+  int CurrentTeamDbId(int side) const;
   void RenderCanvas();
   void MoveStripSelection(int delta);
   void ConfirmStage();
@@ -56,6 +58,9 @@ protected:
 
   bool onlineFlow = false;
   int myOnlineSide = 0;
+  bool localTeamConfirmed = false;
+  bool teamSyncDirty = false;
+  unsigned long lastTeamSync_ms = 0;
   unsigned long lastOnlinePoll_ms = 0;
   uint64_t lastOnlineStateVer = 0;
 

@@ -23,10 +23,10 @@ SDL_Rect PctToPx(SDL_Surface* dst, float xPct, float yPct, float wPct, float hPc
           std::max(2, static_cast<int>(dst->h * hPct / 100.0f))};
 }
 
-char TranslateKeyToAscii(SDL_Keycode key, bool shift) {
+char TranslateKeyToAscii(SDL_Keycode key, bool shift, bool caps) {
   if (key >= SDLK_a && key <= SDLK_z) {
     char base = static_cast<char>('a' + (key - SDLK_a));
-    return shift ? static_cast<char>(base - 'a' + 'A') : base;
+    return (shift != caps) ? static_cast<char>(base - 'a' + 'A') : base;
   }
   if (key >= SDLK_0 && key <= SDLK_9) {
     if (!shift) {
@@ -42,10 +42,24 @@ char TranslateKeyToAscii(SDL_Keycode key, bool shift) {
     case SDLK_SPACE: return ' ';
     case SDLK_MINUS:
     case SDLK_KP_MINUS: return shift ? '_' : '-';
+    case SDLK_EQUALS: return shift ? '+' : '=';
+    case SDLK_KP_PLUS: return '+';
+    case SDLK_KP_MULTIPLY: return '*';
     case SDLK_PERIOD:
     case SDLK_KP_PERIOD: return '.';
+    case SDLK_COMMA: return ',';
+    case SDLK_SLASH:
+    case SDLK_KP_DIVIDE: return shift ? '?' : '/';
+    case SDLK_SEMICOLON: return shift ? ':' : ';';
     case SDLK_UNDERSCORE: return '_';
     case SDLK_AT: return '@';
+    case SDLK_EXCLAIM: return '!';
+    case SDLK_HASH: return '#';
+    case SDLK_DOLLAR: return '$';
+    case SDLK_ASTERISK: return '*';
+    case SDLK_PLUS: return '+';
+    case SDLK_COLON: return ':';
+    case SDLK_QUESTION: return '?';
     default: return 0;
   }
 }
@@ -167,6 +181,14 @@ void OnlinePage::BackspaceFocused() {
   }
 }
 
+void OnlinePage::ClearFocused() {
+  std::string* buf = ActiveBuffer(focusedField);
+  if (buf && !buf->empty()) {
+    buf->clear();
+    needsRedraw = true;
+  }
+}
+
 void OnlinePage::CycleFocus() {
   auto& sess = online::OnlineSession::GetInstance();
   if (!sess.IsSignedIn()) {
@@ -257,7 +279,7 @@ void OnlinePage::DrawInputBox(SDL_Surface* dst, TTF_Font* font, const RectPct& r
                         boxPx.w - 18, false, true);
   }
 
-  clickTargets.push_back({{r.x, r.y + 2.8f, r.w, r.h}, "focus", static_cast<int>(fieldId)});
+  clickTargets.push_back({{r.x, r.y, r.w, r.h + 2.8f}, "focus", static_cast<int>(fieldId)});
 }
 
 void OnlinePage::DrawActionButton(SDL_Surface* dst, TTF_Font* font, const RectPct& r,
@@ -537,12 +559,18 @@ void OnlinePage::RenderLoungeView(SDL_Surface* dst, TTF_Font* font, int W, int H
                    0, {26, 126, 212, 242}, {12, 62, 132, 245}, {120, 228, 255, 255},
                    {255, 255, 255, 255});
 
-  // Home (Host) vs Away (Guest) Player Cards (teams & settings chosen after match launch)
+  // Home (Host) vs Away (Guest) Player Cards (both must confirm before side & team select)
+  const bool hasGuest = !room.guestUid.empty();
   for (int side = 0; side < 2; ++side) {
     const float cx = (side == 0) ? 8.0f : 52.0f;
-    const SDL_Rect card = PctToPx(dst, cx, 29.0f, 40.0f, 46.0f);
-    pes13::DrawBevelPill(dst, card, {14, 30, 58, 230}, {8, 16, 34, 240},
-                         side == 0 ? SDL_Color{255, 204, 42, 240} : SDL_Color{0, 198, 255, 235}, 2);
+    const SDL_Rect card = PctToPx(dst, cx, 29.0f, 40.0f, 44.0f);
+    const bool occupied = (side == 0) ? !room.hostUid.empty() : hasGuest;
+    const bool slotReady =
+        occupied && ((side == 0) ? room.hostLoungeReady : room.guestLoungeReady);
+    const SDL_Color borderCol =
+        slotReady ? SDL_Color{85, 240, 145, 250}
+                  : (side == 0 ? SDL_Color{255, 204, 42, 240} : SDL_Color{0, 198, 255, 235});
+    pes13::DrawBevelPill(dst, card, {14, 30, 58, 230}, {8, 16, 34, 240}, borderCol, 2);
 
     const std::string sideHeader =
         (side == 0) ? TR("online_host_slot") : TR("online_guest_slot");
@@ -551,44 +579,69 @@ void OnlinePage::RenderLoungeView(SDL_Surface* dst, TTF_Font* font, int W, int H
                         side == 0 ? SDL_Color{255, 218, 86, 255} : SDL_Color{120, 228, 255, 255},
                         card.w - 20, true, true);
 
-    const bool occupied = (side == 0) ? !room.hostUid.empty() : !room.guestUid.empty();
     const std::string playerName =
         (side == 0) ? room.hostName
                     : (occupied ? room.guestName : TR("online_waiting_opponent"));
-    pes13::DrawTextUTF8(dst, font, playerName, card.x + card.w / 2, card.y + card.h / 2 - 22,
+    pes13::DrawTextUTF8(dst, font, playerName, card.x + card.w / 2, card.y + card.h / 2 - 26,
                         std::max(19, static_cast<int>(H * 0.036f)),
                         occupied ? SDL_Color{255, 255, 255, 255} : SDL_Color{165, 185, 210, 210},
                         card.w - 24, true, true);
 
-    const std::string slotSub =
-        occupied ? "Hazir - Takim ve ayarlar sonraki menude secilir" : "Katilim bekleniyor...";
-    pes13::DrawTextUTF8(dst, font, slotSub, card.x + card.w / 2, card.y + card.h - 56,
-                        std::max(11, static_cast<int>(H * 0.021f)),
-                        occupied ? SDL_Color{145, 228, 195, 235} : SDL_Color{155, 175, 200, 200},
-                        card.w - 30, true, true);
+    const SDL_Rect badgeR{card.x + card.w / 5, card.y + card.h - 62, (card.w * 3) / 5, 34};
+    if (!occupied) {
+      pes13::DrawBevelPill(dst, badgeR, {24, 34, 52, 210}, {14, 20, 32, 220},
+                           {90, 115, 150, 180}, 1);
+      pes13::DrawTextUTF8(dst, font, "Katilim bekleniyor...", card.x + card.w / 2, badgeR.y + 7,
+                          std::max(11, static_cast<int>(H * 0.021f)), {165, 185, 210, 210},
+                          badgeR.w - 14, true, true);
+    } else if (slotReady) {
+      pes13::DrawBevelPill(dst, badgeR, {22, 118, 66, 240}, {12, 68, 38, 245},
+                           {95, 245, 155, 255}, 1);
+      pes13::DrawTextUTF8(dst, font, "ONAYLANDI - HAZIR", card.x + card.w / 2, badgeR.y + 7,
+                          std::max(11, static_cast<int>(H * 0.021f)), {220, 255, 232, 255},
+                          badgeR.w - 14, true, true);
+    } else {
+      pes13::DrawBevelPill(dst, badgeR, {26, 62, 112, 230}, {14, 34, 66, 240},
+                           {0, 198, 255, 225}, 1);
+      pes13::DrawTextUTF8(dst, font, "ONAY BEKLENIYOR...", card.x + card.w / 2, badgeR.y + 7,
+                          std::max(11, static_cast<int>(H * 0.021f)), {175, 228, 255, 245},
+                          badgeR.w - 14, true, true);
+    }
   }
 
-  // Bottom Start / Leave actions
-  if (isHost) {
-    const bool ready = !room.guestUid.empty();
-    DrawActionButton(dst, font, {28.0f, 79.0f, 26.0f, 7.2f}, TR("online_btn_start_match"),
-                     "start_match", 0,
-                     ready ? SDL_Color{235, 182, 42, 252} : SDL_Color{62, 68, 82, 220},
-                     ready ? SDL_Color{165, 112, 16, 255} : SDL_Color{38, 42, 54, 225},
-                     ready ? SDL_Color{255, 238, 145, 255} : SDL_Color{110, 120, 140, 200},
-                     ready ? SDL_Color{18, 14, 8, 255} : SDL_Color{185, 195, 210, 220});
-  } else {
-    const SDL_Rect waitPill = PctToPx(dst, 24.0f, 79.0f, 34.0f, 7.2f);
-    pes13::DrawBevelPill(dst, waitPill, {16, 44, 84, 230}, {10, 24, 52, 238},
-                         {0, 198, 255, 220}, 1);
-    pes13::DrawTextUTF8(dst, font, TR("online_waiting_host_start"), waitPill.x + waitPill.w / 2,
-                        waitPill.y + 14, std::max(13, static_cast<int>(H * 0.025f)),
-                        {195, 232, 255, 250}, waitPill.w - 20, true, true);
-  }
+  // Both Host and Guest have the Ready / Start Match confirmation button
+  const bool myReady = isHost ? room.hostLoungeReady : room.guestLoungeReady;
+  const bool oppReady = isHost ? room.guestLoungeReady : room.hostLoungeReady;
+  const std::string readyBtnText =
+      !hasGuest ? "RAKIP BEKLENIYOR..."
+                : (myReady ? "ONAYLANDI (IPTAL)" : "MACA BASLA / ONAYLA");
+  DrawActionButton(dst, font, {22.0f, 77.0f, 34.0f, 7.2f}, readyBtnText, "toggle_lounge_ready", 0,
+                   !hasGuest ? SDL_Color{56, 62, 76, 220}
+                             : (myReady ? SDL_Color{24, 138, 78, 248}
+                                        : SDL_Color{235, 182, 42, 252}),
+                   !hasGuest ? SDL_Color{34, 38, 48, 225}
+                             : (myReady ? SDL_Color{12, 78, 42, 252}
+                                        : SDL_Color{165, 112, 16, 255}),
+                   !hasGuest ? SDL_Color{105, 115, 135, 200}
+                             : (myReady ? SDL_Color{115, 248, 168, 255}
+                                        : SDL_Color{255, 238, 145, 255}),
+                   !hasGuest ? SDL_Color{185, 195, 210, 220}
+                             : (myReady ? SDL_Color{235, 255, 242, 255}
+                                        : SDL_Color{18, 14, 8, 255}));
 
-  DrawActionButton(dst, font, {58.0f, 79.0f, 18.0f, 7.2f}, TR("online_btn_leave_room"),
+  DrawActionButton(dst, font, {58.0f, 77.0f, 20.0f, 7.2f}, TR("online_btn_leave_room"),
                    "leave_room", 0, {132, 36, 46, 238}, {80, 18, 26, 244},
                    {255, 115, 115, 235}, {255, 238, 238, 255});
+
+  const std::string loungeHint =
+      !hasGuest
+          ? "Oda Key'i paylasin; iki taraf da onaylayinca kol & takim secimi acilir."
+          : ((myReady && !oppReady)
+                 ? "Onayiniz alindi! Rakibin MACA BASLA onayini vermesi bekleniyor..."
+                 : "Iki oyuncu da MACA BASLA'ya basinca ortak taraf ve takim secimi baslar.");
+  pes13::DrawTextUTF8(dst, font, loungeHint, W / 2, static_cast<int>(H * 0.858f),
+                      std::max(11, static_cast<int>(H * 0.021f)), {175, 225, 255, 240},
+                      static_cast<int>(W * 0.84f), true, true);
 }
 
 void OnlinePage::RenderCanvas() {
@@ -614,10 +667,16 @@ void OnlinePage::RenderCanvas() {
   }
   if (viewKey != lastViewKey) {
     lastViewKey = viewKey;
+    hoveredTargetIdx = -1;
     if (!sess.IsSignedIn()) {
       selectedTargetIdx = std::clamp(authTab, 0, 2);
+      focusedField = (authTab == 2) ? kFieldGuestName : kFieldAuthUser;
+    } else if (!sess.IsInRoom()) {
+      selectedTargetIdx = 0;
+      focusedField = showPasswordPrompt ? kFieldPromptPass : kFieldCreateName;
     } else {
       selectedTargetIdx = 0;
+      focusedField = kFieldNone;
     }
   }
 
@@ -815,9 +874,13 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     needsRedraw = true;
     return;
   }
-  if (action == "start_match") {
-    sess.StartMatchAsync();
-    needsRedraw = true;
+  if (action == "toggle_lounge_ready" || action == "start_match") {
+    const auto rm = sess.GetCurrentRoom();
+    if (!rm.guestUid.empty()) {
+      const bool myReady = sess.IsHost() ? rm.hostLoungeReady : rm.guestLoungeReady;
+      sess.SetLoungeReadyAsync(!myReady);
+      needsRedraw = true;
+    }
     return;
   }
   if (action == "leave_room") {
@@ -866,6 +929,14 @@ void OnlinePage::Process() {
   if (sess.ConsumePendingMatchLaunch(team1, team2, isHost)) {
     LaunchOnlineMatch(team1, team2, isHost);
     return;
+  }
+  if (sess.IsInRoom()) {
+    const auto rm = sess.GetCurrentRoom();
+    if (rm.status == "side_select" || rm.status == "team_select" ||
+        rm.status == "match_options") {
+      LaunchOnlineMatch(rm.hostTeamId, rm.guestTeamId, sess.IsHost());
+      return;
+    }
   }
 
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
@@ -1045,6 +1116,7 @@ void OnlinePage::ProcessWindowingEvent(WindowingEvent* event) {
 void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   const SDL_Keymod mod = SDL_GetModState();
   const bool shift = (mod & KMOD_SHIFT) != 0;
+  const bool caps = (mod & KMOD_CAPS) != 0;
   const bool ctrl = (mod & KMOD_CTRL) != 0;
 
   bool handled = false;
@@ -1066,14 +1138,17 @@ void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
       continue;
     }
 
-    if (key == SDLK_BACKSPACE) {
+    if (key == SDLK_DELETE || (ctrl && key == SDLK_BACKSPACE)) {
+      ClearFocused();
+      handled = true;
+    } else if (key == SDLK_BACKSPACE) {
       BackspaceFocused();
       handled = true;
     } else if (key == SDLK_KP_ENTER) {
       ActivateSelectedTarget();
       handled = true;
     } else {
-      const char ch = TranslateKeyToAscii(key, shift);
+      const char ch = TranslateKeyToAscii(key, shift, caps);
       if (ch != 0) {
         AppendCharToFocused(ch);
         handled = true;

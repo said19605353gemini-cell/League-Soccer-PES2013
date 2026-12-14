@@ -2,6 +2,7 @@
 #define _HPP_ONLINE_SESSION
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -40,6 +41,11 @@ public:
   void JoinRoomByKeyAsync(const std::string& roomKey, const std::string& password, int guestTeamId);
   void PollCurrentRoomAsync();
   void UpdateMyTeamAsync(int teamId);
+  void SetLoungeReadyAsync(bool ready);
+  void SetSideReadyAsync(bool ready, const std::vector<SyncedController>& controllers);
+  void SetTeamReadyAsync(int teamId, bool ready);
+  void LaunchOnlineMatchNowAsync();
+  void MarkInOnlineMatch();
   void StartMatchAsync();
   void LeaveRoomAsync();
 
@@ -71,7 +77,10 @@ public:
   void SetLocalSideSelection(int side);  // -1: Home, 0: Spectator, 1: Away
   int GetLocalSideSelection() const { return localSideSelection_.load(); }
   void PublishLocalSideSelection(int side, int deviceType);
+  void PublishLocalControllers(const std::vector<SyncedController>& controllers);
   void UpdateMySideAsync(int side, int deviceType);
+  void UpdateMyControllersAsync(const std::vector<SyncedController>& controllers);
+  std::vector<SyncedController> GetRemoteControllers() const;
   int GetLocalDeviceType() const { return localDeviceType_.load(); }
   int GetRemoteSideSelection() const { return remoteSideSelection_.load(); }
   int GetRemoteDeviceType() const { return remoteDeviceType_.load(); }
@@ -85,10 +94,17 @@ public:
   NetworkHIDevice* GetRemoteController() { return remoteHid_; }
 
 private:
+  struct PendingTask {
+    std::string pendingStatus;
+    std::function<void()> fn;
+  };
+
   OnlineSession();
   ~OnlineSession();
 
-  void RunAsync(const std::string& pendingStatus, std::function<void()> task);
+  void RunAsync(const std::string& pendingStatus, std::function<void()> task,
+                bool dropIfBusy = false);
+  void WorkerLoop();
   void SyncPeerEndpointFromRoomLocked(const OnlineRoom& room, const OnlineUser& user);
   void SendP2PControlPacket(uint8_t packetType, int32_t teamId = 0);
 
@@ -101,10 +117,13 @@ private:
   OnlineUser user_;
   std::vector<OnlineRoom> rooms_;
   OnlineRoom currentRoom_;
+  std::vector<SyncedController> localControllers_{{0, -1}};
+  std::vector<SyncedController> remoteControllers_{{0, 1}};
   std::string statusMessage_;
   std::string errorMessage_;
 
   std::atomic<bool> initialized_{false};
+  std::atomic<bool> shuttingDown_{false};
   std::atomic<bool> busy_{false};
   std::atomic<bool> inOnlineMatch_{false};
   std::atomic<bool> pendingMatchLaunch_{false};
@@ -131,6 +150,8 @@ private:
   int64_t lastPingSentMs_ = 0;
   int64_t lastReconnectProbeMs_ = 0;
 
+  std::mutex queueMutex_;
+  std::deque<PendingTask> taskQueue_;
   std::mutex workerJoinMutex_;
   std::thread worker_;
 };

@@ -47,6 +47,16 @@ struct OnlineUser {
   bool signedIn = false;
 };
 
+struct SyncedController {
+  int deviceType = 0;  // 0 = Keyboard, 1 = Gamepad
+  int side = 0;        // -1 = Home, 0 = Unassigned/Spectator, 1 = Away
+
+  bool operator==(const SyncedController& other) const {
+    return deviceType == other.deviceType && side == other.side;
+  }
+  bool operator!=(const SyncedController& other) const { return !(*this == other); }
+};
+
 struct OnlineRoom {
   std::string roomId;
   std::string roomKey;
@@ -59,6 +69,11 @@ struct OnlineRoom {
   int hostTeamId = 201;  // Fenerbahçe default if available
   int hostSide = -1;
   int hostDeviceType = 0;  // 0 = Keyboard, 1 = Gamepad
+  std::string hostControllers = "0:-1";
+  bool hostLoungeReady = false;
+  bool hostSideReady = false;
+  bool hostTeamReady = false;
+  bool hostMatchReady = false;
   std::string hostEndpoint;
   std::string hostEosPuid;
   std::string eosLobbyId;
@@ -67,9 +82,14 @@ struct OnlineRoom {
   int guestTeamId = 202;  // Galatasaray / Away default
   int guestSide = 1;
   int guestDeviceType = 0;  // 0 = Keyboard, 1 = Gamepad
+  std::string guestControllers = "0:1";
+  bool guestLoungeReady = false;
+  bool guestSideReady = false;
+  bool guestTeamReady = false;
+  bool guestMatchReady = false;
   std::string guestEndpoint;
   std::string guestEosPuid;
-  std::string status = "waiting";  // "waiting", "in_match", "closed"
+  std::string status = "waiting";  // "waiting", "side_select", "team_select", "match_options", "in_match", "closed"
   bool allowLateJoin = true;
   int64_t createdAtMs = 0;
   int64_t updatedAtMs = 0;
@@ -86,6 +106,7 @@ struct OnlineInputPacket {
   static constexpr uint8_t kTypePong = 5;
   static constexpr uint8_t kTypeLateJoinSync = 6;
   static constexpr uint8_t kTypeSideSync = 7;
+  static constexpr uint8_t kTypePhaseSync = 8;
   static constexpr size_t kSerializedSize = 28;
 
   uint32_t magic = kMagic;
@@ -99,6 +120,11 @@ struct OnlineInputPacket {
 
 void SerializePacket(const OnlineInputPacket& pkt, std::vector<uint8_t>& outBytes);
 bool DeserializePacket(const uint8_t* data, size_t len, OnlineInputPacket& outPkt);
+
+std::string EncodeControllerList(const std::vector<SyncedController>& list);
+std::vector<SyncedController> DecodeControllerList(const std::string& encoded);
+int32_t PackControllersPacket(const std::vector<SyncedController>& list);
+std::vector<SyncedController> UnpackControllersPacket(int32_t packed);
 
 std::string HashRoomPassword(const std::string& roomKey, const std::string& password);
 bool VerifyRoomPassword(const std::string& roomKey, const std::string& password,

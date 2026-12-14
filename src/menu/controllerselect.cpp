@@ -14,7 +14,7 @@ using namespace blunted;
 namespace {
 
 constexpr float kControllerThumbnailAspectRatio = 300.0f / 200.0f;
-constexpr float kControllerThumbnailHeight = 10.0f;
+constexpr float kControllerThumbnailHeight = 8.2f;
 
 constexpr unsigned long kMenuSmokeAdvanceDelay_ms = 250;
 
@@ -174,9 +174,14 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
     side.controllerImage->Show();
     if (onlineFlow) {
       const bool isHost = online::OnlineSession::GetInstance().IsHost();
-      const std::string myTag = isHost ? "1. PC (Sen)" : "2. PC (Sen)";
+      const std::string pcSlot = isHost ? "1. PC" : "2. PC";
+      const std::string devTag =
+          (controllers.at(i)->GetDeviceType() == e_HIDeviceType_Gamepad)
+              ? ("Kol " + int_to_str(i))
+              : "Klavye";
+      const std::string myTag = pcSlot + " - " + devTag + " (Sen)";
       Gui2Caption* lbl = new Gui2Caption(windowManager, "caption_ctrl_local_" + int_to_str(i), 0, 0,
-                                         20, 2.2f, myTag);
+                                         24, 2.1f, myTag);
       lbl->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
       this->AddView(lbl);
       lbl->Show();
@@ -195,53 +200,56 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
 
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
-    const bool isHost = sess.IsHost();
-    const auto rm = sess.GetCurrentRoom();
-    const std::string peerName = isHost ? rm.guestName : rm.hostName;
-    const std::string peerSlot = isHost ? "2. PC" : "1. PC";
-    const std::string peerLabel =
-        peerName.empty() ? (peerSlot + " (Rakip)") : (peerSlot + " (" + peerName + ")");
-
     const float controllerImageWidth = windowManager->GetWidthPercentForHeight(
         kControllerThumbnailHeight, kControllerThumbnailAspectRatio);
-    remoteControllerImage =
-        new Gui2Image(windowManager, "image_controller_remote", 0, 0, controllerImageWidth,
-                      kControllerThumbnailHeight);
-    this->AddView(remoteControllerImage);
-    lastRenderedRemoteDevType = sess.GetRemoteDeviceType();
-    remoteControllerImage->LoadImage(lastRenderedRemoteDevType == 1
-                                         ? "media/menu/controller/controller_small.png"
-                                         : "media/menu/controller/keyboard_small.png");
-    remoteControllerImage->Show();
+    for (int r = 0; r < kMaxRemoteVisuals; ++r) {
+      Gui2Image* img =
+          new Gui2Image(windowManager, "image_controller_remote_" + int_to_str(r), 0, 0,
+                        controllerImageWidth, kControllerThumbnailHeight);
+      this->AddView(img);
+      img->LoadImage("media/menu/controller/keyboard_small.png");
+      img->Hide();
+      remoteControllerImages.push_back(img);
 
-    remoteControllerLabel =
-        new Gui2Caption(windowManager, "caption_ctrl_remote", 0, 0, 24, 2.2f, peerLabel);
-    remoteControllerLabel->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
-    this->AddView(remoteControllerLabel);
-    remoteControllerLabel->Show();
+      Gui2Caption* lbl =
+          new Gui2Caption(windowManager, "caption_ctrl_remote_" + int_to_str(r), 0, 0, 26, 2.1f,
+                          "");
+      lbl->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
+      this->AddView(lbl);
+      lbl->Hide();
+      remoteControllerLabels.push_back(lbl);
+    }
+
+    onlineStatusCaption =
+        new Gui2Caption(windowManager, "caption_ctrl_online_status", 10, 77.2f, 80, 2.3f,
+                        "1. PC: SECIYOR   |   2. PC: SECIYOR");
+    onlineStatusCaption->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
+    this->AddView(onlineStatusCaption);
+    onlineStatusCaption->Show();
 
     lastOnlineStateVer = sess.GetStateVersion();
     lastOnlinePoll_ms = EnvironmentManager::GetInstance().GetTime_ms();
     PublishLocalChoiceIfChanged(true);
+    SyncRemoteVisual();
   }
 
   SetImagePositions();
 
-  Gui2Caption* hintGamepad = new Gui2Caption(windowManager, "caption_ctrl_hint_gp", 5, 72.0f, 70,
+  Gui2Caption* hintGamepad = new Gui2Caption(windowManager, "caption_ctrl_hint_gp", 5, 67.5f, 70,
                                              2.0f, TR("ctrl_hint_gamepad"));
   hintGamepad->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   ctrlFrame->AddView(hintGamepad);
   hintGamepad->Show();
 
-  Gui2Caption* hintKbd = new Gui2Caption(windowManager, "caption_ctrl_hint_kbd", 5, 75.0f, 70, 2.0f,
+  Gui2Caption* hintKbd = new Gui2Caption(windowManager, "caption_ctrl_hint_kbd", 5, 70.0f, 70, 2.0f,
                                          TR("ctrl_hint_keyboard"));
   hintKbd->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   ctrlFrame->AddView(hintKbd);
   hintKbd->Show();
 
   if (!inGame) {
-    Gui2Button* continueBtn = new Gui2Button(windowManager, "button_controllerselect_confirm", 38,
-                                             81.5f, 24, 4.0f, TR("action_continue"));
+    continueBtn = new Gui2Button(windowManager, "button_controllerselect_confirm", 34,
+                                 81.2f, 32, 4.0f, TR("action_continue"));
     continueBtn->sig_OnClick.connect([this](...) { ConfirmSelection(); });
     this->AddView(continueBtn);
     continueBtn->Show();
@@ -258,6 +266,34 @@ ControllerSelectPage::ControllerSelectPage(Gui2WindowManager* windowManager,
 }
 
 ControllerSelectPage::~ControllerSelectPage() {}
+
+std::vector<online::SyncedController> ControllerSelectPage::BuildLocalControllerList() const {
+  std::vector<online::SyncedController> out;
+  const std::vector<IHIDevice*>& controllers = GetControllers();
+  for (size_t i = 0; i < sides.size() && out.size() < static_cast<size_t>(kMaxRemoteVisuals); ++i) {
+    const int cid = sides[i].controllerID;
+    int devType = 0;
+    if (cid >= 0 && cid < static_cast<int>(controllers.size()) &&
+        controllers[cid]->GetDeviceType() == e_HIDeviceType_Gamepad) {
+      devType = 1;
+    }
+    out.push_back({devType, std::clamp(sides[i].side, -1, 1)});
+  }
+  return out;
+}
+
+float ControllerSelectPage::ComputeRowStep() const {
+  const int remoteCount =
+      onlineFlow ? std::min(static_cast<int>(lastRenderedRemote.size()), kMaxRemoteVisuals) : 0;
+  const int totalRows = std::max(1, static_cast<int>(sides.size()) + remoteCount);
+  return std::min(12.2f, 49.0f / static_cast<float>(totalRows));
+}
+
+void ControllerSelectPage::AdvanceToTeamSelect() {
+  Properties properties;
+  properties.SetBool("isOnline", true);
+  CreatePage(e_PageID_TeamSelect, properties);
+}
 
 void ControllerSelectPage::ConfirmSelection() {
   if (!inGame) {
@@ -302,11 +338,20 @@ void ControllerSelectPage::ConfirmSelection() {
           break;
         }
       }
-      online::OnlineSession::GetInstance().SetLocalSideSelection(chosenSide);
-      online::OnlineSession::GetInstance().SetLocalControllerIndex(chosenControllerId);
-      Properties properties;
-      properties.SetBool("isOnline", true);
-      CreatePage(e_PageID_TeamSelect, properties);
+      auto& sess = online::OnlineSession::GetInstance();
+      sess.SetLocalSideSelection(chosenSide);
+      sess.SetLocalControllerIndex(chosenControllerId);
+      const auto rm = sess.GetCurrentRoom();
+      if (rm.status == "in_match" || rm.status == "team_select" || rm.status == "match_options") {
+        AdvanceToTeamSelect();
+        return;
+      }
+      localSideConfirmed = true;
+      if (continueBtn) {
+        continueBtn->GetCaptionWidget()->SetCaption("ONAYLANDI - RAKIP BEKLENIYOR...");
+      }
+      sess.SetSideReadyAsync(true, BuildLocalControllerList());
+      windowManager->PlayClickSound();
       return;
     }
     printf("[menu-smoke] Controller select confirmed, opening team selection\n");
@@ -317,26 +362,40 @@ void ControllerSelectPage::ConfirmSelection() {
 void ControllerSelectPage::SetImagePositions() {
   const float controllerImageWidth = windowManager->GetWidthPercentForHeight(
       kControllerThumbnailHeight, kControllerThumbnailAspectRatio);
+  const float rowStep = ComputeRowStep();
+  const float baseY = 17.5f;
+
   for (unsigned int i = 0; i < sides.size(); i++) {
     const float centerX = 50.0f + sides.at(i).side * 25.0f;
-    const float rowY = 19.0f + i * 14.0f;
+    const float rowY = baseY + i * rowStep;
     sides.at(i).controllerImage->SetPosition(centerX - controllerImageWidth * 0.5f, rowY);
     if (i < localControllerLabels.size() && localControllerLabels.at(i)) {
       localControllerLabels.at(i)->SetPosition(
           centerX - localControllerLabels.at(i)->GetTextWidthPercent() * 0.5f,
-          rowY + kControllerThumbnailHeight + 0.6f);
+          rowY + kControllerThumbnailHeight + 0.4f);
     }
   }
-  if (onlineFlow && remoteControllerImage) {
-    const int remoteSide = online::OnlineSession::GetInstance().GetRemoteSideSelection();
-    lastRenderedRemoteSide = remoteSide;
-    const float centerX = 50.0f + remoteSide * 25.0f;
-    const float rowY = 19.0f + static_cast<float>(sides.size()) * 14.0f;
-    remoteControllerImage->SetPosition(centerX - controllerImageWidth * 0.5f, rowY);
-    if (remoteControllerLabel) {
-      remoteControllerLabel->SetPosition(
-          centerX - remoteControllerLabel->GetTextWidthPercent() * 0.5f,
-          rowY + kControllerThumbnailHeight + 0.6f);
+  if (onlineFlow) {
+    const size_t nRemote =
+        std::min(lastRenderedRemote.size(), static_cast<size_t>(kMaxRemoteVisuals));
+    for (size_t r = 0; r < remoteControllerImages.size(); ++r) {
+      if (r < nRemote) {
+        const float centerX = 50.0f + lastRenderedRemote[r].side * 25.0f;
+        const float rowY = baseY + static_cast<float>(sides.size() + r) * rowStep;
+        remoteControllerImages[r]->SetPosition(centerX - controllerImageWidth * 0.5f, rowY);
+        remoteControllerImages[r]->Show();
+        if (r < remoteControllerLabels.size() && remoteControllerLabels[r]) {
+          remoteControllerLabels[r]->SetPosition(
+              centerX - remoteControllerLabels[r]->GetTextWidthPercent() * 0.5f,
+              rowY + kControllerThumbnailHeight + 0.4f);
+          remoteControllerLabels[r]->Show();
+        }
+      } else {
+        remoteControllerImages[r]->Hide();
+        if (r < remoteControllerLabels.size() && remoteControllerLabels[r]) {
+          remoteControllerLabels[r]->Hide();
+        }
+      }
     }
   }
 }
@@ -344,57 +403,66 @@ void ControllerSelectPage::SetImagePositions() {
 void ControllerSelectPage::PublishLocalChoiceIfChanged(bool force) {
   if (!onlineFlow || sides.empty())
     return;
-  int chosenSide = 0;
+  const std::vector<online::SyncedController> localList = BuildLocalControllerList();
   int chosenControllerId = sides[0].controllerID;
   for (const auto& s : sides) {
     if (s.side != 0) {
-      chosenSide = s.side;
       chosenControllerId = s.controllerID;
       break;
     }
   }
-  const auto& controllers = GetControllers();
-  int devType = 0;
-  if (chosenControllerId >= 0 && chosenControllerId < static_cast<int>(controllers.size()) &&
-      controllers[chosenControllerId]->GetDeviceType() == e_HIDeviceType_Gamepad) {
-    devType = 1;
-  }
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
-  if (force || chosenSide != lastPublishedSide || devType != lastPublishedDeviceType ||
-      now_ms >= lastOnlineSync_ms + 900) {
-    lastPublishedSide = chosenSide;
-    lastPublishedDeviceType = devType;
+  if (force || localList != lastPublishedControllers || now_ms >= lastOnlineSync_ms + 900) {
+    lastPublishedControllers = localList;
     lastOnlineSync_ms = now_ms;
     auto& sess = online::OnlineSession::GetInstance();
     sess.SetLocalControllerIndex(chosenControllerId);
-    sess.PublishLocalSideSelection(chosenSide, devType);
+    sess.PublishLocalControllers(localList);
   }
 }
 
 void ControllerSelectPage::SyncRemoteVisual() {
-  if (!onlineFlow || !remoteControllerImage)
+  if (!onlineFlow)
     return;
   auto& sess = online::OnlineSession::GetInstance();
-  const int remoteDev = sess.GetRemoteDeviceType();
-  const int remoteSide = sess.GetRemoteSideSelection();
-  if (remoteDev != lastRenderedRemoteDevType) {
-    lastRenderedRemoteDevType = remoteDev;
-    remoteControllerImage->LoadImage(remoteDev == 1
-                                         ? "media/menu/controller/controller_small.png"
-                                         : "media/menu/controller/keyboard_small.png");
+  const auto remoteList = sess.GetRemoteControllers();
+  const bool changed = (remoteList != lastRenderedRemote);
+  if (changed) {
+    lastRenderedRemote = remoteList;
+    for (size_t r = 0; r < remoteControllerImages.size() && r < lastRenderedRemote.size(); ++r) {
+      remoteControllerImages[r]->LoadImage(
+          lastRenderedRemote[r].deviceType == 1
+              ? "media/menu/controller/controller_small.png"
+              : "media/menu/controller/keyboard_small.png");
+    }
   }
-  if (remoteSide != lastRenderedRemoteSide) {
-    SetImagePositions();
+
+  const bool isHost = sess.IsHost();
+  const auto rm = sess.GetCurrentRoom();
+  const std::string peerName = isHost ? rm.guestName : rm.hostName;
+  const std::string peerSlot = isHost ? "2. PC" : "1. PC";
+  int padCounter = 0;
+  for (size_t r = 0; r < remoteControllerLabels.size() && r < lastRenderedRemote.size(); ++r) {
+    std::string devStr;
+    if (lastRenderedRemote[r].deviceType == 1) {
+      ++padCounter;
+      devStr = "Kol " + int_to_str(padCounter);
+    } else {
+      devStr = "Klavye";
+    }
+    const std::string owner = peerName.empty() ? "Rakip" : peerName;
+    remoteControllerLabels[r]->SetCaption(peerSlot + " - " + devStr + " (" + owner + ")");
   }
-  if (remoteControllerLabel) {
-    const bool isHost = sess.IsHost();
-    const auto rm = sess.GetCurrentRoom();
-    const std::string peerName = isHost ? rm.guestName : rm.hostName;
-    const std::string peerSlot = isHost ? "2. PC" : "1. PC";
-    const std::string peerLabel =
-        peerName.empty() ? (peerSlot + " (Rakip)") : (peerSlot + " (" + peerName + ")");
-    remoteControllerLabel->SetCaption(peerLabel);
+
+  if (onlineStatusCaption) {
+    const std::string statusLine =
+        std::string("1. PC: ") + (rm.hostSideReady ? "HAZIR" : "SECIYOR") + "   |   2. PC: " +
+        (rm.guestSideReady ? "HAZIR" : "SECIYOR");
+    onlineStatusCaption->SetCaption(statusLine);
+    onlineStatusCaption->SetPosition(50.0f - onlineStatusCaption->GetTextWidthPercent() * 0.5f,
+                                     77.2f);
   }
+  SetImagePositions();
 }
 
 void ControllerSelectPage::Process() {
@@ -422,14 +490,22 @@ void ControllerSelectPage::Process() {
   // footing.
   // Mouse click on Home / Center (Spectator) / Away lanes for the clicked controller row
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
-  if (mouse.clicked && mouse.y >= 10.0f && mouse.y <= 78.0f) {
+  if (mouse.clicked && mouse.y >= 10.0f && mouse.y <= 74.0f) {
     const int clickedLane = (mouse.x < 37.5f) ? -1 : ((mouse.x > 62.5f) ? 1 : 0);
     if (!sides.empty()) {
-      const int rowIdx = std::clamp(static_cast<int>((mouse.y - 16.0f) / 14.0f), 0,
+      const float rowStep = ComputeRowStep();
+      const int rowIdx = std::clamp(static_cast<int>((mouse.y - 16.0f) / rowStep), 0,
                                     static_cast<int>(sides.size()) - 1);
       sides[rowIdx].side = clickedLane;
       SetImagePositions();
       windowManager->PlayHoverSound();
+      if (onlineFlow && localSideConfirmed) {
+        localSideConfirmed = false;
+        if (continueBtn) {
+          continueBtn->GetCaptionWidget()->SetCaption(TR("action_continue"));
+        }
+        online::OnlineSession::GetInstance().SetSideReadyAsync(false, BuildLocalControllerList());
+      }
     }
   }
 
@@ -508,6 +584,13 @@ void ControllerSelectPage::Process() {
     if (moved) {
       sides.at(i).side = clamp(sides.at(i).side, -1, 1);
       delay.at(i) = now_ms;
+      if (onlineFlow && localSideConfirmed) {
+        localSideConfirmed = false;
+        if (continueBtn) {
+          continueBtn->GetCaptionWidget()->SetCaption(TR("action_continue"));
+        }
+        online::OnlineSession::GetInstance().SetSideReadyAsync(false, BuildLocalControllerList());
+      }
     }
   }
 
@@ -515,9 +598,19 @@ void ControllerSelectPage::Process() {
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
     PublishLocalChoiceIfChanged();
-    if (now_ms >= lastOnlinePoll_ms + 1200) {
+    if (now_ms >= lastOnlinePoll_ms + 1000) {
       lastOnlinePoll_ms = now_ms;
       sess.PollCurrentRoomAsync();
+    }
+    const auto rm = sess.GetCurrentRoom();
+    if (rm.status == "team_select" || rm.status == "match_options") {
+      GetMenuTask()->SetControllerSetup(sides);
+      AdvanceToTeamSelect();
+      return;
+    }
+    if (rm.roomId.empty() && !inGame) {
+      GoBack();
+      return;
     }
     const uint64_t ver = sess.GetStateVersion();
     if (ver != lastOnlineStateVer) {
@@ -551,6 +644,13 @@ void ControllerSelectPage::ProcessWindowingEvent(WindowingEvent* event) {
       sides[0].side = next;
       SetImagePositions();
       windowManager->PlayHoverSound();
+      if (onlineFlow && localSideConfirmed) {
+        localSideConfirmed = false;
+        if (continueBtn) {
+          continueBtn->GetCaptionWidget()->SetCaption(TR("action_continue"));
+        }
+        online::OnlineSession::GetInstance().SetSideReadyAsync(false, BuildLocalControllerList());
+      }
     }
     event->Accept();
     return;

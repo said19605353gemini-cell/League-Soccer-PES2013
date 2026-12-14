@@ -22,6 +22,7 @@ OnlineSession::~OnlineSession() {
 }
 
 void OnlineSession::EnsureInitialized() {
+  shuttingDown_ = false;
   std::lock_guard<std::mutex> lock(mutex_);
   if (initialized_) {
     return;
@@ -34,6 +35,11 @@ void OnlineSession::EnsureInitialized() {
 }
 
 void OnlineSession::Shutdown() {
+  shuttingDown_ = true;
+  {
+    std::lock_guard<std::mutex> ql(queueMutex_);
+    taskQueue_.clear();
+  }
   {
     std::lock_guard<std::mutex> joinLock(workerJoinMutex_);
     if (worker_.joinable()) {
@@ -60,6 +66,11 @@ void OnlineSession::Shutdown() {
     } else if (roomCopy.guestUid == userCopy.uid) {
       roomCopy.guestUid.clear();
       roomCopy.guestName.clear();
+      roomCopy.guestControllers = "0:1";
+      roomCopy.guestLoungeReady = false;
+      roomCopy.guestSideReady = false;
+      roomCopy.guestTeamReady = false;
+      roomCopy.guestMatchReady = false;
       roomCopy.guestEndpoint.clear();
       roomCopy.guestEosPuid.clear();
       roomCopy.updatedAtMs = CurrentEpochMs();
@@ -76,27 +87,64 @@ void OnlineSession::Shutdown() {
   initialized_ = false;
 }
 
-void OnlineSession::RunAsync(const std::string& pendingStatus, std::function<void()> task) {
+void OnlineSession::WorkerLoop() {
+  for (;;) {
+    PendingTask next;
+    {
+      std::lock_guard<std::mutex> ql(queueMutex_);
+      if (taskQueue_.empty() || shuttingDown_.load()) {
+        taskQueue_.clear();
+        busy_ = false;
+        break;
+      }
+      next = std::move(taskQueue_.front());
+      taskQueue_.pop_front();
+    }
+    if (!next.pendingStatus.empty()) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      errorMessage_.clear();
+      statusMessage_ = next.pendingStatus;
+      ++stateVersion_;
+    }
+    if (next.fn) {
+      next.fn();
+    }
+    ++stateVersion_;
+  }
+}
+
+void OnlineSession::RunAsync(const std::string& pendingStatus, std::function<void()> task,
+                             bool dropIfBusy) {
   EnsureInitialized();
-  if (busy_.exchange(true)) {
+  if (shuttingDown_.load()) {
     return;
   }
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    errorMessage_.clear();
-    statusMessage_ = pendingStatus;
-    ++stateVersion_;
+  if (dropIfBusy && busy_.load()) {
+    return;
   }
 
-  std::lock_guard<std::mutex> joinLock(workerJoinMutex_);
-  if (worker_.joinable()) {
-    worker_.join();
+  bool needSpawn = false;
+  {
+    std::lock_guard<std::mutex> ql(queueMutex_);
+    if (shuttingDown_.load()) {
+      return;
+    }
+    if (dropIfBusy && (busy_.load() || !taskQueue_.empty())) {
+      return;
+    }
+    taskQueue_.push_back({pendingStatus, std::move(task)});
+    if (!busy_.exchange(true)) {
+      needSpawn = true;
+    }
   }
-  worker_ = std::thread([this, task = std::move(task)]() {
-    task();
-    busy_ = false;
-    ++stateVersion_;
-  });
+
+  if (needSpawn) {
+    std::lock_guard<std::mutex> joinLock(workerJoinMutex_);
+    if (worker_.joinable()) {
+      worker_.join();
+    }
+    worker_ = std::thread([this]() { WorkerLoop(); });
+  }
 }
 
 void OnlineSession::SignInGuestAsync(const std::string& desiredName) {
@@ -191,6 +239,10 @@ void OnlineSession::LoginMemberAsync(const std::string& username, const std::str
 
 void OnlineSession::SignOut() {
   {
+    std::lock_guard<std::mutex> ql(queueMutex_);
+    taskQueue_.clear();
+  }
+  {
     std::lock_guard<std::mutex> joinLock(workerJoinMutex_);
     if (worker_.joinable()) {
       worker_.join();
@@ -207,6 +259,7 @@ void OnlineSession::SignOut() {
   user_ = OnlineUser{};
   rooms_.clear();
   currentRoom_ = OnlineRoom{};
+  remoteControllers_ = {{0, 1}};
   statusMessage_.clear();
   errorMessage_.clear();
   udp_.ClearRemoteEndpoint();
@@ -269,6 +322,7 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
       localSideSelection_ = -1;
       remoteSideSelection_ = 1;
       remoteDeviceType_ = 0;
+      remoteControllers_ = {{0, 1}};
       hasRemoteSideSync_ = false;
       sideSyncDirty_ = false;
       statusMessage_ = "Oda kuruldu! Paylasim Key: " + currentRoom_.roomKey;
@@ -317,6 +371,8 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
           remoteSideSelection_ = launchIsHost_ ? currentRoom_.guestSide : currentRoom_.hostSide;
           remoteDeviceType_ = launchIsHost_ ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
           hasRemoteSideSync_ = false;
+          remoteControllers_ = DecodeControllerList(launchIsHost_ ? currentRoom_.guestControllers
+                                                            : currentRoom_.hostControllers);
           sideSyncDirty_ = false;
           inOnlineMatch_ = true;
           pendingMatchLaunch_ = true;
@@ -326,6 +382,8 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
           localSideSelection_ = iAmHost ? -1 : 1;
           remoteSideSelection_ = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
           remoteDeviceType_ = iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          remoteControllers_ = DecodeControllerList(iAmHost ? currentRoom_.guestControllers
+                                                            : currentRoom_.hostControllers);
           hasRemoteSideSync_ = false;
           sideSyncDirty_ = false;
           statusMessage_ = "Odaya katildiniz: " + currentRoom_.roomName;
@@ -379,6 +437,8 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
           remoteSideSelection_ = launchIsHost_ ? currentRoom_.guestSide : currentRoom_.hostSide;
           remoteDeviceType_ = launchIsHost_ ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
           hasRemoteSideSync_ = false;
+          remoteControllers_ = DecodeControllerList(launchIsHost_ ? currentRoom_.guestControllers
+                                                            : currentRoom_.hostControllers);
           sideSyncDirty_ = false;
           inOnlineMatch_ = true;
           pendingMatchLaunch_ = true;
@@ -388,6 +448,8 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
           localSideSelection_ = iAmHost ? -1 : 1;
           remoteSideSelection_ = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
           remoteDeviceType_ = iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          remoteControllers_ = DecodeControllerList(iAmHost ? currentRoom_.guestControllers
+                                                            : currentRoom_.hostControllers);
           hasRemoteSideSync_ = false;
           sideSyncDirty_ = false;
           statusMessage_ = "Key ile odaya katildiniz: " + currentRoom_.roomKey;
@@ -418,119 +480,159 @@ void OnlineSession::PollCurrentRoomAsync() {
   if (!userCopy.signedIn || roomCopy.roomId.empty())
     return;
 
-  RunAsync(GetStatusMessage(), [this, roomCopy, userCopy]() {
-    OnlineConfig cfg;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      cfg = config_;
-    }
-    FirebaseClient fb(cfg);
-    OnlineRoom latest;
-    std::string err;
-    if (!fb.GetRoom(userCopy, roomCopy.roomId, latest, err)) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      currentRoom_ = OnlineRoom{};
-      udp_.ClearRemoteEndpoint();
-      errorMessage_ = err;
-      return;
-    }
+  RunAsync(
+      "",
+      [this, roomCopy, userCopy]() {
+        OnlineConfig cfg;
+        std::vector<SyncedController> localCtrls;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          cfg = config_;
+          localCtrls = localControllers_;
+        }
+        FirebaseClient fb(cfg);
+        OnlineRoom latest;
+        std::string err;
+        if (!fb.GetRoom(userCopy, roomCopy.roomId, latest, err)) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          currentRoom_ = OnlineRoom{};
+          udp_.ClearRemoteEndpoint();
+          errorMessage_ = err;
+          return;
+        }
 
-    const bool iAmHost = (latest.hostUid == userCopy.uid);
-    const bool pushPendingSide = sideSyncDirty_.load();
-    if (pushPendingSide) {
-      if (iAmHost) {
-        latest.hostSide = localSideSelection_.load();
-        latest.hostDeviceType = localDeviceType_.load();
-      } else {
-        latest.guestSide = localSideSelection_.load();
-        latest.guestDeviceType = localDeviceType_.load();
-      }
-      latest.updatedAtMs = CurrentEpochMs();
-      std::string updErr;
-      if (fb.UpdateRoom(userCopy, latest, updErr)) {
-        sideSyncDirty_ = false;
-      }
-    } else if (iAmHost) {
-      // Refresh host heartbeat if needed + EOS lobbyId once ready
-      const std::string lobbyId = eos_.GetCurrentLobbyId();
-      const int64_t now = CurrentEpochMs();
-      if ((now - lastHeartbeatMs_ > 10000) ||
-          (!lobbyId.empty() && latest.eosLobbyId != lobbyId)) {
-        lastHeartbeatMs_ = now;
-        latest.updatedAtMs = now;
-        if (!lobbyId.empty())
-          latest.eosLobbyId = lobbyId;
-        std::string updErr;
-        fb.UpdateRoom(userCopy, latest, updErr);
-      }
-    }
+        const bool iAmHost = (latest.hostUid == userCopy.uid);
+        const bool pushPendingSide = sideSyncDirty_.load();
+        if (pushPendingSide) {
+          const std::string encoded = EncodeControllerList(localCtrls);
+          if (iAmHost) {
+            latest.hostSide = localSideSelection_.load();
+            latest.hostDeviceType = localDeviceType_.load();
+            latest.hostControllers = encoded;
+          } else {
+            latest.guestSide = localSideSelection_.load();
+            latest.guestDeviceType = localDeviceType_.load();
+            latest.guestControllers = encoded;
+          }
+          latest.updatedAtMs = CurrentEpochMs();
+          std::string updErr;
+          if (fb.UpdateRoom(userCopy, latest, updErr)) {
+            sideSyncDirty_ = false;
+          }
+        } else if (iAmHost) {
+          // Refresh host heartbeat if needed + EOS lobbyId once ready
+          const std::string lobbyId = eos_.GetCurrentLobbyId();
+          const int64_t now = CurrentEpochMs();
+          if ((now - lastHeartbeatMs_ > 10000) ||
+              (!lobbyId.empty() && latest.eosLobbyId != lobbyId)) {
+            lastHeartbeatMs_ = now;
+            latest.updatedAtMs = now;
+            if (!lobbyId.empty())
+              latest.eosLobbyId = lobbyId;
+            std::string updErr;
+            fb.UpdateRoom(userCopy, latest, updErr);
+          }
+        }
 
-    if (latest.status == "closed") {
-      std::lock_guard<std::mutex> lock(mutex_);
-      currentRoom_ = OnlineRoom{};
-      udp_.ClearRemoteEndpoint();
-      errorMessage_ = "Oda kurucu tarafindan kapatildi.";
-      return;
-    }
+        if (latest.status == "closed") {
+          std::lock_guard<std::mutex> lock(mutex_);
+          currentRoom_ = OnlineRoom{};
+          udp_.ClearRemoteEndpoint();
+          errorMessage_ = "Oda kurucu tarafindan kapatildi.";
+          return;
+        }
 
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      const int prevPeerSide = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
-      const int prevPeerDev =
-          iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
-      const int nextPeerSide = iAmHost ? latest.guestSide : latest.hostSide;
-      const int nextPeerDev = iAmHost ? latest.guestDeviceType : latest.hostDeviceType;
-      currentRoom_ = latest;
-      if (!hasRemoteSideSync_.load() || prevPeerSide != nextPeerSide || prevPeerDev != nextPeerDev) {
-        remoteSideSelection_ = nextPeerSide;
-        remoteDeviceType_ = nextPeerDev;
-      }
-      SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
-      if (!iAmHost && latest.status == "in_match" && !inOnlineMatch_.load()) {
-        launchTeam1Id_ = latest.hostTeamId;
-        launchTeam2Id_ = latest.guestTeamId;
-        launchIsHost_ = false;
-        inOnlineMatch_ = true;
-        pendingMatchLaunch_ = true;
-      }
-    }
-  });
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          const int prevPeerSide = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
+          const int prevPeerDev =
+              iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          const std::string prevPeerCtrls =
+              iAmHost ? currentRoom_.guestControllers : currentRoom_.hostControllers;
+          const int nextPeerSide = iAmHost ? latest.guestSide : latest.hostSide;
+          const int nextPeerDev = iAmHost ? latest.guestDeviceType : latest.hostDeviceType;
+          const std::string& nextPeerCtrls =
+              iAmHost ? latest.guestControllers : latest.hostControllers;
+          currentRoom_ = latest;
+          if (!hasRemoteSideSync_.load() || prevPeerSide != nextPeerSide ||
+              prevPeerDev != nextPeerDev || prevPeerCtrls != nextPeerCtrls) {
+            remoteSideSelection_ = nextPeerSide;
+            remoteDeviceType_ = nextPeerDev;
+            auto decoded = DecodeControllerList(nextPeerCtrls);
+            if (decoded.empty() && !(iAmHost ? latest.guestUid.empty() : latest.hostUid.empty())) {
+              decoded.push_back({nextPeerDev, nextPeerSide});
+            }
+            if (!decoded.empty()) {
+              remoteControllers_ = std::move(decoded);
+            }
+          }
+          SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
+          if (latest.status == "in_match" && !inOnlineMatch_.load()) {
+            launchTeam1Id_ = latest.hostTeamId;
+            launchTeam2Id_ = latest.guestTeamId;
+            launchIsHost_ = iAmHost;
+            inOnlineMatch_ = true;
+            pendingMatchLaunch_ = true;
+          }
+        }
+      },
+      true);
 }
 
 void OnlineSession::UpdateMySideAsync(int side, int deviceType) {
-  RunAsync(GetStatusMessage(), [this, side, deviceType]() {
-    OnlineConfig cfg;
-    OnlineUser u;
-    OnlineRoom r;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      cfg = config_;
-      u = user_;
-      r = currentRoom_;
-    }
-    if (!u.signedIn || r.roomId.empty())
-      return;
+  std::vector<SyncedController> ctrls = {{std::clamp(deviceType, 0, 1), std::clamp(side, -1, 1)}};
+  UpdateMyControllersAsync(ctrls);
+}
 
-    FirebaseClient fb(cfg);
-    OnlineRoom latest;
-    std::string err;
-    if (!fb.GetRoom(u, r.roomId, latest, err))
-      return;
+void OnlineSession::UpdateMyControllersAsync(const std::vector<SyncedController>& controllers) {
+  RunAsync(
+      "",
+      [this, controllers]() {
+        OnlineConfig cfg;
+        OnlineUser u;
+        OnlineRoom r;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          cfg = config_;
+          u = user_;
+          r = currentRoom_;
+        }
+        if (!u.signedIn || r.roomId.empty())
+          return;
 
-    if (latest.hostUid == u.uid) {
-      latest.hostSide = std::clamp(side, -1, 1);
-      latest.hostDeviceType = deviceType;
-    } else if (latest.guestUid == u.uid) {
-      latest.guestSide = std::clamp(side, -1, 1);
-      latest.guestDeviceType = deviceType;
-    }
-    latest.updatedAtMs = CurrentEpochMs();
-    if (fb.UpdateRoom(u, latest, err)) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      currentRoom_ = latest;
-      sideSyncDirty_ = false;
-    }
-  });
+        FirebaseClient fb(cfg);
+        OnlineRoom latest;
+        std::string err;
+        if (!fb.GetRoom(u, r.roomId, latest, err))
+          return;
+
+        int primarySide = controllers.empty() ? 0 : std::clamp(controllers[0].side, -1, 1);
+        int primaryDev = controllers.empty() ? 0 : std::clamp(controllers[0].deviceType, 0, 1);
+        for (const auto& c : controllers) {
+          if (c.side != 0) {
+            primarySide = std::clamp(c.side, -1, 1);
+            primaryDev = std::clamp(c.deviceType, 0, 1);
+            break;
+          }
+        }
+        const std::string encoded = EncodeControllerList(controllers);
+        if (latest.hostUid == u.uid) {
+          latest.hostSide = primarySide;
+          latest.hostDeviceType = primaryDev;
+          latest.hostControllers = encoded;
+        } else if (latest.guestUid == u.uid) {
+          latest.guestSide = primarySide;
+          latest.guestDeviceType = primaryDev;
+          latest.guestControllers = encoded;
+        }
+        latest.updatedAtMs = CurrentEpochMs();
+        if (fb.UpdateRoom(u, latest, err)) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          currentRoom_ = latest;
+          sideSyncDirty_ = false;
+        }
+      },
+      true);
 }
 
 void OnlineSession::UpdateMyTeamAsync(int teamId) {
@@ -570,6 +672,263 @@ void OnlineSession::UpdateMyTeamAsync(int teamId) {
       std::lock_guard<std::mutex> lock(mutex_);
       errorMessage_ = err;
     }
+  });
+}
+
+void OnlineSession::SetLoungeReadyAsync(bool ready) {
+  RunAsync(ready ? "Mac baslatma onayi gonderiliyor..." : "Onay geri aliniyor...",
+           [this, ready]() {
+             OnlineConfig cfg;
+             OnlineUser u;
+             OnlineRoom r;
+             {
+               std::lock_guard<std::mutex> lock(mutex_);
+               cfg = config_;
+               u = user_;
+               r = currentRoom_;
+             }
+             if (!u.signedIn || r.roomId.empty())
+               return;
+
+             FirebaseClient fb(cfg);
+             OnlineRoom latest;
+             std::string err;
+             if (!fb.GetRoom(u, r.roomId, latest, err)) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               errorMessage_ = err;
+               return;
+             }
+             if (latest.guestUid.empty()) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               currentRoom_ = latest;
+               errorMessage_ = "Devam etmek icin rakip oyuncunun odaya katilmasi bekleniyor.";
+               return;
+             }
+             if (latest.hostUid == u.uid) {
+               latest.hostLoungeReady = ready;
+             } else if (latest.guestUid == u.uid) {
+               latest.guestLoungeReady = ready;
+             } else {
+               return;
+             }
+
+             if (latest.status == "waiting" && latest.hostLoungeReady && latest.guestLoungeReady) {
+               latest.status = "side_select";
+               latest.hostSideReady = false;
+               latest.guestSideReady = false;
+               latest.hostTeamReady = false;
+               latest.guestTeamReady = false;
+               latest.hostMatchReady = false;
+               latest.guestMatchReady = false;
+             }
+             latest.updatedAtMs = CurrentEpochMs();
+             if (!fb.UpdateRoom(u, latest, err)) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               errorMessage_ = err;
+               return;
+             }
+             {
+               std::lock_guard<std::mutex> lock(mutex_);
+               currentRoom_ = latest;
+               SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
+               errorMessage_.clear();
+               statusMessage_ = (latest.status == "side_select")
+                                    ? "Her iki taraf da onayladi! Taraf secimine geciliyor..."
+                                    : (ready ? "Onayiniz alindi. Rakip onayi bekleniyor..."
+                                             : "Hazirlik onayi geri alindi.");
+             }
+             SendP2PControlPacket(OnlineInputPacket::kTypePhaseSync);
+           });
+}
+
+void OnlineSession::SetSideReadyAsync(bool ready, const std::vector<SyncedController>& controllers) {
+  RunAsync(ready ? "Taraf secimi onaylaniyor..." : "Taraf secimi guncelleniyor...",
+           [this, ready, controllers]() {
+             OnlineConfig cfg;
+             OnlineUser u;
+             OnlineRoom r;
+             {
+               std::lock_guard<std::mutex> lock(mutex_);
+               cfg = config_;
+               u = user_;
+               r = currentRoom_;
+             }
+             if (!u.signedIn || r.roomId.empty())
+               return;
+
+             int primarySide = controllers.empty() ? 0 : std::clamp(controllers[0].side, -1, 1);
+             int primaryDev = controllers.empty() ? 0 : std::clamp(controllers[0].deviceType, 0, 1);
+             for (const auto& c : controllers) {
+               if (c.side != 0) {
+                 primarySide = std::clamp(c.side, -1, 1);
+                 primaryDev = std::clamp(c.deviceType, 0, 1);
+                 break;
+               }
+             }
+             const std::string encoded = EncodeControllerList(controllers);
+
+             FirebaseClient fb(cfg);
+             OnlineRoom latest;
+             std::string err;
+             if (!fb.GetRoom(u, r.roomId, latest, err)) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               errorMessage_ = err;
+               return;
+             }
+             if (latest.hostUid == u.uid) {
+               latest.hostSide = primarySide;
+               latest.hostDeviceType = primaryDev;
+               latest.hostControllers = encoded;
+               latest.hostSideReady = ready;
+             } else if (latest.guestUid == u.uid) {
+               latest.guestSide = primarySide;
+               latest.guestDeviceType = primaryDev;
+               latest.guestControllers = encoded;
+               latest.guestSideReady = ready;
+             } else {
+               return;
+             }
+
+             if (latest.status == "side_select" && latest.hostSideReady && latest.guestSideReady) {
+               latest.status = "team_select";
+             }
+             latest.updatedAtMs = CurrentEpochMs();
+             if (!fb.UpdateRoom(u, latest, err)) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               errorMessage_ = err;
+               return;
+             }
+             {
+               std::lock_guard<std::mutex> lock(mutex_);
+               currentRoom_ = latest;
+               localControllers_ = controllers;
+               sideSyncDirty_ = false;
+               errorMessage_.clear();
+               statusMessage_ = (latest.status == "team_select")
+                                    ? "Taraflar onaylandi! Takim secimine geciliyor..."
+                                    : (ready ? "Taraf secimi onaylandi. Rakip bekleniyor..."
+                                             : "Taraf secimi degistirildi.");
+             }
+             SendP2PControlPacket(OnlineInputPacket::kTypePhaseSync);
+           });
+}
+
+void OnlineSession::SetTeamReadyAsync(int teamId, bool ready) {
+  RunAsync(ready ? "Takim secimi onaylaniyor..." : "Takim secimi guncelleniyor...",
+           [this, teamId, ready]() {
+             OnlineConfig cfg;
+             OnlineUser u;
+             OnlineRoom r;
+             {
+               std::lock_guard<std::mutex> lock(mutex_);
+               cfg = config_;
+               u = user_;
+               r = currentRoom_;
+             }
+             if (!u.signedIn || r.roomId.empty())
+               return;
+
+             FirebaseClient fb(cfg);
+             OnlineRoom latest;
+             std::string err;
+             if (!fb.GetRoom(u, r.roomId, latest, err)) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               errorMessage_ = err;
+               return;
+             }
+             if (latest.hostUid == u.uid) {
+               if (teamId > 0)
+                 latest.hostTeamId = teamId;
+               latest.hostTeamReady = ready;
+             } else if (latest.guestUid == u.uid) {
+               if (teamId > 0)
+                 latest.guestTeamId = teamId;
+               latest.guestTeamReady = ready;
+             } else {
+               return;
+             }
+
+             if (latest.status == "team_select" && latest.hostTeamReady && latest.guestTeamReady) {
+               latest.status = "match_options";
+             }
+             latest.updatedAtMs = CurrentEpochMs();
+             if (!fb.UpdateRoom(u, latest, err)) {
+               std::lock_guard<std::mutex> lock(mutex_);
+               errorMessage_ = err;
+               return;
+             }
+             {
+               std::lock_guard<std::mutex> lock(mutex_);
+               currentRoom_ = latest;
+               errorMessage_.clear();
+               statusMessage_ = (latest.status == "match_options")
+                                    ? "Iki takim da secildi! Mac ekranina geciliyor..."
+                                    : (ready ? "Takiminiz onaylandi. Rakip bekleniyor..."
+                                             : "Takim degistiriliyor...");
+             }
+             SendP2PControlPacket(OnlineInputPacket::kTypePhaseSync);
+           });
+}
+
+void OnlineSession::MarkInOnlineMatch() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (currentRoom_.roomId.empty() || !user_.signedIn)
+    return;
+  SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
+  launchTeam1Id_ = currentRoom_.hostTeamId;
+  launchTeam2Id_ = currentRoom_.guestTeamId;
+  launchIsHost_ = (currentRoom_.hostUid == user_.uid);
+  inOnlineMatch_ = true;
+  pendingMatchLaunch_ = false;
+  if (remoteHid_)
+    remoteHid_->ResetInput();
+  ++stateVersion_;
+}
+
+void OnlineSession::LaunchOnlineMatchNowAsync() {
+  MarkInOnlineMatch();
+  SendP2PControlPacket(OnlineInputPacket::kTypeStartMatch);
+  RunAsync("Mac baslatiliyor...", [this]() {
+    OnlineConfig cfg;
+    OnlineUser u;
+    OnlineRoom r;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      cfg = config_;
+      u = user_;
+      r = currentRoom_;
+    }
+    if (!u.signedIn || r.roomId.empty())
+      return;
+
+    FirebaseClient fb(cfg);
+    OnlineRoom latest;
+    std::string err;
+    if (!fb.GetRoom(u, r.roomId, latest, err)) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      errorMessage_ = err;
+      return;
+    }
+    if (latest.hostUid == u.uid) {
+      latest.hostMatchReady = true;
+    } else if (latest.guestUid == u.uid) {
+      latest.guestMatchReady = true;
+    }
+    latest.status = "in_match";
+    latest.updatedAtMs = CurrentEpochMs();
+    if (!fb.UpdateRoom(u, latest, err)) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      errorMessage_ = err;
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      currentRoom_ = latest;
+      SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
+      errorMessage_.clear();
+      statusMessage_ = "Mac baslatildi!";
+    }
+    SendP2PControlPacket(OnlineInputPacket::kTypeStartMatch, latest.hostTeamId);
   });
 }
 
@@ -655,6 +1014,11 @@ void OnlineSession::LeaveRoomAsync() {
       } else if (r.guestUid == u.uid) {
         r.guestUid.clear();
         r.guestName.clear();
+        r.guestControllers = "0:1";
+        r.guestLoungeReady = false;
+        r.guestSideReady = false;
+        r.guestTeamReady = false;
+        r.guestMatchReady = false;
         r.guestEndpoint.clear();
         r.guestEosPuid.clear();
         r.updatedAtMs = CurrentEpochMs();
@@ -763,24 +1127,45 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       }
     } else if (pkt.type == OnlineInputPacket::kTypeLateJoinSync) {
       SendP2PControlPacket(OnlineInputPacket::kTypeHandshake);
+    } else if (pkt.type == OnlineInputPacket::kTypePhaseSync) {
+      lastPollMs_ = 0;
+      PollCurrentRoomAsync();
+      ++stateVersion_;
     } else if (pkt.type == OnlineInputPacket::kTypeSideSync) {
-      const int rSide = std::clamp((pkt.teamId & 0xF) - 1, -1, 1);
-      const int rDev = (pkt.teamId >> 4) & 0xFF;
+      auto unpacked = UnpackControllersPacket(pkt.teamId);
+      if (unpacked.empty()) {
+        const int rSide = std::clamp((pkt.teamId & 0xF) - 1, -1, 1);
+        const int rDev = (pkt.teamId >> 4) & 0xFF;
+        unpacked.push_back({std::clamp(rDev, 0, 1), rSide});
+      }
+      int rSide = 0;
+      int rDev = unpacked.empty() ? 0 : unpacked[0].deviceType;
+      for (const auto& c : unpacked) {
+        if (c.side != 0) {
+          rSide = c.side;
+          rDev = c.deviceType;
+          break;
+        }
+      }
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        remoteControllers_ = std::move(unpacked);
+      }
       remoteSideSelection_ = rSide;
       remoteDeviceType_ = rDev;
       hasRemoteSideSync_ = true;
       ++stateVersion_;
     } else if (pkt.type == OnlineInputPacket::kTypeStartMatch) {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (!currentRoom_.roomId.empty() && currentRoom_.hostUid != user_.uid &&
-          !inOnlineMatch_.load()) {
+      if (!currentRoom_.roomId.empty() && !inOnlineMatch_.load()) {
         launchTeam1Id_ = currentRoom_.hostTeamId;
         launchTeam2Id_ = currentRoom_.guestTeamId;
-        launchIsHost_ = false;
+        launchIsHost_ = (currentRoom_.hostUid == user_.uid);
         inOnlineMatch_ = true;
         pendingMatchLaunch_ = true;
         if (remoteHid_)
           remoteHid_->ResetInput();
+        ++stateVersion_;
       }
     } else if (pkt.type == OnlineInputPacket::kTypeInput) {
       if (remoteHid_) {
@@ -798,7 +1183,7 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
     hasPeer = !currentRoom_.guestUid.empty();
   }
   if (inLounge) {
-    if (now - lastPollMs_ >= 2000) {
+    if (now - lastPollMs_ >= 1000) {
       lastPollMs_ = now;
       PollCurrentRoomAsync();
     }
@@ -916,6 +1301,14 @@ void OnlineSession::OnMatchEnded() {
       std::string err;
       if (fb.GetRoom(u, r.roomId, latest, err)) {
         latest.status = "waiting";
+        latest.hostLoungeReady = false;
+        latest.guestLoungeReady = false;
+        latest.hostSideReady = false;
+        latest.guestSideReady = false;
+        latest.hostTeamReady = false;
+        latest.guestTeamReady = false;
+        latest.hostMatchReady = false;
+        latest.guestMatchReady = false;
         latest.updatedAtMs = CurrentEpochMs();
         if (fb.UpdateRoom(u, latest, err)) {
           std::lock_guard<std::mutex> lock(mutex_);
@@ -999,16 +1392,59 @@ void OnlineSession::SetLocalSideSelection(int side) {
 }
 
 void OnlineSession::PublishLocalSideSelection(int side, int deviceType) {
-  const int clampedSide = std::clamp(side, -1, 1);
-  const int clampedDev = std::clamp(deviceType, 0, 1);
-  localSideSelection_ = clampedSide;
-  localDeviceType_ = clampedDev;
+  PublishLocalControllers({{std::clamp(deviceType, 0, 1), std::clamp(side, -1, 1)}});
+}
+
+void OnlineSession::PublishLocalControllers(const std::vector<SyncedController>& controllers) {
+  std::vector<SyncedController> sanitized = controllers;
+  for (auto& c : sanitized) {
+    c.deviceType = std::clamp(c.deviceType, 0, 1);
+    c.side = std::clamp(c.side, -1, 1);
+  }
+  if (sanitized.size() > 4)
+    sanitized.resize(4);
+
+  int primarySide = sanitized.empty() ? 0 : sanitized[0].side;
+  int primaryDev = sanitized.empty() ? 0 : sanitized[0].deviceType;
+  for (const auto& c : sanitized) {
+    if (c.side != 0) {
+      primarySide = c.side;
+      primaryDev = c.deviceType;
+      break;
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    localControllers_ = sanitized;
+  }
+  localSideSelection_ = primarySide;
+  localDeviceType_ = primaryDev;
   sideSyncDirty_ = true;
   ++stateVersion_;
 
-  const int32_t packed = (clampedSide + 1) | ((clampedDev & 0xFF) << 4);
+  const int32_t packed = PackControllersPacket(sanitized);
   SendP2PControlPacket(OnlineInputPacket::kTypeSideSync, packed);
-  UpdateMySideAsync(clampedSide, clampedDev);
+  UpdateMyControllersAsync(sanitized);
+}
+
+std::vector<SyncedController> OnlineSession::GetRemoteControllers() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (hasRemoteSideSync_.load() && !remoteControllers_.empty()) {
+    return remoteControllers_;
+  }
+  if (!currentRoom_.roomId.empty() && user_.signedIn) {
+    const bool iAmHost = (currentRoom_.hostUid == user_.uid);
+    const std::string& enc = iAmHost ? currentRoom_.guestControllers : currentRoom_.hostControllers;
+    auto list = DecodeControllerList(enc);
+    if (!list.empty())
+      return list;
+    const bool peerPresent = iAmHost ? !currentRoom_.guestUid.empty() : !currentRoom_.hostUid.empty();
+    if (peerPresent) {
+      return {{iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType,
+               iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide}};
+    }
+  }
+  return remoteControllers_;
 }
 
 void OnlineSession::SetLocalControllerIndex(int index) {

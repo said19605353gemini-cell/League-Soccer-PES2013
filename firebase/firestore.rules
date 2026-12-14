@@ -35,15 +35,29 @@ rules_version = '2';
 //   - hostUid: string (1..128) [immutable]
 //   - hostName: string (1..32)
 //   - hostTeamId: int (0..100000)
+//   - hostSide: int (-1..1)
+//   - hostDeviceType: int (0..1)
+//   - hostControllers: string (0..96)
+//   - hostLoungeReady: bool
+//   - hostSideReady: bool
+//   - hostTeamReady: bool
+//   - hostMatchReady: bool
 //   - hostEndpoint: string (0..64)
 //   - hostEosPuid: string (0..128)
 //   - eosLobbyId: string (0..128)
 //   - guestUid: string (0..128)
 //   - guestName: string (0..32)
 //   - guestTeamId: int (0..100000)
+//   - guestSide: int (-1..1)
+//   - guestDeviceType: int (0..1)
+//   - guestControllers: string (0..96)
+//   - guestLoungeReady: bool
+//   - guestSideReady: bool
+//   - guestTeamReady: bool
+//   - guestMatchReady: bool
 //   - guestEndpoint: string (0..64)
 //   - guestEosPuid: string (0..128)
-//   - status: string ("waiting" | "in_match" | "closed")
+//   - status: string ("waiting" | "side_select" | "team_select" | "match_options" | "in_match" | "closed")
 //   - createdAt: int (epoch ms) [immutable]
 //   - updatedAt: int (epoch ms)
 //
@@ -105,8 +119,12 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'roomId', 'roomKey', 'roomName', 'version',
                'hasPassword', 'passwordHash',
-               'hostUid', 'hostName', 'hostTeamId', 'hostEndpoint', 'hostEosPuid', 'eosLobbyId',
-               'guestUid', 'guestName', 'guestTeamId', 'guestEndpoint', 'guestEosPuid',
+               'hostUid', 'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
+               'hostControllers', 'hostLoungeReady', 'hostSideReady', 'hostTeamReady',
+               'hostMatchReady', 'hostEndpoint', 'hostEosPuid', 'eosLobbyId',
+               'guestUid', 'guestName', 'guestTeamId', 'guestSide', 'guestDeviceType',
+               'guestControllers', 'guestLoungeReady', 'guestSideReady', 'guestTeamReady',
+               'guestMatchReady', 'guestEndpoint', 'guestEosPuid',
                'status', 'createdAt', 'updatedAt'
              ]) &&
              isValidString(d.roomId, 1, 64) &&
@@ -118,17 +136,42 @@ service cloud.firestore {
              isValidString(d.hostUid, 1, 128) &&
              isValidString(d.hostName, 1, 32) &&
              d.hostTeamId is int && d.hostTeamId >= 0 && d.hostTeamId <= 100000 &&
+             d.hostSide is int && d.hostSide >= -1 && d.hostSide <= 1 &&
+             d.hostDeviceType is int && d.hostDeviceType >= 0 && d.hostDeviceType <= 1 &&
+             isValidString(d.hostControllers, 0, 96) &&
+             d.hostLoungeReady is bool &&
+             d.hostSideReady is bool &&
+             d.hostTeamReady is bool &&
+             d.hostMatchReady is bool &&
              isValidString(d.hostEndpoint, 0, 64) &&
              isValidString(d.hostEosPuid, 0, 128) &&
              isValidString(d.eosLobbyId, 0, 128) &&
              isValidString(d.guestUid, 0, 128) &&
              isValidString(d.guestName, 0, 32) &&
              d.guestTeamId is int && d.guestTeamId >= 0 && d.guestTeamId <= 100000 &&
+             d.guestSide is int && d.guestSide >= -1 && d.guestSide <= 1 &&
+             d.guestDeviceType is int && d.guestDeviceType >= 0 && d.guestDeviceType <= 1 &&
+             isValidString(d.guestControllers, 0, 96) &&
+             d.guestLoungeReady is bool &&
+             d.guestSideReady is bool &&
+             d.guestTeamReady is bool &&
+             d.guestMatchReady is bool &&
              isValidString(d.guestEndpoint, 0, 64) &&
              isValidString(d.guestEosPuid, 0, 128) &&
-             (d.status == 'waiting' || d.status == 'in_match' || d.status == 'closed') &&
+             (d.status in ['waiting', 'side_select', 'team_select', 'match_options', 'in_match', 'closed']) &&
              d.createdAt is int && d.createdAt >= 0 &&
              d.updatedAt is int && d.updatedAt >= 0;
+    }
+
+    function isValidGuestStatusTransition(cur, next) {
+      return next.status == cur.status ||
+             (cur.status == 'waiting' && next.status == 'side_select' &&
+              next.hostLoungeReady == true && next.guestLoungeReady == true) ||
+             (cur.status == 'side_select' && next.status == 'team_select' &&
+              next.hostSideReady == true && next.guestSideReady == true) ||
+             (cur.status == 'team_select' && next.status == 'match_options' &&
+              next.hostTeamReady == true && next.guestTeamReady == true) ||
+             (cur.status == 'match_options' && next.status == 'in_match');
     }
 
     // ---------------------------------------------------------------
@@ -174,7 +217,9 @@ service cloud.firestore {
                            request.resource.data.guestUid == request.auth.uid &&
                            areImmutableFieldsUnchanged([
                              'roomName', 'hasPassword', 'passwordHash',
-                             'hostName', 'hostTeamId', 'hostEndpoint',
+                             'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
+                             'hostControllers', 'hostLoungeReady', 'hostSideReady',
+                             'hostTeamReady', 'hostMatchReady', 'hostEndpoint',
                              'hostEosPuid', 'eosLobbyId', 'status'
                            ])
                          ) ||
@@ -182,9 +227,12 @@ service cloud.firestore {
                            resource.data.guestUid == request.auth.uid &&
                            areImmutableFieldsUnchanged([
                              'roomName', 'hasPassword', 'passwordHash',
-                             'hostName', 'hostTeamId', 'hostEndpoint',
-                             'hostEosPuid', 'eosLobbyId', 'status'
-                           ])
+                             'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
+                             'hostControllers', 'hostLoungeReady', 'hostSideReady',
+                             'hostTeamReady', 'hostMatchReady', 'hostEndpoint',
+                             'hostEosPuid', 'eosLobbyId'
+                           ]) &&
+                           isValidGuestStatusTransition(resource.data, request.resource.data)
                          )
                        );
       allow delete: if isAuthenticated() && resource.data.hostUid == request.auth.uid;

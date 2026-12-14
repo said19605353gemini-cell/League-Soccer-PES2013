@@ -229,3 +229,60 @@ TEST(OnlineTest, SideSyncPacketRoundTripPreservesSideAndDeviceType) {
     }
   }
 }
+
+TEST(OnlineTest, ControllerListEncodeDecodeRoundTrip) {
+  EXPECT_EQ(online::EncodeControllerList({}), "");
+  EXPECT_TRUE(online::DecodeControllerList("").empty());
+
+  std::vector<online::SyncedController> input = {{0, -1}, {1, 0}, {1, 1}};
+  const std::string enc = online::EncodeControllerList(input);
+  EXPECT_EQ(enc, "0:-1;1:0;1:1");
+  const auto dec = online::DecodeControllerList(enc);
+  ASSERT_EQ(dec.size(), 3u);
+  EXPECT_EQ(dec, input);
+
+  // Clamping and malformed tokens
+  const auto weird = online::DecodeControllerList("9:9;bad;-3:-5;1:0");
+  ASSERT_EQ(weird.size(), 3u);
+  EXPECT_EQ(weird[0].deviceType, 1);
+  EXPECT_EQ(weird[0].side, 1);
+  EXPECT_EQ(weird[1].deviceType, 0);
+  EXPECT_EQ(weird[1].side, -1);
+  EXPECT_EQ(weird[2].deviceType, 1);
+  EXPECT_EQ(weird[2].side, 0);
+}
+
+TEST(OnlineTest, ControllerPacketPackUnpackRoundTrip) {
+  std::vector<online::SyncedController> list = {{0, -1}, {1, 0}, {1, 1}, {0, 1}};
+  const int32_t packed = online::PackControllersPacket(list);
+  const auto unpacked = online::UnpackControllersPacket(packed);
+  ASSERT_EQ(unpacked.size(), 4u);
+  EXPECT_EQ(unpacked, list);
+
+  online::OnlineInputPacket tx;
+  tx.type = online::OnlineInputPacket::kTypePhaseSync;
+  tx.sequence = 55;
+  tx.teamId = packed;
+  std::vector<uint8_t> bytes;
+  online::SerializePacket(tx, bytes);
+
+  online::OnlineInputPacket rx;
+  ASSERT_TRUE(online::DeserializePacket(bytes.data(), bytes.size(), rx));
+  EXPECT_EQ(rx.type, online::OnlineInputPacket::kTypePhaseSync);
+  EXPECT_EQ(online::UnpackControllersPacket(rx.teamId), list);
+}
+
+TEST(OnlineTest, OnlineRoomDefaultReadyFlagsAreFalse) {
+  online::OnlineRoom r;
+  EXPECT_EQ(r.status, "waiting");
+  EXPECT_EQ(r.hostControllers, "0:-1");
+  EXPECT_EQ(r.guestControllers, "0:1");
+  EXPECT_FALSE(r.hostLoungeReady);
+  EXPECT_FALSE(r.guestLoungeReady);
+  EXPECT_FALSE(r.hostSideReady);
+  EXPECT_FALSE(r.guestSideReady);
+  EXPECT_FALSE(r.hostTeamReady);
+  EXPECT_FALSE(r.guestTeamReady);
+  EXPECT_FALSE(r.hostMatchReady);
+  EXPECT_FALSE(r.guestMatchReady);
+}

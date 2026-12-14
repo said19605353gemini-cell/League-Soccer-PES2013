@@ -19,6 +19,9 @@ public:
   virtual ~ControllerSelectPage();
 
   void ConfirmSelection();
+  void AdvanceToTeamSelect();
+  std::vector<online::SyncedController> BuildLocalControllerList() const;
+  float ComputeRowStep() const;
   void SetImagePositions();
   void PublishLocalChoiceIfChanged(bool force = false);
   void SyncRemoteVisual();
@@ -29,19 +32,22 @@ public:
   virtual void ProcessWindowingEvent(WindowingEvent* event);
 
 protected:
+  static constexpr int kMaxRemoteVisuals = 4;
+
   std::vector<SideSelection> sides;
   std::vector<Gui2Caption*> localControllerLabels;
-  Gui2Image* remoteControllerImage = nullptr;
-  Gui2Caption* remoteControllerLabel = nullptr;
+  std::vector<Gui2Image*> remoteControllerImages;
+  std::vector<Gui2Caption*> remoteControllerLabels;
+  std::vector<online::SyncedController> lastRenderedRemote;
+  std::vector<online::SyncedController> lastPublishedControllers;
+  Gui2Caption* onlineStatusCaption = nullptr;
+  Gui2Button* continueBtn = nullptr;
   std::vector<unsigned long> delay;
   bool inGame;
   bool onlineFlow = false;
+  bool localSideConfirmed = false;
   bool autoAssignedPlayerOne = false;
   bool prevMouseDown = false;
-  int lastPublishedSide = 99;
-  int lastPublishedDeviceType = -1;
-  int lastRenderedRemoteSide = 99;
-  int lastRenderedRemoteDevType = -1;
   unsigned long lastOnlineSync_ms = 0;
   unsigned long lastOnlinePoll_ms = 0;
   uint64_t lastOnlineStateVer = 0;

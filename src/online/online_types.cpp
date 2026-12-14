@@ -131,6 +131,68 @@ bool DeserializePacket(const uint8_t* data, size_t len, OnlineInputPacket& outPk
   return true;
 }
 
+std::string EncodeControllerList(const std::vector<SyncedController>& list) {
+  std::string out;
+  const size_t limit = std::min<size_t>(list.size(), 4);
+  for (size_t i = 0; i < limit; ++i) {
+    if (!out.empty())
+      out.push_back(';');
+    const int dev = std::clamp(list[i].deviceType, 0, 1);
+    const int side = std::clamp(list[i].side, -1, 1);
+    out += std::to_string(dev) + ":" + std::to_string(side);
+  }
+  return out;
+}
+
+std::vector<SyncedController> DecodeControllerList(const std::string& encoded) {
+  std::vector<SyncedController> out;
+  if (encoded.empty())
+    return out;
+  std::stringstream ss(encoded);
+  std::string item;
+  while (std::getline(ss, item, ';') && out.size() < 4) {
+    const size_t colon = item.find(':');
+    if (colon == std::string::npos || colon == 0 || colon + 1 >= item.size())
+      continue;
+    try {
+      const int dev = std::clamp(std::stoi(item.substr(0, colon)), 0, 1);
+      const int side = std::clamp(std::stoi(item.substr(colon + 1)), -1, 1);
+      out.push_back({dev, side});
+    } catch (...) {
+      continue;
+    }
+  }
+  return out;
+}
+
+int32_t PackControllersPacket(const std::vector<SyncedController>& list) {
+  const size_t count = std::min<size_t>(list.size(), 4);
+  uint32_t packed = static_cast<uint32_t>((count & 0xFu) << 24);
+  for (size_t i = 0; i < count; ++i) {
+    const uint32_t dev = static_cast<uint32_t>(std::clamp(list[i].deviceType, 0, 1)) & 0x1u;
+    const uint32_t sideCode = static_cast<uint32_t>(std::clamp(list[i].side, -1, 1) + 1) & 0x3u;
+    const uint32_t nibble = dev | (sideCode << 1) | 0x8u;
+    packed |= (nibble << (i * 4));
+  }
+  return static_cast<int32_t>(packed);
+}
+
+std::vector<SyncedController> UnpackControllersPacket(int32_t packedVal) {
+  const uint32_t packed = static_cast<uint32_t>(packedVal);
+  const size_t count = std::min<size_t>((packed >> 24) & 0xFu, 4);
+  std::vector<SyncedController> out;
+  out.reserve(count);
+  for (size_t i = 0; i < count; ++i) {
+    const uint32_t nibble = (packed >> (i * 4)) & 0xFu;
+    if ((nibble & 0x8u) == 0)
+      continue;
+    const int dev = static_cast<int>(nibble & 0x1u);
+    const int side = std::clamp(static_cast<int>((nibble >> 1) & 0x3u) - 1, -1, 1);
+    out.push_back({dev, side});
+  }
+  return out;
+}
+
 std::string HashRoomPassword(const std::string& roomKey, const std::string& password) {
   if (password.empty()) {
     return "";

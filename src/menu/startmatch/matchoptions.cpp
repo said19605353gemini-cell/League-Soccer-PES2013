@@ -135,7 +135,14 @@ MatchOptionsPage::MatchOptionsPage(Gui2WindowManager* windowManager, const Gui2P
   isSelectable = true;
   onlineFlow = pageData.properties->GetBool("isOnline");
   if (onlineFlow) {
-    lastOnlineStateVersion = online::OnlineSession::GetInstance().GetStateVersion();
+    auto& sess = online::OnlineSession::GetInstance();
+    const auto rm = sess.GetCurrentRoom();
+    if (rm.hostTeamId > 0 && rm.guestTeamId > 0) {
+      GetMenuTask()->SetTeamIDs(std::to_string(rm.hostTeamId), std::to_string(rm.guestTeamId));
+    }
+    homeReady = rm.hostMatchReady;
+    awayReady = rm.guestMatchReady;
+    lastOnlineStateVersion = sess.GetStateVersion();
     lastOnlinePoll_ms = EnvironmentManager::GetInstance().GetTime_ms();
   }
 
@@ -238,6 +245,18 @@ void MatchOptionsPage::RenderCanvas() {
     pes13::ClearSurface(dst, 6, 12, 24, 255);
     pes13::BlitImage(dst, "media/menu/backgrounds/stadium01.png", {0, 0, W, H}, false, 255);
     pes13::DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx);
+    if (onlineFlow) {
+      pes13::DrawBevelPill(
+          dst,
+          {static_cast<int>(W * 0.30f), static_cast<int>(H * 0.032f),
+           static_cast<int>(W * 0.44f), static_cast<int>(H * 0.048f)},
+          {16, 44, 86, 232}, {8, 22, 48, 240}, {0, 198, 255, 235}, 1);
+      pes13::DrawTextUTF8(dst, font,
+                          "ONLINE MAC HAZIRLIGI - BASLAMA VURUSU ile iki oyuncu da maca girer",
+                          static_cast<int>(W * 0.52f), static_cast<int>(H * 0.040f),
+                          std::max(10, static_cast<int>(H * 0.020f)),
+                          {215, 242, 255, 250}, static_cast<int>(W * 0.41f), true, true);
+    }
 
     // 1. Left Home & Right Away Contoured Full-Body Players wearing selected REAL club kits
     const int homeSkin =
@@ -705,19 +724,35 @@ void MatchOptionsPage::Process() {
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
     const unsigned long pollNow_ms = EnvironmentManager::GetInstance().GetTime_ms();
-    if (pollNow_ms >= lastOnlinePoll_ms + 1800) {
+    if (pollNow_ms >= lastOnlinePoll_ms + 800) {
       lastOnlinePoll_ms = pollNow_ms;
       sess.PollCurrentRoomAsync();
+    }
+    int t1 = 0;
+    int t2 = 0;
+    bool isH = false;
+    const bool p2pTriggered = sess.ConsumePendingMatchLaunch(t1, t2, isH);
+    const auto rm = sess.GetCurrentRoom();
+    if (rm.roomId.empty() && !p2pTriggered) {
+      GetMenuTask()->ClearPreMatchTeamData();
+      GoBack();
+      return;
+    }
+    if (p2pTriggered || rm.status == "in_match") {
+      if (rm.hostTeamId > 0 && rm.guestTeamId > 0) {
+        GetMenuTask()->SetTeamIDs(std::to_string(rm.hostTeamId), std::to_string(rm.guestTeamId));
+      }
+      sess.MarkInOnlineMatch();
+      GoLoadingMatchPage();
+      return;
     }
     const uint64_t ver = sess.GetStateVersion();
     if (ver != lastOnlineStateVersion) {
       lastOnlineStateVersion = ver;
-      const auto rm = sess.GetCurrentRoom();
-      const int mySide = (sess.GetLocalSideSelection() == 1) ? 1 : 0;
       const std::string curH = std::to_string(GetMenuTask()->GetTeamID(0));
       const std::string curA = std::to_string(GetMenuTask()->GetTeamID(1));
-      const std::string nextH = (mySide == 0 || rm.hostTeamId <= 0) ? curH : std::to_string(rm.hostTeamId);
-      const std::string nextA = (mySide == 1 || rm.guestTeamId <= 0) ? curA : std::to_string(rm.guestTeamId);
+      const std::string nextH = (rm.hostTeamId <= 0) ? curH : std::to_string(rm.hostTeamId);
+      const std::string nextA = (rm.guestTeamId <= 0) ? curA : std::to_string(rm.guestTeamId);
       if (nextH != curH || nextA != curA) {
         GetMenuTask()->SetTeamIDs(nextH, nextA);
         homeLeagueName = QueryLeagueNameForTeam(GetMenuTask()->GetTeamID(0));
@@ -957,6 +992,14 @@ void MatchOptionsPage::ProcessWindowingEvent(WindowingEvent* event) {
 }
 
 void MatchOptionsPage::GoLoadingMatchPage() {
+  if (onlineFlow) {
+    auto& sess = online::OnlineSession::GetInstance();
+    if (sess.GetCurrentRoom().status == "in_match") {
+      sess.MarkInOnlineMatch();
+    } else {
+      sess.LaunchOnlineMatchNowAsync();
+    }
+  }
   SaveOptionsToConfig();
   this->Exit();
   Properties properties;
