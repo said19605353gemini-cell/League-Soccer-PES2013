@@ -107,24 +107,20 @@ protected:
   std::list<T> values;
 };
 
-#ifdef WIN32
-// (c) Andreas Masur
+// Cross-platform high-resolution timer
 class CPrecisionTimer {
-  LARGE_INTEGER lFreq, lStart;
+  std::chrono::steady_clock::time_point tStart;
 
 public:
-  CPrecisionTimer() { QueryPerformanceFrequency(&lFreq); }
+  CPrecisionTimer() : tStart(std::chrono::steady_clock::now()) {}
 
-  inline void Start() { QueryPerformanceCounter(&lStart); }
+  inline void Start() { tStart = std::chrono::steady_clock::now(); }
 
   inline double Stop() {
-    // Return duration in seconds...
-    LARGE_INTEGER lEnd;
-    QueryPerformanceCounter(&lEnd);
-    return (double(lEnd.QuadPart - lStart.QuadPart) / lFreq.QuadPart);
+    const auto tEnd = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(tEnd - tStart).count();
   }
 };
-#endif
 
 }  // namespace blunted
 

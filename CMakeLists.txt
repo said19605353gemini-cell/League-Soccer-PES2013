@@ -29,17 +29,15 @@ else()
   set(_GF_DEFAULT_CURL OFF)
 endif()
 option(GAMEPLAYFOOTBALL_USE_CURL "Enable libcurl HTTPS client (Linux default; Win/Mac/Android/Web use native OS HTTP)." ${_GF_DEFAULT_CURL})
-option(GAMEPLAYFOOTBALL_USE_EOS_SDK "Enable legacy Windows-only Epic Online Services SDK." OFF)
 set(GAMEPLAYFOOTBALL_WEB_ASSETS_DIR "" CACHE PATH "Staged web assets dir for Emscripten preload")
 if(EMSCRIPTEN)
   set(GAMEPLAYFOOTBALL_USE_CURL OFF CACHE BOOL "Emscripten uses emscripten_fetch" FORCE)
   set(GAMEPLAYFOOTBALL_USE_WEBRTC OFF CACHE BOOL "Emscripten uses browser RTCPeerConnection" FORCE)
-  set(GAMEPLAYFOOTBALL_USE_EOS_SDK OFF CACHE BOOL "EOS disabled on WebAssembly" FORCE)
   set(BUILD_TESTING OFF CACHE BOOL "Disable CTest binaries under Emscripten" FORCE)
-  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -pthread -sUSE_ZLIB=1")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread -sUSE_ZLIB=1")
-  add_compile_options(-pthread -sUSE_ZLIB=1)
-  add_link_options(-pthread -sUSE_ZLIB=1)
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -pthread")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread")
+  add_compile_options(-pthread)
+  add_link_options(-pthread)
 endif()
 if(MSVC AND (GAMEPLAYFOOTBALL_STATIC_CRT OR VCPKG_TARGET_TRIPLET MATCHES "static"))
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -104,6 +102,19 @@ elseif(UNIX)
 endif()
 add_library(SQLite::SQLite3 ALIAS gf_sqlite3)
 set(SQLite3_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/third_party/sqlite3")
+
+# Embedded single-file miniz compression library (zero external zlib package)
+add_library(gf_miniz STATIC
+  "${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.c"
+  "${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.h"
+)
+target_include_directories(gf_miniz PUBLIC "${PROJECT_SOURCE_DIR}/third_party/miniz")
+if(MSVC)
+  target_compile_options(gf_miniz PRIVATE /W0)
+else()
+  target_compile_options(gf_miniz PRIVATE -w)
+endif()
+set(MINIZ_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/third_party/miniz")
 
 set(GF_BOOST_INCLUDE_DIRS "")
 set(GF_SDL3_TARGET "")
@@ -171,7 +182,6 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     set(GF_GLAD_TARGET "")
     set(GLAD_INCLUDE_DIR "")
     set(GF_OPENGL_TARGET "")
-    set(ZLIB_INCLUDE_DIRS "")
     include(FetchContent)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -195,7 +205,6 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       set(GF_GLAD_TARGET "")
     endif()
     find_package(SDL3 CONFIG REQUIRED)
-    find_package(ZLIB REQUIRED)
 
     gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
     if(ANDROID)
@@ -225,7 +234,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       unset(SDL3_INCLUDE_DIR CACHE)
     endif()
     find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h
-      PATHS "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" ${ZLIB_INCLUDE_DIRS}
+      PATHS "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include"
       NO_CMAKE_FIND_ROOT_PATH
     )
     if(NOT SDL3_INCLUDE_DIR)
@@ -236,7 +245,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
         unset(GLAD_INCLUDE_DIR CACHE)
       endif()
       find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h
-        PATHS "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" ${ZLIB_INCLUDE_DIRS}
+        PATHS "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include"
         NO_CMAKE_FIND_ROOT_PATH
       )
       if(NOT GLAD_INCLUDE_DIR)
@@ -296,7 +305,7 @@ function(gf_target_includes tgt)
     ${MINIAUDIO_INCLUDE_DIR}
     ${SOKOL_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
-    ${ZLIB_INCLUDE_DIRS}
+    ${MINIZ_INCLUDE_DIRS}
   )
 endfunction()
 
@@ -316,40 +325,7 @@ target_include_directories(gf_ballphysicslib PUBLIC
   ${PROJECT_SOURCE_DIR}/src
 )
 
-set(EOS_SDK_ROOT "C:/Users/SaidNurs/.gemini/antigravity/scratch/EOS-SDK-61032899-Release-v1.20.1.2/SDK"
-  CACHE PATH "Path to Epic Online Services SDK directory")
-set(GF_HAS_EOS_SDK FALSE)
-if(GAMEPLAYFOOTBALL_USE_EOS_SDK AND
-   WIN32 AND
-   CMAKE_SIZEOF_VOID_P EQUAL 8 AND
-   EXISTS "${EOS_SDK_ROOT}/Include/eos_sdk.h" AND
-   EXISTS "${EOS_SDK_ROOT}/Lib/EOSSDK-Win64-Shipping.lib" AND
-   EXISTS "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll")
-  set(GF_HAS_EOS_SDK TRUE)
-  message(STATUS "Epic Online Services SDK found at ${EOS_SDK_ROOT}")
-else()
-  message(STATUS "Online backend: Cross-platform WebRTC (libdatachannel) + Firebase REST (libcurl)")
-endif()
-
-set(GF_EOS_REDIST_DLLS "")
-if(GF_HAS_EOS_SDK AND MSVC)
-  if(EXISTS "${EOS_SDK_ROOT}/Bin/x64/xaudio2_9redist.dll")
-    list(APPEND GF_EOS_REDIST_DLLS "${EOS_SDK_ROOT}/Bin/x64/xaudio2_9redist.dll")
-  endif()
-  file(GLOB _gf_vc_redist_dirs
-    "C:/Program Files/Microsoft Visual Studio/2022/*/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT"
-    "C:/Program Files (x86)/Microsoft Visual Studio/2022/*/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT"
-  )
-  if(_gf_vc_redist_dirs)
-    list(SORT _gf_vc_redist_dirs ORDER DESCENDING)
-    list(GET _gf_vc_redist_dirs 0 _gf_vc_redist_dir)
-    foreach(_gf_crt_dll IN ITEMS msvcp140.dll vcruntime140.dll vcruntime140_1.dll)
-      if(EXISTS "${_gf_vc_redist_dir}/${_gf_crt_dll}")
-        list(APPEND GF_EOS_REDIST_DLLS "${_gf_vc_redist_dir}/${_gf_crt_dll}")
-      endif()
-    endforeach()
-  endif()
-endif()
+message(STATUS "Online backend: Cross-platform WebRTC + Native HTTP + WebSocket Signaling")
 
 add_library(gf_basisu STATIC
   "${PROJECT_SOURCE_DIR}/third_party/basisu/basisu_transcoder.cpp"
@@ -406,11 +382,6 @@ if(WIN32)
 endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(onlinelib PUBLIC pthread)
-endif()
-if(GF_HAS_EOS_SDK)
-  target_compile_definitions(onlinelib PUBLIC GF_USE_EOS_SDK=1)
-  target_include_directories(onlinelib PRIVATE "${EOS_SDK_ROOT}/Include")
-  target_link_libraries(onlinelib PUBLIC "${EOS_SDK_ROOT}/Lib/EOSSDK-Win64-Shipping.lib")
 endif()
 
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
@@ -480,7 +451,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   gf_target_includes(blunted2)
   target_link_libraries(blunted2 PUBLIC
     gf_basisu
-    $<$<NOT:$<BOOL:${EMSCRIPTEN}>>:ZLIB::ZLIB>
+    gf_miniz
     ${GF_SDL3_TARGET}
     ${GF_GLAD_TARGET}
   )
@@ -503,7 +474,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   gf_target_includes(datalib)
 
   set(LIBRARIES gamelib hidlib menulib datalib leaguelib onlinelib blunted2
-     SQLite::SQLite3 $<$<NOT:$<BOOL:${EMSCRIPTEN}>>:ZLIB::ZLIB> ${GF_SDL3_TARGET} ${GF_GLAD_TARGET})
+     SQLite::SQLite3 gf_miniz ${GF_SDL3_TARGET} ${GF_GLAD_TARGET})
   if(GF_OPENGL_TARGET)
     list(APPEND LIBRARIES ${GF_OPENGL_TARGET})
   elseif(OPENGL_LIBRARIES)
@@ -535,7 +506,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     ${MINIAUDIO_INCLUDE_DIR}
     ${SOKOL_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
-    ${ZLIB_INCLUDE_DIRS}
+    ${MINIZ_INCLUDE_DIRS}
   )
   
   if(APPLE)
@@ -556,7 +527,6 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       "-sFULL_ES3=1"
       "-sMIN_WEBGL_VERSION=2"
       "-sMAX_WEBGL_VERSION=2"
-      "-sUSE_ZLIB=1"
       "-sFETCH=1"
       "-sLZ4=1"
       "-sEXPORTED_RUNTIME_METHODS=[\"ccall\",\"cwrap\",\"UTF8ToString\",\"stringToUTF8\",\"lengthBytesUTF8\",\"HEAPU8\"]"
@@ -624,26 +594,6 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       COMMENT "Copying runtime DLLs beside gameplayfootball"
     )
   endif()
-  if(GF_HAS_EOS_SDK)
-    if(MSVC)
-      target_link_libraries(gameplayfootball PRIVATE delayimp.lib)
-      target_link_options(gameplayfootball PRIVATE "/DELAYLOAD:EOSSDK-Win64-Shipping.dll")
-    endif()
-    add_custom_command(TARGET gameplayfootball POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll"
-        $<TARGET_FILE_DIR:gameplayfootball>/EOSSDK-Win64-Shipping.dll
-      COMMENT "Copying EOSSDK-Win64-Shipping.dll beside gameplayfootball"
-    )
-    foreach(_gf_eos_dep IN LISTS GF_EOS_REDIST_DLLS)
-      get_filename_component(_gf_eos_dep_name "${_gf_eos_dep}" NAME)
-      add_custom_command(TARGET gameplayfootball POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          "${_gf_eos_dep}"
-          "$<TARGET_FILE_DIR:gameplayfootball>/${_gf_eos_dep_name}"
-      )
-    endforeach()
-  endif()
 
   # Standard install targets for packaging and distribution
   install(TARGETS gameplayfootball
@@ -672,7 +622,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     )
     target_include_directories(config PRIVATE
       ${PROJECT_SOURCE_DIR}/src
-      ${ZLIB_INCLUDE_DIRS}
+      ${MINIZ_INCLUDE_DIRS}
       ${SDL3_INCLUDE_DIR}
     )
     target_compile_definitions(config PRIVATE
@@ -682,7 +632,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     )
     target_link_libraries(config PRIVATE
       gf_mathlib
-      ZLIB::ZLIB
+      gf_miniz
       ${GF_SDL3_TARGET}
       comctl32
       msimg32

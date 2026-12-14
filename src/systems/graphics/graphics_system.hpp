@@ -7,10 +7,7 @@
 #include "resources/texture.hpp"
 #include "resources/vertexbuffer.hpp"
 #include "scene/iscene.hpp"
-#include "systems/graphics/rendering/opengl_renderer3d.hpp"
-#ifdef GF_USE_SOKOL_GFX
 #include "systems/graphics/rendering/sokol_renderer3d.hpp"
-#endif
 #include "systems/isystem.hpp"
 #include "systems/isystemscene.hpp"
 

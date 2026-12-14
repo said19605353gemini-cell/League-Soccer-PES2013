@@ -32,7 +32,6 @@
 */
 #ifndef SQLITE3_H
 #define SQLITE3_H
-#include "sqlite3-vcpkg-config.h"
 #include <stdarg.h>     /* Needed for the definition of va_list */
 
 /*

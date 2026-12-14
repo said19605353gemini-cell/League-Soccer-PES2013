@@ -51,7 +51,6 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
             -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
-            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF `
             -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
             -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
             -DGAMEPLAYFOOTBALL_USE_CURL=OFF
@@ -116,7 +115,6 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
             -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
-            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF `
             -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
             -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
             -DGAMEPLAYFOOTBALL_USE_CURL=OFF
@@ -184,10 +182,9 @@ jobs:
           cmake -S . -B build-linux -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
-            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF \
             -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
             -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
-            -DGAMEPLAYFOOTBALL_USE_CURL=OFF \
+            -DGAMEPLAYFOOTBALL_USE_CURL=ON \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"
           cmake --build build-linux --target gameplayfootball --parallel 3
@@ -249,7 +246,6 @@ jobs:
           cmake -S . -B build-macos-rel -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
-            -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF \
             -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
             -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON \
             -DGAMEPLAYFOOTBALL_USE_CURL=OFF \

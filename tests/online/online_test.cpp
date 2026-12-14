@@ -209,13 +209,8 @@ TEST(OnlineTest, EosManagerSafeAcrossMultipleThreads) {
   ASSERT_TRUE(cfg.LoadFromFile("data/online_config.json"));
 
   online::EosManager eos;
-#ifdef GF_USE_EOS_SDK
-  ASSERT_TRUE(eos.Initialize(cfg));
-  EXPECT_TRUE(eos.IsSdkLinked());
-#else
   EXPECT_FALSE(eos.Initialize(cfg));
   EXPECT_FALSE(eos.IsSdkLinked());
-#endif
 
   std::atomic<bool> stop{false};
   std::vector<std::thread> workers;

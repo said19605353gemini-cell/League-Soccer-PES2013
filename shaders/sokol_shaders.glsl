@@ -1,12 +1,12 @@
 // Unified sokol-shdc shader source targeting D3D11 (hlsl5), Metal (metal_macos),
-// OpenGL 3.3 Core (glsl330), OpenGL ES 3.0 / WebGL 2 (glsl300es).
+// OpenGL Core (glsl410), OpenGL ES 3.0 / WebGL 2 (glsl300es).
 //
 // Generate C header with sokol-shdc:
-//   sokol-shdc -i shaders/sokol_shaders.glsl -o src/systems/graphics/rendering/sokol_shaders.h -l glsl330:glsl300es:hlsl5:metal_macos
+//   sokol-shdc -i shaders/sokol_shaders.glsl -o src/systems/graphics/rendering/sokol_shaders.h -l glsl410:glsl300es:hlsl5:metal_macos
 //
 
 @vs vs_overlay2d
-uniform vs_overlay_params {
+layout(binding=0) uniform vs_overlay_params {
     mat4 mvp;
 };
 
@@ -20,8 +20,8 @@ void main() {
 @end
 
 @fs fs_overlay2d
-uniform texture2D ourTexture;
-uniform sampler ourSampler;
+layout(binding=0) uniform texture2D ourTexture;
+layout(binding=0) uniform sampler ourSampler;
 
 in vec2 TexCoords;
 out vec4 fragColor;
@@ -34,14 +34,14 @@ void main() {
 @program overlay2d vs_overlay2d fs_overlay2d
 
 @vs vs_scene3d
-uniform vs_scene_params {
+layout(binding=0) uniform vs_scene_params {
     mat4 modelMatrix;
     mat4 viewMatrix;
     mat4 projectionMatrix;
     float useSkinning;
 };
 
-uniform vs_skin_params {
+layout(binding=1) uniform vs_skin_params {
     mat4 jointMatrices[32];
 };
 
@@ -86,7 +86,7 @@ void main() {
 @end
 
 @fs fs_scene3d
-uniform fs_scene_params {
+layout(binding=2) uniform fs_scene_params {
     vec4 lightDirAndNight;
     vec4 lightColorAndWet;
     vec4 skyAmbientAndInt;
@@ -104,8 +104,8 @@ uniform fs_scene_params {
     vec4 netAwayColor2;
 };
 
-uniform texture2D map_albedo;
-uniform sampler smp_albedo;
+layout(binding=0) uniform texture2D map_albedo;
+layout(binding=0) uniform sampler smp_albedo;
 
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
@@ -210,7 +210,7 @@ void main() {
 @program scene3d vs_scene3d fs_scene3d
 
 @vs vs_crowd
-uniform vs_crowd_params {
+layout(binding=0) uniform vs_crowd_params {
     mat4 viewMatrix;
     mat4 projectionMatrix;
     float timeSec;
@@ -265,7 +265,7 @@ void main() {
 @end
 
 @fs fs_crowd
-uniform fs_crowd_params {
+layout(binding=1) uniform fs_crowd_params {
     vec4 lightColorAndExp;
     vec4 skyAmbientAndNight;
     vec4 skyColorAndFog;

@@ -2711,22 +2711,6 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   frame->AddView(hint);
   hint->Show();
 
-#ifdef WIN32
-  DEVMODE dm;  // = { 0 };
-  ZeroMemory(&dm, sizeof(dm));
-  dm.dmSize = sizeof(dm);
-  for (int iModeNum = 0; EnumDisplaySettings(nullptr, iModeNum, &dm) != 0; iModeNum++) {
-    Resolution res;
-    res.x = dm.dmPelsWidth;
-    res.y = dm.dmPelsHeight;
-    res.bpp = dm.dmBitsPerPel;
-    res.fullscreen = false;
-    // cout << "Mode #" << iModeNum << " = " << dm.dmPelsWidth << "x" << dm.dmPelsHeight << endl;
-    if (res.bpp == 32 && Is16By9Resolution(res.x, res.y) &&
-        !CheckDuplicate(resolutions, res.x, res.y))
-      resolutions.push_back(res);
-  }
-#else
   SDL_DisplayID display = SDL_GetPrimaryDisplay();
   int modes = 0;
   SDL_DisplayMode** modeList = SDL_GetFullscreenDisplayModes(display, &modes);
@@ -2743,7 +2727,6 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     }
     SDL_free(modeList);
   }
-#endif
 
   if (resolutions.empty()) {
     Resolution fallback;

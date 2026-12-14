@@ -25,7 +25,6 @@
 #ifndef SQLITE_AMALGAMATION
 #define SQLITE_CORE 1
 #define SQLITE_AMALGAMATION 1
-#include "sqlite3-vcpkg-config.h"
 #ifndef SQLITE_PRIVATE
 # define SQLITE_PRIVATE static
 #endif

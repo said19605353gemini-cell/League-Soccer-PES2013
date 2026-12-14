@@ -7,7 +7,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <zlib.h>
+#include <miniz.h>
 
 #include "loaders/imageloader.hpp"
 #include "loaders/ktx2loader.hpp"

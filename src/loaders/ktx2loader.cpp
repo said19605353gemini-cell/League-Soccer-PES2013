@@ -1,6 +1,6 @@
 #include "ktx2loader.hpp"
 
-#include <zlib.h>
+#include <miniz.h>
 #ifdef GF_USE_BASISU
 #include "basisu_transcoder.h"
 #endif

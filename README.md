@@ -26,7 +26,7 @@
 - **🎬 Sinematik PES 2013 Oynanışı:** Kale içine yönelen sert şutlarda anlık kamera takibi ve kaleci kurtarışına uzanan film tadında ağır çekim (`slow-motion`), `C` / `R2` ile plase şut, gerçekçi kale ağı fiziği, canlı taraftar tezahüratları ve İngilizce maç spikeri.
 - **🌐 Cross-Platform Online Maç (PC / Android / Web):** Firebase RTDB üyelik, misafir girişi, `LS-XXXXXX` oda kodu/şifre paylaşımı ve **WebRTC DataChannel** (`libdatachannel` ↔ tarayıcı `RTCDataChannel`) ile platformlar arası 1v1 eş zamanlı maç.
 - **🗣️ 6 Dil + İlk Açılış Seçimi:** Türkçe, İngilizce, Almanca, İspanyolca, Fransızca ve Portekizce (`data/locale/*.ini` üzerinde 1.348 tam anahtar). İlk açılışta bir kez dil sorar ve kaydeder.
-- **⚙️ Modern Çapraz Platform Motoru (C++20):** Boost yerine standart C++20 (`std::`), SDL3, **sokol_gfx** (`GLCore 3.3` / `GLES 3.0` / `WebGL2`), **miniaudio**, tek dosya **SQLite3**, **KTX2** mipmap dokular, gömülü `data/certs/cacert.pem` (`CURLOPT_CAINFO_BLOB`) ile Android SSL doğrulaması ve `minSdk 24` (Android 7.0+) uyumluluğu.
+- **⚙️ Modern Çapraz Platform Motoru (C++20):** Boost yerine standart C++20 (`std::`), SDL3, **sokol_gfx** (`GLCore 3.3` / `GLES 3.0` / `WebGL2`, çoklu backend `sokol_shaders.h`), **miniaudio**, saf tek dosya **SQLite3** amalgamasyonu, sıfır harici `zlib` (**miniz 3.1.2**), **basisu_transcoder + zstd** KTX2 mipmap dokular, gömülü `data/certs/cacert.pem` ile Android TLS ve `minSdk 24` (Android 7.0+) uyumluluğu. Eski OpenAL, OpenGL3D, EOS SDK ve global `<windows.h>` bağımlılıkları tamamen temizlendi.
 
 ---
 
@@ -76,8 +76,8 @@
 
 > **Developer Notes:**
 > - **Cloudflare Workers WebSocket Signaling & Mobile TURN:** [`cloudflare-worker/`](cloudflare-worker/) + [`WsSignalingClient`](src/online/ws_signaling.hpp) provide low-latency WebSocket room signaling (`LobbyDirectory` + `MatchRoom` Durable Objects) and Cloudflare Realtime TURN relays on 4G/5G CGNAT networks.
-> - **Vendored SDKs & BasisU KTX2:** `sqlite3`, `stb_*`, `miniaudio`, `sokol_gfx`, and `basisu_transcoder` + `zstd` live directly under `third_party/`, so [`vcpkg.json`](vcpkg.json) only pulls platform-native dependencies (`!wasm32` / `curl` on Linux only). [`src/loaders/ktx2loader.cpp`](src/loaders/ktx2loader.cpp) decodes both zlib RGB/RGBA `.ktx2` mip chains and BasisU ETC1S/UASTC/Zstd `.ktx2` textures.
-> - **Apple Metal / Direct3D 11 (`sokol-shdc`):** Unified `@vs`/`@fs`/`@program` shader source lives in [`shaders/sokol_shaders.glsl`](shaders/sokol_shaders.glsl) ready for `sokol-shdc` compilation to `hlsl5` (`SOKOL_D3D11`), `metal_macos` (`SOKOL_METAL`), `glsl330`, and `glsl300es`.
+> - **Vendored SDKs & BasisU KTX2:** Pure single-file `sqlite3`, `miniz` (`3.1.2`, zero external `zlib`), `stb_*`, `miniaudio`, `sokol_gfx`, and `basisu_transcoder` + `zstd` live directly under `third_party/`, so [`vcpkg.json`](vcpkg.json) only pulls platform-native dependencies (`!wasm32` / `curl` on Linux only). Legacy OpenAL, legacy `OpenGLRenderer3D`, Windows-only EOS SDK headers, and global `<windows.h>` includes are completely removed. [`src/loaders/ktx2loader.cpp`](src/loaders/ktx2loader.cpp) decodes both `miniz`/zlib RGB/RGBA `.ktx2` mip chains and BasisU ETC1S/UASTC/Zstd `.ktx2` textures.
+> - **Multi-Backend `sokol-shdc` Shaders:** Unified `@vs`/`@fs`/`@program` shader source in [`shaders/sokol_shaders.glsl`](shaders/sokol_shaders.glsl) compiles cleanly via `sokol-shdc` to [`sokol_shaders.h`](src/systems/graphics/rendering/sokol_shaders.h) (`glsl410`, `glsl300es`, `hlsl5` D3D11, and `metal_macos` Metal).
 
 ---
 
@@ -97,8 +97,7 @@ cmake -S . -B build-win-mt `
   -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
   -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
   -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
-  -DGAMEPLAYFOOTBALL_USE_CURL=OFF `
-  -DGAMEPLAYFOOTBALL_USE_EOS_SDK=OFF
+  -DGAMEPLAYFOOTBALL_USE_CURL=OFF
 cmake --build build-win-mt --config Release --parallel 4
 ```
 

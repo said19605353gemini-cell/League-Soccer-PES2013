@@ -16,7 +16,6 @@
       "name": "glad",
       "platform": "!android & !wasm32",
       "features": [ "gl-api-33", "extensions" ]
-    },
-    "zlib"
+    }
   ]
 }

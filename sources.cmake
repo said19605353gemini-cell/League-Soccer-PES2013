@@ -82,7 +82,6 @@ set(SYSTEMS_GRAPHICS_RESOURCES_HEADERS
 
 set(SYSTEMS_GRAPHICS_RENDERING_HEADERS
         src/systems/graphics/rendering/interface_renderer3d.hpp
-        src/systems/graphics/rendering/opengl_renderer3d.hpp
         src/systems/graphics/rendering/sokol_renderer3d.hpp
         src/systems/graphics/rendering/r3d_messages.hpp
         )
@@ -98,7 +97,6 @@ set(SYSTEMS_GRAPHICS_SOURCES
         src/systems/graphics/resources/vertexbuffer.cpp
         src/systems/graphics/resources/texture.cpp
         src/systems/graphics/rendering/r3d_messages.cpp
-        src/systems/graphics/rendering/opengl_renderer3d.cpp
         src/systems/graphics/rendering/sokol_renderer3d.cpp
         src/systems/graphics/graphics_system.cpp
         )

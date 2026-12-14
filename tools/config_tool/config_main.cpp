@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-#include <zlib.h>
+#include <miniz.h>
 
 #include "base/properties.hpp"
 #include "gamedefines.hpp"
