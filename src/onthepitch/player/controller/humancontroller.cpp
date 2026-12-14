@@ -92,6 +92,11 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
     gauge_ms = 0;
     actionBufferTime_ms = 0;
   }
+  if (actionMode == 2 && match->IsInSetPiece() && actionBufferTime_ms > 600) {
+    actionMode = 0;
+    gauge_ms = 0;
+    actionBufferTime_ms = 0;
+  }
 
   // cancel pressure and such
   if (actionMode == 1 && actionBufferTime_ms > 1000) {
@@ -119,6 +124,21 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
       dispatchedGauge_ms = gauge_ms;
 
       // action button released!
+
+      const bool isTakingThrowIn =
+          match->IsInSetPiece() && team->GetController()->GetPieceTaker() == player &&
+          team->GetController()->GetSetPieceType() == e_SetPiece_ThrowIn;
+      auto sanitizeThrowInDir = [this, isTakingThrowIn](Vector3 dir) {
+        if (!isTakingThrowIn)
+          return dir;
+        const float sideSign = (player->GetPosition().coords[1] >= 0.0f) ? 1.0f : -1.0f;
+        Vector3 clean = dir.Get2D().GetNormalized(Vector3(0.0f, -sideSign, 0.0f));
+        if (clean.coords[1] * sideSign > -0.15f) {
+          clean.coords[1] = -sideSign * 0.40f;
+          clean = clean.Get2D().GetNormalized(Vector3(0.0f, -sideSign, 0.0f));
+        }
+        return clean;
+      };
 
       // force set piece methods
       if (match->IsInSetPiece() && team->GetController()->GetPieceTaker() == player &&
@@ -156,7 +176,7 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
         }
 
         float inputPower = clamp(pow(gaugeFactor, 0.7f), 0.01f, 1.0f);
-        command.touchInfo.inputDirection = inputDirection;
+        command.touchInfo.inputDirection = sanitizeThrowInDir(inputDirection);
         command.touchInfo.inputPower = inputPower;
         command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal(
             "gameplay_shortpass_autodirection", _default_ShortPass_AutoDirection);
@@ -166,6 +186,8 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
                    command.touchInfo.inputPower, command.touchInfo.autoDirectionBias,
                    command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection,
                    command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        if (isTakingThrowIn && command.touchInfo.desiredPower <= 0.01f)
+          command.touchInfo.desiredPower = 0.25f;
 
         commandQueue.push_back(command);
 
@@ -176,7 +198,7 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
         command.useDesiredLookAt = false;
 
         float inputPower = clamp(pow(gaugeFactor, 0.65f), 0.01f, 1.0f);
-        command.touchInfo.inputDirection = inputDirection;
+        command.touchInfo.inputDirection = sanitizeThrowInDir(inputDirection);
         command.touchInfo.inputPower = inputPower;
         command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal(
             "gameplay_throughpass_autodirection", _default_ThroughPass_AutoDirection);
@@ -186,6 +208,8 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
                    command.touchInfo.inputPower, command.touchInfo.autoDirectionBias,
                    command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection,
                    command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        if (isTakingThrowIn && command.touchInfo.desiredPower <= 0.01f)
+          command.touchInfo.desiredPower = 0.25f;
 
         commandQueue.push_back(command);
 
@@ -196,7 +220,7 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
         command.useDesiredLookAt = false;
 
         float inputPower = clamp(pow(gaugeFactor, 0.55f), 0.01f, 1.0f);
-        command.touchInfo.inputDirection = inputDirection;
+        command.touchInfo.inputDirection = sanitizeThrowInDir(inputDirection);
         command.touchInfo.inputPower = inputPower;
         command.touchInfo.autoDirectionBias = GetConfiguration()->GetReal(
             "gameplay_highpass_autodirection", _default_HighPass_AutoDirection);
@@ -206,6 +230,8 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
                    command.touchInfo.inputPower, command.touchInfo.autoDirectionBias,
                    command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection,
                    command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        if (isTakingThrowIn && command.touchInfo.desiredPower <= 0.01f)
+          command.touchInfo.desiredPower = 0.25f;
 
         commandQueue.push_back(command);
 
@@ -505,7 +531,6 @@ void HumanController::Process() {
 
       if (team->GetController()->GetPieceTaker() == player &&
           team->GetController()->GetSetPieceType() == e_SetPiece_ThrowIn) {
-        allowHighPass = false;
         allowShot = false;
       }
 

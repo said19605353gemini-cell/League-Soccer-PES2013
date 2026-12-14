@@ -1110,7 +1110,13 @@ void TeamAIController::PrepareSetPiece(e_SetPiece setPiece, int takerTeamID) {
   if (isTakerTeam) {
     taker = AI_GetClosestPlayer(team, match->GetBall()->Predict(0).Get2D(), false);
 
-    if (setPiece == e_SetPiece_ThrowIn || setPiece == e_SetPiece_KickOff) {
+    if (setPiece == e_SetPiece_ThrowIn) {
+      const Vector3 ballPos = match->GetBall()->Predict(0).Get2D();
+      const float sideSign = (ballPos.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+      const Vector3 takerPos(ballPos.coords[0], ballPos.coords[1] + sideSign * 0.45f, 0.0f);
+      const Vector3 inwardTarget(ballPos.coords[0], ballPos.coords[1] - sideSign * 10.0f, 0.0f);
+      taker->ResetPosition(takerPos, inwardTarget);
+    } else if (setPiece == e_SetPiece_KickOff) {
       taker->ResetPosition(
           match->GetBall()->Predict(0).Get2D() +
               match->GetBall()->Predict(0).Get2D().GetNormalized(Vector3(0, -team->GetSide(), 0)) *

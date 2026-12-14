@@ -1,5 +1,7 @@
 #include "directoryparser.hpp"
 
+#include <algorithm>
+
 #include "base/log.hpp"
 
 namespace fs = std::filesystem;
@@ -26,22 +28,17 @@ void DirectoryParser::Parse(std::filesystem::path path, const std::string& exten
     return;
   }
   fs::directory_iterator endIter;
+  std::vector<fs::path> subdirs;
+  std::vector<std::string> localFiles;
   while (dirIter != endIter) {
     if (is_directory(dirIter->status())) {
       if (recurse) {
-        std::filesystem::path thePath(path);
-        thePath /= dirIter->path().filename();
-        Parse(thePath, extension, files);
+        subdirs.push_back(path / dirIter->path().filename());
       }
-
     } else {
-      std::filesystem::path thePath(path);
-      thePath /= dirIter->path().filename();
-
-      if (thePath.extension() == "." + extension) {
-        // add to results
-        // printf("adding %s\n", dirIter->path().filename().c_str());
-        files.push_back(path.string() + "/" + thePath.filename().string());
+      const fs::path filename = dirIter->path().filename();
+      if (filename.extension() == "." + extension) {
+        localFiles.push_back(path.generic_string() + "/" + filename.generic_string());
       }
     }
 
@@ -52,6 +49,16 @@ void DirectoryParser::Parse(std::filesystem::path path, const std::string& exten
       return;
     }
   }
+
+  std::sort(subdirs.begin(), subdirs.end(), [](const fs::path& a, const fs::path& b) {
+    return a.filename().generic_string() < b.filename().generic_string();
+  });
+  std::sort(localFiles.begin(), localFiles.end());
+
+  for (const auto& subdir : subdirs) {
+    Parse(subdir, extension, files, recurse);
+  }
+  files.insert(files.end(), localFiles.begin(), localFiles.end());
 }
 
 }  // namespace blunted

@@ -701,8 +701,14 @@ void Team::UpdateSwitch() {
   // team player in possession is not human selected
 
   if (match->IsInPlay() && humanGamers.size() > 0) {
-    if (!IsHumanControlled(designatedTeamPossessionPlayer->GetID()) &&
-        (designatedTeamPossessionPlayer->HasUniquePossession() || match->IsInSetPiece())) {
+    Player* pieceTaker =
+        (match->IsInSetPiece() && teamController) ? teamController->GetPieceTaker() : nullptr;
+    if (pieceTaker && pieceTaker->IsActive() && pieceTaker != GetGoalie()) {
+      if (!IsHumanControlled(pieceTaker->GetID())) {
+        SelectPlayer(pieceTaker);
+      }
+    } else if (!IsHumanControlled(designatedTeamPossessionPlayer->GetID()) &&
+               (designatedTeamPossessionPlayer->HasUniquePossession() || match->IsInSetPiece())) {
       if (designatedTeamPossessionPlayer != GetGoalie()) {
         SelectPlayer(designatedTeamPossessionPlayer);
       }

@@ -285,8 +285,12 @@ void Referee::Process() {
   IssuePendingCautions();
 
   if (match->IsInSetPiece()) {
+    if (buffer.desiredSetPiece == e_SetPiece_ThrowIn && buffer.taker &&
+        !buffer.taker->TouchAnim() && match->GetBallRetainer() != buffer.taker) {
+      buffer.taker->SelectRetainAnim();
+    }
     // check if set piece has been taken
-    if (buffer.taker->TouchAnim() && !buffer.taker->TouchPending()) {
+    if (buffer.taker && buffer.taker->TouchAnim() && !buffer.taker->TouchPending()) {
       buffer.active = false;
       match->StopSetPiece();
       match->GetTeam(0)->GetController()->PrepareSetPiece(e_SetPiece_None);

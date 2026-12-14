@@ -11,8 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.8.1"
+        versionCode = 6
+        versionName = "0.8.2"
 
         externalNativeBuild {
             cmake {
@@ -44,12 +44,19 @@ android {
         }
     }
 
+    val targetAbiProp = (project.findProperty("targetAbi") as String?)?.trim().orEmpty()
+    val resolvedPhoneAbis = if (targetAbiProp.isNotEmpty()) {
+        targetAbiProp.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    } else {
+        listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    }
+
     flavorDimensions += "device"
     productFlavors {
         create("phone") {
             dimension = "device"
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+                abiFilters += resolvedPhoneAbis
             }
         }
         create("tv") {

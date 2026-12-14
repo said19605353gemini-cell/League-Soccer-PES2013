@@ -306,7 +306,15 @@ void PlayerController::_SetPieceCommand(PlayerCommandQueue& commandQueue) {
   command.desiredDirection = CastPlayer()->GetDirectionVec();
   command.desiredVelocityFloat = idleVelocity;
   if (match->GetBallRetainer() == player) {
-    command.desiredLookAt = player->GetPosition() + inputDirection * 10.0f;
+    Vector3 lookDir = inputDirection.Get2D().GetNormalized(CastPlayer()->GetDirectionVec());
+    if (team->GetController()->GetSetPieceType() == e_SetPiece_ThrowIn) {
+      const float sideSign = (player->GetPosition().coords[1] >= 0.0f) ? 1.0f : -1.0f;
+      if (lookDir.coords[1] * sideSign > -0.15f) {
+        lookDir = Vector3(lookDir.coords[0], -sideSign * 0.5f, 0.0f)
+                      .GetNormalized(Vector3(0.0f, -sideSign, 0.0f));
+      }
+    }
+    command.desiredLookAt = player->GetPosition() + lookDir * 10.0f;
   } else {
     command.desiredLookAt = match->GetBall()->Predict(0).Get2D();
   }

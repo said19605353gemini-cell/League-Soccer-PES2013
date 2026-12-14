@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.8.1)'
+        description: 'Release tag to publish/update (e.g. v0.8.2)'
         required: true
-        default: 'v0.8.1'
+        default: 'v0.8.2'
 
 permissions:
   contents: write
@@ -19,9 +19,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-android-phone:
-    name: Android Phone (Universal arm64 + armeabi-v7a + x86_64 APK)
+  build-android:
+    name: Android (${{ matrix.label }})
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            slug: arm64-64bit
+            label: 64-bit ARM
+          - abi: armeabi-v7a
+            slug: armv7-32bit
+            label: 32-bit ARM
+          - abi: x86
+            slug: x86-32bit
+            label: 32-bit x86
+          - abi: x86_64
+            slug: x86_64-64bit
+            label: 64-bit x86_64
     steps:
       - uses: actions/checkout@v4
 
@@ -55,106 +71,37 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Android Phone APK
+      - name: Build Android ${{ matrix.label }} APK
         env:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.2','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
           for attempt in 1 2 3; do
-            if gradle :app:assemblePhoneDebug --no-daemon; then
+            if gradle :app:assemblePhoneDebug -PtargetAbi=${{ matrix.abi }} --no-daemon; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
               exit 1
             fi
-            echo "Gradle Phone build failed (attempt $attempt), retrying in 20s..."
+            echo "Gradle ${{ matrix.abi }} build failed (attempt $attempt), retrying in 20s..."
             sleep 20
           done
 
-      - name: Stage Android Phone APK
+      - name: Stage Android ${{ matrix.label }} APK
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.1}"
+          tag="${tag:-v0.8.2}"
           mkdir -p dist
-          cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk "dist/League-Soccer-PES2013-${tag}-android-phone-universal.apk"
+          cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk "dist/League-Soccer-PES2013-${tag}-android-${{ matrix.slug }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-android-phone
-          path: dist/*.apk
-
-  build-android-tv:
-    name: Android TV / Google TV (Universal APK)
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config cmake curl zip unzip tar autoconf automake libtool autoconf-archive m4 python3
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Install Android NDK 27.2 & build-tools
-        run: |
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMAN="$(command -v sdkmanager || find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          if [ -z "$SDKMAN" ]; then
-            mkdir -p "$SDK_DIR/cmdline-tools"
-            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
-            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_extract
-            mv /tmp/cmdtools_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-            SDKMAN="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          fi
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          yes | "$SDKMAN" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
-          "$SDKMAN" --sdk_root="$SDK_DIR" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build Android TV / Google TV APK
-        env:
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-        run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-          cd android
-          for attempt in 1 2 3; do
-            if gradle :app:assembleTvDebug --no-daemon; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              exit 1
-            fi
-            echo "Gradle TV build failed (attempt $attempt), retrying in 20s..."
-            sleep 20
-          done
-
-      - name: Stage Android TV APK
-        run: |
-          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
-          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.1}"
-          mkdir -p dist
-          cp android/app/build/outputs/apk/tv/debug/app-tv-debug.apk "dist/League-Soccer-PES2013-${tag}-android-tv-google-tv.apk"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-android-tv
+          name: release-android-${{ matrix.slug }}
           path: dist/*.apk
 
   build-web:
@@ -178,7 +125,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.2','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -188,7 +135,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.1}"
+          tag="${tag:-v0.8.2}"
           mkdir -p dist web-pkg/audio
           cp -r web/* web-pkg/
           cp build-wasm/gameplayfootball.js build-wasm/gameplayfootball.wasm build-wasm/gameplayfootball.data web-pkg/
@@ -205,7 +152,7 @@ jobs:
 
   publish-release:
     name: Publish Release
-    needs: [build-android-phone, build-android-tv, build-web]
+    needs: [build-android, build-web]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4

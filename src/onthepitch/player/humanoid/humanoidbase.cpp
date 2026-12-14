@@ -1143,13 +1143,23 @@ void HumanoidBase::ApplyOnlineState(int animId, int frameNum, const Vector3& tar
   Vector3 newVel = spatialState.movement.Get2D();
   int appliedFrame = clamp(frameNum, 0, maxFrame);
 
+  Vector3 safeVel = spatialState.movement.Get2D();
   if (isNewSnapshot) {
+    safeVel = targetVel.Get2D();
+    if (!std::isfinite(safeVel.coords[0]) || !std::isfinite(safeVel.coords[1])) {
+      safeVel = Vector3(0);
+    }
+    newVel = safeVel;
+    const bool isStationary = safeVel.GetLength() < 0.15f;
+
     Vector3 safePos = targetPos.Get2D();
     if (!std::isfinite(safePos.coords[0]) || !std::isfinite(safePos.coords[1])) {
       safePos = curPos;
     }
     const float dist = (safePos - curPos).GetLength();
-    if (dist > 2.5f) {
+    if (isStationary && dist < 0.02f) {
+      newPos = curPos;
+    } else if (dist > 2.5f) {
       newPos = safePos;
     } else {
       newPos = curPos * 0.42f + safePos * 0.58f;
@@ -1157,21 +1167,27 @@ void HumanoidBase::ApplyOnlineState(int animId, int frameNum, const Vector3& tar
 
     const radian safeOri = std::isfinite(targetOrientation) ? targetOrientation : newAngle;
     const radian dAng = ModulateIntoRange(-pi, pi, safeOri - newAngle);
-    if (fabs(dAng) > 1.2f) {
+    if (isStationary && fabs(dAng) < 0.025f) {
+      // Hold orientation steady to avoid micro-yaw jitter while standing still.
+    } else if (fabs(dAng) > 1.2f) {
       newAngle = safeOri;
     } else {
       newAngle = ModulateIntoRange(-pi, pi, newAngle + dAng * 0.60f);
     }
 
-    Vector3 safeVel = targetVel.Get2D();
-    if (std::isfinite(safeVel.coords[0]) && std::isfinite(safeVel.coords[1])) {
-      newVel = safeVel;
-    } else {
-      newVel = Vector3(0);
-    }
     appliedFrame = clamp(frameNum, 0, maxFrame);
+    if (currentAnim->anim == targetAnim) {
+      const int frameDelta = appliedFrame - currentAnim->frameNum;
+      if (frameDelta < 0 && frameDelta >= -2) {
+        appliedFrame = currentAnim->frameNum;
+      }
+    }
   } else {
-    newPos = curPos + newVel * 0.01f;
+    if (newVel.GetLength() >= 0.15f) {
+      newPos = curPos + newVel * 0.01f;
+    } else {
+      newPos = curPos;
+    }
     appliedFrame = (currentAnim->anim == targetAnim)
                        ? std::min(currentAnim->frameNum + 1, maxFrame)
                        : clamp(frameNum, 0, maxFrame);

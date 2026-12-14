@@ -162,6 +162,10 @@ void Humanoid::Process() {
   if (mayReQueue) {
     if (interruptAnim != e_InterruptAnim_None) {
       mayReQueue = false;
+    } else if (match->IsInSetPiece() && team->GetController()->GetPieceTaker() != player &&
+               match->GetBallRetainer() != player) {
+      // Waiting players stay settled instead of re-queueing idle animations every 20-80ms.
+      mayReQueue = false;
     }
   }
 
@@ -1488,7 +1492,12 @@ void Humanoid::SelectRetainAnim() {
 #endif
 
   startPos = spatialState.position;
-  startAngle = FixAngle((Vector3(0) - startPos).GetAngle2D());  // 0.5 * pi; (facing right)
+  Vector3 facingVec = (Vector3(0) - startPos).Get2D();
+  if (match->IsInSetPiece() || fabs(startPos.coords[1]) > pitchHalfH - 1.0f) {
+    const float sideSign = (startPos.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+    facingVec = Vector3(0.0f, -sideSign, 0.0f);
+  }
+  startAngle = FixAngle(facingVec.GetNormalized(Vector3(0, -1, 0)).GetAngle2D());
   nextStartPos = startPos;
   nextStartAngle = startAngle;
   spatialState.angle = startAngle;
@@ -1709,8 +1718,18 @@ bool Humanoid::SelectAnim(const PlayerCommand& command, e_InterruptAnim localInt
 
   if (command.touchInfo.desiredPower != 0.0f) {
     query.byOutgoingBallDirection = true;
-    query.outgoingBallDirection =
-        command.touchInfo.desiredDirection.GetRotated2D(-spatialState.angle);
+    Vector3 outgoingDir = command.touchInfo.desiredDirection;
+    if (match->GetBallRetainer() == player && match->IsInSetPiece() &&
+        team->GetController()->GetSetPieceType() == e_SetPiece_ThrowIn) {
+      Vector3 throwDir = outgoingDir.Get2D().GetNormalized(spatialState.directionVec);
+      const float sideSign = (spatialState.position.coords[1] >= 0.0f) ? 1.0f : -1.0f;
+      if (throwDir.coords[1] * sideSign > -0.15f) {
+        throwDir.coords[1] = -sideSign * 0.35f;
+        throwDir.Normalize(Vector3(0.0f, -sideSign, 0.0f));
+      }
+      outgoingDir = throwDir;
+    }
+    query.outgoingBallDirection = outgoingDir.GetRotated2D(-spatialState.angle);
   }
 
   query.byIncomingVelocity = true;
@@ -1827,6 +1846,26 @@ bool Humanoid::SelectAnim(const PlayerCommand& command, e_InterruptAnim localInt
 
   DataSet dataSet;
   anims->CrudeSelection(dataSet, query);
+  if (dataSet.empty() && match->GetBallRetainer() == player && query.byOutgoingBallDirection) {
+    const Vector3 desiredRelBallDir =
+        query.outgoingBallDirection.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f));
+    query.byOutgoingBallDirection = false;
+    anims->CrudeSelection(dataSet, query);
+    if (dataSet.size() > 1) {
+      auto compareThrowDir = [this, &desiredRelBallDir](int a, int b) {
+        Vector3 dirA = GetVectorFromString(anims->GetAnim(a)->GetVariable("balldirection"));
+        Vector3 dirB = GetVectorFromString(anims->GetAnim(b)->GetVariable("balldirection"));
+        dirA = dirA.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f));
+        dirB = dirB.Get2D().GetNormalized(Vector3(0.0f, -1.0f, 0.0f));
+        return dirA.GetDotProduct(desiredRelBallDir) > dirB.GetDotProduct(desiredRelBallDir);
+      };
+#ifdef dataSetSortable
+      dataSet.sort(compareThrowDir);
+#else
+      std::stable_sort(dataSet.begin(), dataSet.end(), compareThrowDir);
+#endif
+    }
+  }
   // if (command.desiredFunctionType == e_FunctionType_Special) printf("size: %i\n",
   // dataSet.size());
   if (dataSet.size() == 0) {
@@ -1834,10 +1873,16 @@ bool Humanoid::SelectAnim(const PlayerCommand& command, e_InterruptAnim localInt
       // if (player->GetDebug()) printf("selected player: ");
       if (Verbose())
         printf("no movement animations to begin with (humanoid)\n");
-      dataSet.push_back(
-          GetIdleMovementAnimID());  // do with idle anim (should not happen too often, only after
-                                     // weird bumps when there's for example a need for a sprint
-                                     // anim at an impossible body angle, after a trip of whatever)
+      if (match->GetBallRetainer() == player && currentAnim && currentAnim->anim &&
+          currentAnim->anim->GetVariable("outgoing_retain_state").compare("") != 0) {
+        dataSet.push_back(currentAnim->id);
+      } else {
+        dataSet.push_back(
+            GetIdleMovementAnimID());  // do with idle anim (should not happen too often, only
+                                       // after weird bumps when there's for example a need for a
+                                       // sprint anim at an impossible body angle, after a trip of
+                                       // whatever)
+      }
     } else
       return false;
   }
@@ -2199,10 +2244,15 @@ bool Humanoid::SelectAnim(const PlayerCommand& command, e_InterruptAnim localInt
   if (dataSet.size() == 0 && command.desiredFunctionType == e_FunctionType_Movement) {
     if (Verbose())
       printf("no movement animations left (humanoid)\n");
-    dataSet.push_back(
-        GetIdleMovementAnimID());  // do with idle anim (should not happen too often, only after
-                                   // weird bumps when there's for example a need for a sprint anim
-                                   // at an impossible body angle, after a trip of whatever)
+    if (match->GetBallRetainer() == player && currentAnim && currentAnim->anim &&
+        currentAnim->anim->GetVariable("outgoing_retain_state").compare("") != 0) {
+      dataSet.push_back(currentAnim->id);
+    } else {
+      dataSet.push_back(
+          GetIdleMovementAnimID());  // do with idle anim (should not happen too often, only after
+                                     // weird bumps when there's for example a need for a sprint
+                                     // anim at an impossible body angle, after a trip of whatever)
+    }
   }
 
   // if (player->GetDebug()) printf("chosen: %s\n",
