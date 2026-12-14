@@ -3680,6 +3680,7 @@ void MatchScreenPage::ProcessKeyboardEvent(KeyboardEvent* event) {
 LanguagePage::LanguagePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
   isSelectable = true;
+  firstLaunchMode = pageData.properties->GetBool("firstLaunch", false);
   langs = Localization::GetAvailableLanguages();
   const std::string cur = Localization::GetInstance().GetCurrentLanguage();
   for (int i = 0; i < static_cast<int>(langs.size()); ++i) {
@@ -3714,15 +3715,17 @@ void LanguagePage::RenderCanvas() {
     const bool isCurrent = (code == cur);
     rows.push_back({Localization::GetLanguageDisplayName(code),
                     isCurrent ? ("[" + TR("language_active_tag") + "]") : "",
-                    TR("language_select"), 0, 0, false, true});
+                    firstLaunchMode ? TR("lang_first_launch_hint") : TR("language_select"),
+                    0, 0, false, true});
   }
   if (rows.empty()) {
     rows.push_back({TR("language_none_found"), "", "", 0, 0, false, false});
   }
   pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
-    pes13::DrawSettingsScreen(dst, font, TR("language_title"), rows, selectedRow, hoveredRow,
-                              trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
-                              TR("action_confirm"), TR("action_back"));
+    pes13::DrawSettingsScreen(
+        dst, font, firstLaunchMode ? TR("lang_first_launch_title") : TR("language_title"), rows,
+        selectedRow, hoveredRow, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
+        TR("action_confirm"), firstLaunchMode ? TR("action_confirm") : TR("action_back"));
   });
 }
 
@@ -3794,7 +3797,11 @@ void LanguagePage::ProcessWindowingEvent(WindowingEvent* event) {
     return;
   }
   if (event->IsEscape()) {
-    GoBack();
+    if (firstLaunchMode && selectedRow >= 0 && selectedRow < static_cast<int>(langs.size())) {
+      SelectLanguage(langs[selectedRow]);
+    } else {
+      GoBack();
+    }
     event->Accept();
     return;
   }
@@ -3829,7 +3836,13 @@ void LanguagePage::ProcessKeyboardEvent(KeyboardEvent* event) {
 void LanguagePage::SelectLanguage(const std::string& languageCode) {
   Localization::GetInstance().Load(languageCode);
   GetConfiguration()->Set("locale_language", languageCode);
+  GetConfiguration()->SetBool("locale_language_chosen", true);
   GetConfiguration()->SaveFile(GetConfigFilename());
   windowManager->GetPagePath()->Pop();
-  CreatePage(e_PageID_Language);
+  if (firstLaunchMode) {
+    windowManager->GetPagePath()->Clear();
+    CreatePage(e_PageID_MainMenu);
+  } else {
+    CreatePage(e_PageID_Language);
+  }
 }

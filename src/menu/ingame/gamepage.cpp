@@ -39,8 +39,12 @@ bool MenuSmokeControllerDisconnectEnabled() {
 
 GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData), match(0), matchReadyTime_ms(0), autoQuitTriggered(false) {
+  createdAt_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  GetMenuTask()->ReleaseAllButtons();
+  UserEventManager::GetInstance().ReleaseAllInputs();
+
   Gui2Caption* betaSign =
-      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.4.0");
+      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.7.0");
   betaSign->SetColor(Vector3(180, 180, 180));
   betaSign->SetTransparency(0.65f);
   this->AddView(betaSign);
@@ -362,6 +366,10 @@ void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   }
 
   if (event->GetKeyOnce(SDLK_ESCAPE)) {
+    if (EnvironmentManager::GetInstance().GetTime_ms() < createdAt_ms + 600) {
+      event->Ignore();
+      return;
+    }
     // check which team the keyboard belongs to
     int controllerID = 0;
     const std::vector<IHIDevice*>& controllers = GetControllers();
@@ -410,6 +418,10 @@ void GamePage::ProcessJoystickEvent(JoystickEvent* event) {
 
       if (event->GetButton(joyID, gamepad->GetControllerMapping(
                                       gamepad->GetFunctionMapping(e_ButtonFunction_Start)))) {
+        if (EnvironmentManager::GetInstance().GetTime_ms() < createdAt_ms + 600) {
+          event->Ignore();
+          return;
+        }
         if (Verbose())
           printf("controller index %i, gamepad/joy ID %i pressed start\n", c, joyID);
 

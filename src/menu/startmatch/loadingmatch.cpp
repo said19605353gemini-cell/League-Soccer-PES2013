@@ -110,6 +110,8 @@ void LoadingMatchPage::Process() {
 }
 
 void LoadingMatchPage::Close() {
+  GetMenuTask()->ReleaseAllButtons();
+  UserEventManager::GetInstance().ReleaseAllInputs();
   this->Exit();
 
   Properties properties;

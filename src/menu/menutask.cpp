@@ -204,7 +204,10 @@ void MenuTask::ProcessPhase() {
           GetConfiguration()->GetBool("menu_smoke_test_quick_match", false) ||
           GetConfiguration()->GetBool("menu_smoke_test_full_match", false) ||
           !GetConfiguration()->Get("menu_smoke_test_page", "").empty();
-      if (!IsReleaseVersion() || smokeBypassIntro) {
+      if (!smokeBypassIntro && !GetConfiguration()->GetBool("locale_language_chosen", false)) {
+        properties.SetBool("firstLaunch", true);
+        windowManager->GetPageFactory()->CreatePage((int)e_PageID_Language, properties, 0);
+      } else if (!IsReleaseVersion() || smokeBypassIntro) {
         windowManager->GetPageFactory()->CreatePage((int)e_PageID_MainMenu, properties, 0);
       } else {
         windowManager->GetPageFactory()->CreatePage((int)e_PageID_Intro, properties, 0);

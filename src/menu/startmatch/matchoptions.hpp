@@ -43,7 +43,7 @@ protected:
   float matchDurationMinutes = 10.0f;
   int timeOfDay = 0;   // 0..2
   int weather = 0;     // 0..2
-  int stadium = 0;     // 0..5
+  int stadium = 0;     // 0..17
   int ball = 0;        // 0..4
   int commentary = 0;  // 0..3 (auto, tr, en, off)
   int homeKit = 1;     // 1..3

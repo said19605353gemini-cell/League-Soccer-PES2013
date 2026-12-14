@@ -365,6 +365,7 @@ protected:
   bool hoveredMusicPill = false;
   bool prevMouseDown = false;
   bool needsRedraw = true;
+  bool firstLaunchMode = false;
   unsigned long lastEqTick_ms = 0;
 };
 

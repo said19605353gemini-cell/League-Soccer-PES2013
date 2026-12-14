@@ -160,26 +160,47 @@ boost::intrusive_ptr<Geometry> smallDebugCircle2;
 boost::intrusive_ptr<Geometry> largeDebugCircle;
 
 void SetGreenDebugPilon(const Vector3& pos) {
-  greenPilon->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (greenPilon)
+    greenPilon->SetPosition(pos, false);
 }
 void SetBlueDebugPilon(const Vector3& pos) {
-  bluePilon->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (bluePilon)
+    bluePilon->SetPosition(pos, false);
 }
 void SetYellowDebugPilon(const Vector3& pos) {
-  yellowPilon->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (yellowPilon)
+    yellowPilon->SetPosition(pos, false);
 }
 void SetRedDebugPilon(const Vector3& pos) {
-  redPilon->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (redPilon)
+    redPilon->SetPosition(pos, false);
 }
 
 void SetSmallDebugCircle1(const Vector3& pos) {
-  smallDebugCircle1->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (smallDebugCircle1)
+    smallDebugCircle1->SetPosition(pos, false);
 }
 void SetSmallDebugCircle2(const Vector3& pos) {
-  smallDebugCircle2->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (smallDebugCircle2)
+    smallDebugCircle2->SetPosition(pos, false);
 }
 void SetLargeDebugCircle(const Vector3& pos) {
-  largeDebugCircle->SetPosition(pos, false);
+  if (!SuperDebug() && GetDebugMode() == e_DebugMode_Off)
+    return;
+  if (largeDebugCircle)
+    largeDebugCircle->SetPosition(pos, false);
 }
 
 boost::intrusive_ptr<Geometry> GetGreenDebugPilon() {

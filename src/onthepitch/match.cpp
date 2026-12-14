@@ -66,15 +66,17 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   dynamicNode = boost::intrusive_ptr<Node>(new Node("dynamicNode"));
   GetScene3D()->AddNode(dynamicNode);
 
-  Log(e_Notice, "Match", "Match", "Adding debugpilons");
+  if (SuperDebug() || GetDebugMode() != e_DebugMode_Off) {
+    Log(e_Notice, "Match", "Match", "Adding debugpilons");
 
-  dynamicNode->AddObject(GetGreenDebugPilon());
-  dynamicNode->AddObject(GetBlueDebugPilon());
-  dynamicNode->AddObject(GetYellowDebugPilon());
-  dynamicNode->AddObject(GetRedDebugPilon());
-  dynamicNode->AddObject(GetSmallDebugCircle1());
-  dynamicNode->AddObject(GetSmallDebugCircle2());
-  dynamicNode->AddObject(GetLargeDebugCircle());
+    dynamicNode->AddObject(GetGreenDebugPilon());
+    dynamicNode->AddObject(GetBlueDebugPilon());
+    dynamicNode->AddObject(GetYellowDebugPilon());
+    dynamicNode->AddObject(GetRedDebugPilon());
+    dynamicNode->AddObject(GetSmallDebugCircle1());
+    dynamicNode->AddObject(GetSmallDebugCircle2());
+    dynamicNode->AddObject(GetLargeDebugCircle());
+  }
 
   // ball
 
@@ -204,21 +206,25 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   Log(e_Notice, "Match", "Match", "Loading stadium");
 
-  const int stadiumChoice = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 5);
-  static const char* kStadiumObjects[6] = {
-      "media/objects/stadiums/ataturk/ataturk.object",
-      "media/objects/stadiums/kadikoy/kadikoy.object",
-      "media/objects/stadiums/aslantepe/aslantepe.object",
-      "media/objects/stadiums/champions/champions.object",
-      "media/objects/stadiums/test/test.object",
-      "media/objects/stadiums/test/pitchonly.object",
-  };
-  std::string stadiumObjPath = SuperDebug() ? "media/objects/stadiums/test/pitchonly.object"
-                                            : kStadiumObjects[stadiumChoice];
+  const int stadiumChoice = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 17);
+  std::string stadiumObjPath = "media/objects/stadiums/champions/champions.object";
+  if (SuperDebug() || stadiumChoice == 17) {
+    stadiumObjPath = "media/objects/stadiums/test/pitchonly.object";
+  } else if (stadiumChoice == 0) {
+    stadiumObjPath = "media/objects/stadiums/ataturk/ataturk.object";
+  } else if (stadiumChoice == 1) {
+    stadiumObjPath = "media/objects/stadiums/kadikoy/kadikoy.object";
+  } else if (stadiumChoice == 2) {
+    stadiumObjPath = "media/objects/stadiums/aslantepe/aslantepe.object";
+  }
   if (!std::filesystem::exists(stadiumObjPath))
     stadiumObjPath = "media/objects/stadiums/test/test.object";
 
   boost::intrusive_ptr<Node> tmpStadiumNode = loader.LoadObject(GetScene3D(), stadiumObjPath);
+  if (stadiumChoice >= 3 && stadiumChoice <= 15 &&
+      stadiumObjPath.find("champions.object") != std::string::npos) {
+    ApplyStadiumTheme(tmpStadiumNode, stadiumChoice);
+  }
   if (stadiumObjPath.find("pitchonly.object") == std::string::npos) {
     RandomizeAdboards(tmpStadiumNode);
   }
@@ -583,13 +589,15 @@ void Match::Exit() {
   messageCaption.reset();
 
   // remove, don't delete, because main.cpp is owner
-  GetDynamicNode()->RemoveObject(GetGreenDebugPilon());
-  GetDynamicNode()->RemoveObject(GetBlueDebugPilon());
-  GetDynamicNode()->RemoveObject(GetYellowDebugPilon());
-  GetDynamicNode()->RemoveObject(GetRedDebugPilon());
-  GetDynamicNode()->RemoveObject(GetSmallDebugCircle1());
-  GetDynamicNode()->RemoveObject(GetSmallDebugCircle2());
-  GetDynamicNode()->RemoveObject(GetLargeDebugCircle());
+  if (SuperDebug() || GetDebugMode() != e_DebugMode_Off) {
+    GetDynamicNode()->RemoveObject(GetGreenDebugPilon());
+    GetDynamicNode()->RemoveObject(GetBlueDebugPilon());
+    GetDynamicNode()->RemoveObject(GetYellowDebugPilon());
+    GetDynamicNode()->RemoveObject(GetRedDebugPilon());
+    GetDynamicNode()->RemoveObject(GetSmallDebugCircle1());
+    GetDynamicNode()->RemoveObject(GetSmallDebugCircle2());
+    GetDynamicNode()->RemoveObject(GetLargeDebugCircle());
+  }
 
   ClearShotDrama();
   GetScheduler()->ResetTaskSequenceTime("game");
@@ -969,6 +977,63 @@ void Match::SetRandomSunParams() {
   sunNode->GetObject("sun")->SetPosition(sunPos * 10000.0f);
 }
 
+void Match::ApplyStadiumTheme(boost::intrusive_ptr<Node> stadiumNode, int stadiumChoice) {
+  static const char* kThemeSlugs[13] = {
+      "tupras",        "paparapark",  "bernabeu",    "campnou",     "metropolitano",
+      "oldtrafford",   "anfield",     "etihad",      "emirates",    "allianz",
+      "signaliduna",   "sansiro",     "parcdesprinces",
+  };
+  const int themeIdx = stadiumChoice - 3;
+  if (themeIdx < 0 || themeIdx >= 13 || !stadiumNode)
+    return;
+
+  const std::string baseDir = std::string("media/objects/stadiums/themes/") + kThemeSlugs[themeIdx] + "/";
+  auto surfaceMgr = ResourceManagerPool::GetInstance().GetManager<Surface>(e_ResourceType_Surface);
+  auto loadIfPresent = [&](const std::string& file) -> boost::intrusive_ptr<Resource<Surface>> {
+    const std::string path = baseDir + file;
+    if (std::filesystem::exists(path))
+      return surfaceMgr->Fetch(path);
+    return boost::intrusive_ptr<Resource<Surface>>();
+  };
+
+  boost::intrusive_ptr<Resource<Surface>> floor01Tex = loadIfPresent("floor01wall.ktx2");
+  boost::intrusive_ptr<Resource<Surface>> floor02Tex = loadIfPresent("floor02wall.ktx2");
+  boost::intrusive_ptr<Resource<Surface>> adboardTex = loadIfPresent("adboard.ktx2");
+  boost::intrusive_ptr<Resource<Surface>> apronTex = loadIfPresent("apron.ktx2");
+
+  std::list<boost::intrusive_ptr<Geometry>> stadiumGeoms;
+  stadiumNode->GetObjects<Geometry>(e_ObjectType_Geometry, stadiumGeoms, true);
+  for (auto& geomObject : stadiumGeoms) {
+    if (!geomObject)
+      continue;
+    boost::intrusive_ptr<Resource<GeometryData>> geomData = geomObject->GetGeometryData();
+    geomData->resourceMutex.lock();
+    std::vector<MaterializedTriangleMesh>& tmesh = geomData->GetResource()->GetTriangleMeshesRef();
+    bool changed = false;
+    for (unsigned int i = 0; i < tmesh.size(); i++) {
+      if (!tmesh.at(i).material.diffuseTexture)
+        continue;
+      const std::string ident = tmesh.at(i).material.diffuseTexture->GetIdentString();
+      if (floor01Tex && ident.find("floor01wall") != std::string::npos) {
+        tmesh.at(i).material.diffuseTexture = floor01Tex;
+        changed = true;
+      } else if (floor02Tex && ident.find("floor02wall") != std::string::npos) {
+        tmesh.at(i).material.diffuseTexture = floor02Tex;
+        changed = true;
+      } else if (adboardTex && ident.find("adboard") != std::string::npos) {
+        tmesh.at(i).material.diffuseTexture = adboardTex;
+        changed = true;
+      } else if (apronTex && ident.find("apron") != std::string::npos) {
+        tmesh.at(i).material.diffuseTexture = apronTex;
+        changed = true;
+      }
+    }
+    geomData->resourceMutex.unlock();
+    if (changed)
+      geomObject->OnUpdateGeometryData();
+  }
+}
+
 void Match::RandomizeAdboards(boost::intrusive_ptr<Node> stadiumNode) {
   if (Verbose())
     printf("randomizing adboards..\n");
@@ -1297,6 +1362,7 @@ void Match::Pause(bool doPause) {
 void Match::ClearShotDrama() {
   shotDramaTimer_ms = 0;
   shotDramaDefendingTeamID = -1;
+  shotDramaIsSavePhase = false;
   if (shotDramaSlowMoActive) {
     shotDramaSlowMoActive = false;
     const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
@@ -1311,22 +1377,43 @@ void Match::TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, flo
   lastShotTime_ms = actualTime_ms;
   lastShotTeamID = attackingTeamID;
 
-  if (IsGoalScored() || !IsInPlay() || shotSpeed < 18.0f)
+  if (IsGoalScored() || !IsInPlay() || shotSpeed < 15.0f)
     return;
 
   const int defendingID = 1 - attackingTeamID;
   const int defSide = teams[defendingID] ? teams[defendingID]->GetSide() : 1;
   const float goalX = pitchHalfW * static_cast<float>(defSide);
   const float distToGoal = (Vector3(goalX, 0.0f, 0.0f) - shotOrigin.Get2D()).GetLength();
-  if (distToGoal > 34.0f)
+  if (distToGoal > 38.0f)
     return;
 
-  shotDramaDuration_ms = 660;
+  shotDramaDuration_ms = 1200;
   shotDramaTimer_ms = shotDramaDuration_ms;
   shotDramaDefendingTeamID = defendingID;
+  shotDramaIsSavePhase = false;
+  shotDramaFocusPos = Vector3(goalX, 0.0f, 1.2f);
 
   if (!online::OnlineSession::GetInstance().IsInOnlineMatch()) {
-    GetScheduler()->SetTaskSequenceTime("game", 16);
+    GetScheduler()->SetTaskSequenceTime("game", 22);
+    shotDramaSlowMoActive = true;
+  }
+}
+
+void Match::ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, bool caught) {
+  if (defendingTeamID < 0 || defendingTeamID > 1)
+    return;
+  if (IsGoalScored() || !IsInPlay()) {
+    ClearShotDrama();
+    return;
+  }
+  shotDramaDefendingTeamID = defendingTeamID;
+  shotDramaIsSavePhase = true;
+  shotDramaFocusPos = savePos;
+  shotDramaDuration_ms = caught ? 750 : 950;
+  shotDramaTimer_ms = shotDramaDuration_ms;
+
+  if (!online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+    GetScheduler()->SetTaskSequenceTime("game", 26);
     shotDramaSlowMoActive = true;
   }
 }
@@ -1586,11 +1673,12 @@ void Match::UpdateIngameCamera() {
   ballPos.coords[2] *= 0.1f;
 
   float dramaW = 0.0f;
+  Vector3 dramaFocusPt = ballPos;
   if (shotDramaTimer_ms > 0 && shotDramaDefendingTeamID >= 0 && shotDramaDefendingTeamID <= 1 &&
-      !IsGoalScored() && IsInPlay()) {
+      (IsInPlay() || IsGoalScored())) {
     const int elapsed = std::max(0, shotDramaDuration_ms - shotDramaTimer_ms);
-    const float rampIn = clamp(static_cast<float>(elapsed) / 90.0f, 0.0f, 1.0f);
-    const float fadeOut = clamp(static_cast<float>(shotDramaTimer_ms) / 240.0f, 0.0f, 1.0f);
+    const float rampIn = clamp(static_cast<float>(elapsed) / 70.0f, 0.0f, 1.0f);
+    const float fadeOut = clamp(static_cast<float>(shotDramaTimer_ms) / 280.0f, 0.0f, 1.0f);
     dramaW = std::min(rampIn, fadeOut);
     const int defSide = teams[shotDramaDefendingTeamID] ? teams[shotDramaDefendingTeamID]->GetSide() : 1;
     Vector3 gkPos(pitchHalfW * static_cast<float>(defSide), 0.0f, 1.0f);
@@ -1601,7 +1689,12 @@ void Match::UpdateIngameCamera() {
         }
       }
     }
-    ballPos = ballPos * (1.0f - 0.22f * dramaW) + gkPos * (0.22f * dramaW);
+    if (shotDramaIsSavePhase) {
+      dramaFocusPt = gkPos * 0.60f + ballPos * 0.40f;
+    } else {
+      dramaFocusPt = ballPos * 0.48f + gkPos * 0.52f;
+    }
+    ballPos = ballPos * (1.0f - 0.35f * dramaW) + dramaFocusPt * (0.35f * dramaW);
   }
 
   float maxW = pitchHalfW * 0.84f * (1.0 / (zoom + 0.01f));
@@ -1633,6 +1726,10 @@ void Match::UpdateIngameCamera() {
       index++;
     }
     average = (count > 1e-5f) ? (average / count) : ballPos;
+  }
+  if (dramaW > 0.001f) {
+    const float avgPull = shotDramaIsSavePhase ? (0.62f * dramaW) : (0.55f * dramaW);
+    average = average * (1.0f - avgPull) + dramaFocusPt * avgPull;
   }
 
   radian angleFac = 1.0f - cameraUserAngleFactor * 0.4f;
@@ -1748,7 +1845,7 @@ void Match::UpdateIngameCamera() {
     }
 
     if (dramaW > 0.001f) {
-      cameraFOV = clamp(cameraFOV - 3.2f * dramaW, 16.0f, 52.0f);
+      cameraFOV = clamp(cameraFOV - 6.5f * dramaW, 14.0f, 52.0f);
     }
 
   } else {
@@ -1897,12 +1994,12 @@ void Match::Process() {
     actualTime_ms += 10;
     if (shotDramaTimer_ms > 0) {
       shotDramaTimer_ms = std::max(0, shotDramaTimer_ms - 10);
-      if (shotDramaTimer_ms <= 160 && shotDramaSlowMoActive) {
+      if (shotDramaTimer_ms <= 220 && shotDramaSlowMoActive) {
         shotDramaSlowMoActive = false;
         const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
         GetScheduler()->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
       }
-      if (!IsInPlay() || IsGoalScored()) {
+      if (!IsInPlay() && !IsGoalScored()) {
         ClearShotDrama();
       }
     }
@@ -1947,7 +2044,10 @@ void Match::Process() {
         teams[0]->GetController()->UpdateTactics();
       }
       if (t1goal || t2goal) {
-        ClearShotDrama();
+        if (shotDramaTimer_ms > 450) {
+          shotDramaTimer_ms = 450;
+          shotDramaDuration_ms = 450;
+        }
         recentShotActive = false;
         periodGoals++;
         AddExcitementBoost(1.0f, 5000);
@@ -2605,13 +2705,15 @@ void Match::GetReplaySpatials(std::list<boost::intrusive_ptr<Spatial>>& spatials
   spatials.push_back(teams[1]->GetSceneNode());
   teams[1]->GetSceneNode()->GetSpatials(spatials);
   spatials.push_back(ball->GetBallGeom());
-  spatials.push_back(GetGreenDebugPilon());
-  spatials.push_back(GetBlueDebugPilon());
-  spatials.push_back(GetYellowDebugPilon());
-  spatials.push_back(GetRedDebugPilon());
-  spatials.push_back(GetSmallDebugCircle1());
-  spatials.push_back(GetSmallDebugCircle2());
-  spatials.push_back(GetLargeDebugCircle());
+  if (SuperDebug() || GetDebugMode() != e_DebugMode_Off) {
+    spatials.push_back(GetGreenDebugPilon());
+    spatials.push_back(GetBlueDebugPilon());
+    spatials.push_back(GetYellowDebugPilon());
+    spatials.push_back(GetRedDebugPilon());
+    spatials.push_back(GetSmallDebugCircle1());
+    spatials.push_back(GetSmallDebugCircle2());
+    spatials.push_back(GetLargeDebugCircle());
+  }
   spatials.push_back(officials->GetYellowCardGeom());
   spatials.push_back(officials->GetRedCardGeom());
 
@@ -3355,24 +3457,26 @@ void Match::CheckBallCollisions() {
       const bool canCatch =
           (ballSpeed < 20.5f) || (ballSpeed < 25.0f && ballZ < 1.85f && random(0.0f, 1.0f) < 0.45f);
       if (canCatch) {
-        ClearShotDrama();
         collidingGoalie->CastHumanoid()->SelectRetainAnim();
         collidingGoalie->GetTeam()->SetLastTouchPlayer(collidingGoalie,
                                                        e_TouchType_Intentional_Nonkicked);
+        ExtendShotDramaForSave(collidingGoalie->GetTeam()->GetID(), collidingGoalie->GetPosition(),
+                               true);
         TriggerCommentary(CommentaryEvent::Save);
         AddExcitementBoost(0.45f, 2000);
         lastBodyBallCollisionTime_ms = actualTime_ms;
         return;
       }
-      ClearShotDrama();
       const float sideSign = (ball->Predict(0).coords[1] >= 0.0f) ? 1.0f : -1.0f;
-      const float parrySpeed = clamp(ballSpeed * 0.42f + 2.5f, 5.5f, 16.8f);
+      const float parrySpeed = clamp(ballSpeed * 0.24f + 2.0f, 3.8f, 9.8f);
       const Vector3 parryDir =
-          Vector3(-collidingGoalie->GetTeam()->GetSide() * 0.62f, sideSign * 1.25f, 0.28f)
+          Vector3(-collidingGoalie->GetTeam()->GetSide() * 0.42f, sideSign * 1.45f, 0.35f)
               .GetNormalized();
       ball->Touch(parryDir * parrySpeed);
-      ball->SetRotation(0, 0, 0, 0.2f);
+      ball->SetRotation(0, 0, 0, 0.12f);
       ball->TriggerBallTouchSound(pow(NormalizedClamp(parrySpeed, 4.0f, 40.0f), 0.7f));
+      ExtendShotDramaForSave(collidingGoalie->GetTeam()->GetID(), collidingGoalie->GetPosition(),
+                             false);
       TriggerCommentary(CommentaryEvent::Save);
       AddExcitementBoost(0.45f, 2000);
       lastBodyBallCollisionTime_ms = actualTime_ms;

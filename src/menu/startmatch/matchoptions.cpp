@@ -1,6 +1,7 @@
 #include "matchoptions.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -45,11 +46,58 @@ const char* CommentaryConfigFromChoice(int choice) {
 }
 
 const char* StadiumNameKey(int st) {
-  static const char* kKeys[6] = {
-      "match_stadium_ataturk",  "match_stadium_kadikoy", "match_stadium_aslantepe",
-      "match_stadium_champions","match_stadium_classic", "match_stadium_training",
+  static const char* kKeys[18] = {
+      "match_stadium_ataturk",      "match_stadium_kadikoy",
+      "match_stadium_aslantepe",    "match_stadium_tupras",
+      "match_stadium_paparapark",   "match_stadium_bernabeu",
+      "match_stadium_campnou",      "match_stadium_metropolitano",
+      "match_stadium_oldtrafford",  "match_stadium_anfield",
+      "match_stadium_etihad",       "match_stadium_emirates",
+      "match_stadium_allianz",      "match_stadium_signaliduna",
+      "match_stadium_sansiro",      "match_stadium_parcdesprinces",
+      "match_stadium_champions",    "match_stadium_training",
   };
-  return kKeys[std::clamp(st, 0, 5)];
+  return kKeys[std::clamp(st, 0, 17)];
+}
+
+int DefaultStadiumForTeam(const std::string& teamName) {
+  std::string lower = teamName;
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  auto has = [&](const char* needle) { return lower.find(needle) != std::string::npos; };
+  if (has("fenerbahce") || has("fenerbahçe"))
+    return 1;
+  if (has("galatasaray"))
+    return 2;
+  if (has("besiktas") || has("beşiktaş"))
+    return 3;
+  if (has("trabzonspor"))
+    return 4;
+  if (has("real madrid"))
+    return 5;
+  if (has("barcelona"))
+    return 6;
+  if (has("atletico") || has("atlético"))
+    return 7;
+  if (has("manchester united"))
+    return 8;
+  if (has("liverpool"))
+    return 9;
+  if (has("manchester city"))
+    return 10;
+  if (has("arsenal"))
+    return 11;
+  if (has("bayern"))
+    return 12;
+  if (has("dortmund"))
+    return 13;
+  if (has("inter milan") || has("ac milan") || has("internazionale"))
+    return 14;
+  if (has("paris saint"))
+    return 15;
+  if (has("turkiye") || has("türkiye") || has("turkey"))
+    return 0;
+  return -1;
 }
 
 const char* BallNameKey(int b) {
@@ -141,7 +189,12 @@ MatchOptionsPage::MatchOptionsPage(Gui2WindowManager* windowManager, const Gui2P
   }
   timeOfDay = clamp(GetConfiguration()->GetInt("match_timeofday", 0), 0, 2);
   weather = clamp(GetConfiguration()->GetInt("match_weather", 0), 0, 2);
-  stadium = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 5);
+  stadium = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 17);
+  if (TeamData* homeTd = GetMenuTask()->GetPreMatchTeamData(0)) {
+    const int autoStadium = DefaultStadiumForTeam(homeTd->GetName());
+    if (autoStadium >= 0)
+      stadium = autoStadium;
+  }
   ball = clamp(GetConfiguration()->GetInt("match_ball", 0), 0, 4);
   commentary = CommentaryChoiceFromConfig();
   homeKit = clamp(GetMenuTask()->GetTeamKitNum(0), 1, 3);
@@ -448,18 +501,19 @@ void MatchOptionsPage::RenderCanvas() {
       pes13::DrawTextUTF8(dst, font, TR("pes13_stadium_short"), pan.x + pan.w / 2, pan.y + 9, 20,
                           {255, 255, 255, 255}, pan.w - 40, true, true);
 
-      // Stadium preview image card + counter "X/6"
+      // Stadium preview image card + counter "X/18"
       const int imgX = pan.x + static_cast<int>(pan.w * 0.08f);
       const int imgW = static_cast<int>(pan.w * 0.84f);
       const int imgY = pan.y + 52;
       const int imgH = static_cast<int>(pan.h * 0.41f);
       pes13::FillRectAlpha(dst, {imgX, imgY, imgW, imgH}, 10, 14, 22, 255);
-      const std::string stPreview = "media/menu/pes13/stadium_" + int_to_str(stadium) + ".jpg";
+      const std::string stPreview =
+          pes13::ResolveDbImage("media/menu/pes13/stadium_" + int_to_str(stadium) + ".jpg");
       pes13::BlitImage(dst, stPreview, {imgX, imgY, imgW, imgH}, false, 255);
       pes13::DrawRectBorder(dst, {imgX, imgY, imgW, imgH}, 1, 80, 108, 144, 220);
-      pes13::FillRectAlpha(dst, {imgX + imgW - 58, imgY + 6, 52, 22}, 10, 14, 22, 195);
-      pes13::DrawTextUTF8(dst, font, int_to_str(stadium + 1) + "/6", imgX + imgW - 32, imgY + 8,
-                          16, {245, 250, 255, 255}, 48, true, true);
+      pes13::FillRectAlpha(dst, {imgX + imgW - 68, imgY + 6, 62, 22}, 10, 14, 22, 195);
+      pes13::DrawTextUTF8(dst, font, int_to_str(stadium + 1) + "/18", imgX + imgW - 37, imgY + 8,
+                          16, {245, 250, 255, 255}, 56, true, true);
 
       // 4 selectable rows below preview: Stadium Name (< ... >), Süre, Hava Durumu, Geri/Tamam
       const int rowsTop = imgY + imgH + 14;
@@ -603,7 +657,7 @@ void MatchOptionsPage::RenderCanvas() {
 void MatchOptionsPage::StepSettingRow(int row, int delta) {
   if (drawer == DrawerMode::Stadium) {
     if (row == 0)
-      stadium = ((stadium + delta) % 6 + 6) % 6;
+      stadium = ((stadium + delta) % 18 + 18) % 18;
     else if (row == 1)
       timeOfDay = ((timeOfDay + delta) % 3 + 3) % 3;
     else

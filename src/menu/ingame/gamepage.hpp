@@ -33,6 +33,7 @@ public:
 
 protected:
   Match* match;
+  unsigned long createdAt_ms = 0;
   unsigned long matchReadyTime_ms;
   bool autoQuitTriggered;
 

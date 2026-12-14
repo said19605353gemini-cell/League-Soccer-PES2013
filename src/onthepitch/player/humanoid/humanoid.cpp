@@ -888,7 +888,7 @@ void Humanoid::Process() {
                  reactionDifficulty, catchEase);
 
         if (canRetain) {
-          match->ClearShotDrama();
+          match->ExtendShotDramaForSave(team->GetID(), spatialState.position, true);
           if (hasRetainAnim) {
             match->SetBallRetainer(CastPlayer());
           } else {
@@ -897,19 +897,19 @@ void Humanoid::Process() {
           match->TriggerCommentary(CommentaryEvent::Save);
           team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Intentional_Nonkicked);
         } else {
-          match->ClearShotDrama();
+          match->ExtendShotDramaForSave(team->GetID(), spatialState.position, false);
           Vector3 currentBallMovement = match->GetBall()->GetMovement().Get2D();
           const float inSpeed = currentBallMovement.GetLength();
           Vector3 playerMovement = spatialState.movement;
           const float sideSign = (match->GetBall()->Predict(0).coords[1] >= 0.0f) ? 1.0f : -1.0f;
-          // Push parry outward wide toward corners/touchline so hard saves deflect realistically
-          Vector3 parryDir = (Vector3(-team->GetSide() * 0.62f,
-                                      sideSign * 1.25f + random(-0.22f, 0.22f), 0.0f) +
-                              playerMovement * 0.16f)
+          // Push parry outward wide toward corners/touchline with damped glove absorption
+          Vector3 parryDir = (Vector3(-team->GetSide() * 0.42f,
+                                      sideSign * 1.45f + random(-0.22f, 0.22f), 0.0f) +
+                              playerMovement * 0.14f)
                                  .GetNormalized(Vector3(-team->GetSide(), sideSign, 0.0f));
-          const float parrySpeed = clamp(inSpeed * 0.40f + 3.2f, 5.5f, 16.8f);
+          const float parrySpeed = clamp(inSpeed * 0.24f + 2.0f, 3.8f, 9.8f);
           Vector3 touchVec = parryDir * parrySpeed;
-          touchVec.coords[2] = clamp(1.5f + inSpeed * 0.075f, 1.5f, 4.4f);
+          touchVec.coords[2] = clamp(1.3f + inSpeed * 0.06f, 1.3f, 3.8f);
 
           const float deflectBumpyBias = std::min(bumpyRideBias, 0.12f);
           touchVec = touchVec * (1.0f - deflectBumpyBias) + currentBallVec * deflectBumpyBias;

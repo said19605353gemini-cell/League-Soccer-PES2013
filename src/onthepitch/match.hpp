@@ -133,6 +133,7 @@ public:
 
   boost::intrusive_ptr<Node> GetFullbodyNode() { return fullbodyNode; }
   std::map<Vector3, Vector3>& GetColorCoords() { return colorCoords; }
+  void ApplyStadiumTheme(boost::intrusive_ptr<Node> stadiumNode, int stadiumChoice);
   void RandomizeAdboards(boost::intrusive_ptr<Node> stadiumNode);
   void UpdateControllerSetup();
   // Rumbles only the gamepads controlling a team in this match (each pad's
@@ -147,6 +148,7 @@ public:
   void TriggerCommentary(CommentaryEvent event);
   void TriggerPlayerCommentary(Player* player, bool isGoal = false);
   void TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, float shotSpeed);
+  void ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, bool caught);
   void ClearShotDrama();
   int GetScore(int teamID) { return matchData->GetGoalCount(teamID); }
   Ball* GetBall() { return ball.get(); }
@@ -531,9 +533,11 @@ protected:
   bool academyPrevResetKey = false;
 
   int shotDramaTimer_ms = 0;
-  int shotDramaDuration_ms = 660;
+  int shotDramaDuration_ms = 1200;
   int shotDramaDefendingTeamID = -1;
   bool shotDramaSlowMoActive = false;
+  bool shotDramaIsSavePhase = false;
+  Vector3 shotDramaFocusPos = Vector3(0);
 
   int prevPossessionTeamID = -1;
   unsigned long possessionChangeTime_ms = 0;

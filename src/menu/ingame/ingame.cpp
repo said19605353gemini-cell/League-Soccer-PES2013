@@ -66,6 +66,7 @@ IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
     : Gui2Page(windowManager, pageData) {
   isSelectable = true;
   teamID = pageData.properties->GetInt("teamID", 0);
+  prevMouseDown = true;
 
   GetGameTask()->GetMatch()->Pause(true);
 
