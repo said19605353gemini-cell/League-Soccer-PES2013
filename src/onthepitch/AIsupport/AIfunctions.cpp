@@ -1460,7 +1460,8 @@ void AI_GetPass(Player* player, e_FunctionType passType, const Vector3& inputDir
     if (fabs((playerPos + autoTargetRel + offset).coords[0]) > maxTargetX) {
       offset.coords[0] =
           signSide(offset.coords[0]) *
-          std::max(0.0f, maxTargetX - fabs((playerPos + autoTargetRel).coords[0]));
+          std::max<float>(
+              0.0f, static_cast<float>(maxTargetX - std::fabs((playerPos + autoTargetRel).coords[0])));
     }
     autoTargetRel += offset;
     manualTargetRel += offset;

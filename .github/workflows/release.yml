@@ -217,7 +217,7 @@ jobs:
 
   build-macos-arm64:
     name: macOS arm64
-    runs-on: macos-15
+    runs-on: macos-14
     continue-on-error: true
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
@@ -281,7 +281,7 @@ jobs:
 
   build-ios-arm64:
     name: iOS arm64 (Unsigned IPA)
-    runs-on: macos-15
+    runs-on: macos-14
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

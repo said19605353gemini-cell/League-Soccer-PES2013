@@ -515,18 +515,73 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     list(APPEND LIBRARIES "-framework Metal" "-framework QuartzCore")
   endif()
   if(ANDROID)
-    find_library(GF_ICONV_LIB NAMES iconv
-      PATHS
-        "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib"
-        "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/lib"
-      NO_CMAKE_FIND_ROOT_PATH
+    set(_gf_android_vcpkg_roots
+      "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}"
+      "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
+      "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
     )
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+      set(_gf_android_sub "debug/lib" "lib")
+    else()
+      set(_gf_android_sub "lib" "debug/lib")
+    endif()
+    set(_gf_android_lib_dirs "")
+    foreach(_r IN LISTS _gf_android_vcpkg_roots)
+      foreach(_s IN LISTS _gf_android_sub)
+        if(EXISTS "${_r}/${_s}")
+          list(APPEND _gf_android_lib_dirs "${_r}/${_s}")
+        endif()
+      endforeach()
+    endforeach()
+    list(REMOVE_DUPLICATES _gf_android_lib_dirs)
+
+    find_library(GF_ICONV_LIB NAMES iconv libiconv
+      PATHS ${_gf_android_lib_dirs}
+      NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH
+    )
+    if(NOT GF_ICONV_LIB)
+      foreach(_d IN LISTS _gf_android_lib_dirs)
+        file(GLOB _gf_iconv_glob "${_d}/libiconv*.a" "${_d}/libiconv*.so")
+        if(_gf_iconv_glob)
+          list(GET _gf_iconv_glob 0 GF_ICONV_LIB)
+          break()
+        endif()
+      endforeach()
+    endif()
+
+    find_library(GF_CHARSET_LIB NAMES charset libcharset
+      PATHS ${_gf_android_lib_dirs}
+      NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH
+    )
+    if(NOT GF_CHARSET_LIB)
+      foreach(_d IN LISTS _gf_android_lib_dirs)
+        file(GLOB _gf_charset_glob "${_d}/libcharset*.a")
+        if(_gf_charset_glob)
+          list(GET _gf_charset_glob 0 GF_CHARSET_LIB)
+          break()
+        endif()
+      endforeach()
+    endif()
+
+    message(STATUS "[Android] lib dirs=${_gf_android_lib_dirs} GF_ICONV_LIB=${GF_ICONV_LIB} GF_CHARSET_LIB=${GF_CHARSET_LIB}")
     if(GF_ICONV_LIB)
       list(APPEND LIBRARIES ${GF_ICONV_LIB})
+      if(TARGET ${GF_SDL3_TARGET})
+        set_property(TARGET ${GF_SDL3_TARGET} APPEND PROPERTY INTERFACE_LINK_LIBRARIES "${GF_ICONV_LIB}")
+      endif()
     else()
       find_package(Iconv QUIET)
       if(TARGET Iconv::Iconv)
         list(APPEND LIBRARIES Iconv::Iconv)
+        if(TARGET ${GF_SDL3_TARGET})
+          set_property(TARGET ${GF_SDL3_TARGET} APPEND PROPERTY INTERFACE_LINK_LIBRARIES Iconv::Iconv)
+        endif()
+      endif()
+    endif()
+    if(GF_CHARSET_LIB)
+      list(APPEND LIBRARIES ${GF_CHARSET_LIB})
+      if(TARGET ${GF_SDL3_TARGET})
+        set_property(TARGET ${GF_SDL3_TARGET} APPEND PROPERTY INTERFACE_LINK_LIBRARIES "${GF_CHARSET_LIB}")
       endif()
     endif()
   endif()
