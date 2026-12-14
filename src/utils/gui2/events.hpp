@@ -81,19 +81,17 @@ public:
   const std::set<SDL_Keycode>& GetKeyOnce() const { return keyOnce; }
   bool GetKeyOnce(SDL_Keycode id) const { return keyOnce.count(id); }
   void SetKeyOnce(SDL_Keycode id) { keyOnce.insert(id); }
+  const std::set<SDL_Keycode>& GetKeyContinuous() const { return keyContinuous; }
   bool GetKeyContinuous(SDL_Keycode id) const { return keyContinuous.count(id); }
   void SetKeyContinuous(SDL_Keycode id) { keyContinuous.insert(id); }
+  const std::set<SDL_Keycode>& GetKeyRepeated() const { return keyRepeated; }
   bool GetKeyRepeated(SDL_Keycode id) const { return keyRepeated.count(id); }
   void SetKeyRepeated(SDL_Keycode id) { keyRepeated.insert(id); }
-  std::set<SDL_Keycode>& GetKeysymOnce() { return keysymOnce; }
-  std::set<SDL_Keycode>& GetKeysymContinuous() { return keysymContinuous; }
-  std::set<SDL_Keycode>& GetKeysymRepeated() { return keysymRepeated; }
+  std::set<SDL_Keycode>& GetKeysymOnce() { return keyOnce; }
+  std::set<SDL_Keycode>& GetKeysymContinuous() { return keyContinuous; }
+  std::set<SDL_Keycode>& GetKeysymRepeated() { return keyRepeated; }
 
 protected:
-  std::set<SDL_Keycode> keysymOnce;
-  std::set<SDL_Keycode> keysymContinuous;
-  std::set<SDL_Keycode> keysymRepeated;
-
   std::set<SDL_Keycode> keyOnce;
   std::set<SDL_Keycode> keyContinuous;
   std::set<SDL_Keycode> keyRepeated;

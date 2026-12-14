@@ -1293,16 +1293,22 @@ void Match::UpdateCrowdAudio() {
   const float masterVolume = clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
   const bool crowdMuted = masterVolume == 0.0f;
   const float pauseFactor = pause ? 0.22f : 1.0f;
-  const float targetGain01 = (0.18f + effectiveExcitement * 0.42f) * masterVolume * pauseFactor;
+  const bool commSpeaking = commentary.IsSpeaking(actualTime_ms);
+  const float crowdDuck = commSpeaking ? 0.42f : 1.0f;
+  const float targetGain01 =
+      (0.14f + effectiveExcitement * 0.30f) * masterVolume * pauseFactor * crowdDuck;
   const float targetGain02 =
-      clamp((effectiveExcitement - 0.22f) / 0.78f, 0.0f, 1.0f) * 0.62f * masterVolume * pauseFactor;
+      clamp((effectiveExcitement - 0.22f) / 0.78f, 0.0f, 1.0f) * 0.46f * masterVolume *
+      pauseFactor * crowdDuck;
 
   if (crowdMuted) {
     crowdAmbientGain = 0.0f;
     crowdReactionGain = 0.0f;
   } else {
-    const float ambientSmoothing = targetGain01 > crowdAmbientGain ? 0.12f : 0.025f;
-    const float reactionSmoothing = targetGain02 > crowdReactionGain ? 0.16f : 0.035f;
+    const float ambientSmoothing =
+        (targetGain01 > crowdAmbientGain) ? 0.12f : (commSpeaking ? 0.16f : 0.025f);
+    const float reactionSmoothing =
+        (targetGain02 > crowdReactionGain) ? 0.16f : (commSpeaking ? 0.16f : 0.035f);
     crowdAmbientGain += (targetGain01 - crowdAmbientGain) * ambientSmoothing;
     crowdReactionGain += (targetGain02 - crowdReactionGain) * reactionSmoothing;
   }
@@ -1340,12 +1346,12 @@ void Match::UpdateCrowdAudio() {
     chantStateUntil_ms = std::max(chantStateUntil_ms, actualTime_ms + 14000);
   }
 
-  const float speakDuck = commentary.IsSpeaking(actualTime_ms) ? 0.62f : 1.0f;
+  const float speakDuck = commSpeaking ? 0.32f : 1.0f;
   const float targetChant =
       (!chantBurstActive || !chantsEnabled || crowdMuted || IsGoalScored() || pause ||
        matchPhase == e_MatchPhase_PreMatch)
           ? 0.0f
-          : (0.30f + effectiveExcitement * 0.24f) * masterVolume * speakDuck;
+          : (0.26f + effectiveExcitement * 0.22f) * masterVolume * speakDuck;
   chantGain += (targetChant - chantGain) * 0.05f;
   if (targetChant == 0.0f && chantGain < 0.004f)
     chantGain = 0.0f;
@@ -1367,7 +1373,8 @@ void Match::UpdateCrowdAudio() {
     float g = 0.0f;
     if (chantsEnabled && !crowdMuted && IsGoalScored() && lastGoalTeamID == t) {
       const float fadeOut = goalScoredTimer > 4800 ? clamp(1.0f - (goalScoredTimer - 4800) / 1400.0f, 0.0f, 1.0f) : 1.0f;
-      g = 0.65f * masterVolume * fadeOut;
+      const float goalMusicDuck = commSpeaking ? 0.55f : 1.0f;
+      g = 0.58f * masterVolume * fadeOut * goalMusicDuck;
     }
     goalMusic[t]->SetPosition(listenerPos);
     if (fabs(goalMusic[t]->GetGain() - g) >= crowdGainUpdateThreshold)

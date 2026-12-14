@@ -202,12 +202,24 @@ target_link_libraries(gameplayfootball_online_tests PRIVATE
   GTest::gtest_main
 )
 if(GF_HAS_EOS_SDK)
+  if(MSVC)
+    target_link_libraries(gameplayfootball_online_tests PRIVATE delayimp.lib)
+    target_link_options(gameplayfootball_online_tests PRIVATE "/DELAYLOAD:EOSSDK-Win64-Shipping.dll")
+  endif()
   add_custom_command(TARGET gameplayfootball_online_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll"
       $<TARGET_FILE_DIR:gameplayfootball_online_tests>/EOSSDK-Win64-Shipping.dll
     COMMENT "Copying EOSSDK-Win64-Shipping.dll beside gameplayfootball_online_tests"
   )
+  foreach(_gf_eos_dep IN LISTS GF_EOS_REDIST_DLLS)
+    get_filename_component(_gf_eos_dep_name "${_gf_eos_dep}" NAME)
+    add_custom_command(TARGET gameplayfootball_online_tests POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${_gf_eos_dep}"
+        "$<TARGET_FILE_DIR:gameplayfootball_online_tests>/${_gf_eos_dep_name}"
+    )
+  endforeach()
 endif()
 gtest_discover_tests(gameplayfootball_online_tests
   DISCOVERY_MODE PRE_TEST WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}

@@ -45,6 +45,8 @@ public:
   }
 
   void SetQuantization(int steps) { quantizationSteps = std::max(steps, 2); }
+  void SetCustomSteps(const std::vector<float>& steps);
+  const std::vector<float>& GetCustomSteps() const { return customSteps; }
 
   // Replaces the automatic numeric readout on the right side of the slider
   // with a custom label. Passing an empty string restores the default
@@ -67,6 +69,7 @@ protected:
   int switchHelperDescriptionTime_ms;
   int activeDescription;
   int quantizationSteps;
+  std::vector<float> customSteps;
 
   std::string caption;
 

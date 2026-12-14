@@ -166,10 +166,11 @@ void Gui2Slider::Redraw() {
     }
   }
 
-  // Subtle vertical PES segment dividers along the track
-  for (int seg = 1; seg < 10; seg++) {
-    int segX = trackX + (trackW * seg) / 10;
-    image->DrawRectangle(segX, trackY + 1, 1, std::max(1, trackH - 2), darkColor, 160);
+  // Vertical PES segment dividers along the track (matches customSteps count when set)
+  const int segments = customSteps.size() >= 2 ? static_cast<int>(customSteps.size()) : 10;
+  for (int seg = 1; seg < segments; seg++) {
+    int segX = trackX + (trackW * seg) / segments;
+    image->DrawRectangle(segX, trackY + 1, 1, std::max(1, trackH - 2), darkColor, 175);
   }
 
   // Helper value markers (factory default gold/blue tick)
@@ -241,21 +242,47 @@ void Gui2Slider::ProcessWindowingEvent(WindowingEvent* event) {
   const bool fullStep = std::fabs(direction.coords[0]) >= 0.99f;
 
   if (xoffset != 0) {
-    if (!fullStep) {
-      value += xoffset * 0.01f;
-    } else {
-      value += (xoffset > 0 ? 1.0f : -1.0f) * (1.0f / (quantizationSteps - 1.0f));
-    }
-    value = clamp(value, 0.0f, 1.0f);
-
     const float prevQuantized = quantizedValue;
 
-    if (fullStep) {
-      // Quantize to steps
-      value = round(value * (quantizationSteps - 1.0f)) / (quantizationSteps - 1.0f);
-      quantizedValue = value;
+    if (!customSteps.empty()) {
+      auto nearestIdx = [&](float target) -> size_t {
+        size_t best = 0;
+        float bestDist = std::fabs(customSteps[0] - target);
+        for (size_t k = 1; k < customSteps.size(); ++k) {
+          const float d = std::fabs(customSteps[k] - target);
+          if (d < bestDist) {
+            bestDist = d;
+            best = k;
+          }
+        }
+        return best;
+      };
+      if (!fullStep) {
+        value = clamp(value + xoffset * 0.01f, customSteps.front(), customSteps.back());
+        quantizedValue = customSteps[nearestIdx(value)];
+      } else {
+        const size_t cur = nearestIdx(quantizedValue);
+        const int dir = (xoffset > 0) ? 1 : -1;
+        const int next = std::clamp(static_cast<int>(cur) + dir, 0,
+                                    static_cast<int>(customSteps.size()) - 1);
+        quantizedValue = customSteps[next];
+        value = quantizedValue;
+      }
     } else {
-      quantizedValue = round(value * (quantizationSteps - 1.0f)) / (quantizationSteps - 1.0f);
+      if (!fullStep) {
+        value += xoffset * 0.01f;
+      } else {
+        value += (xoffset > 0 ? 1.0f : -1.0f) * (1.0f / (quantizationSteps - 1.0f));
+      }
+      value = clamp(value, 0.0f, 1.0f);
+
+      if (fullStep) {
+        // Quantize to steps
+        value = round(value * (quantizationSteps - 1.0f)) / (quantizationSteps - 1.0f);
+        quantizedValue = value;
+      } else {
+        quantizedValue = round(value * (quantizationSteps - 1.0f)) / (quantizationSteps - 1.0f);
+      }
     }
 
     // Play sound and trigger callbacks only if value actually changed by user input
@@ -292,9 +319,34 @@ void Gui2Slider::OnLoseFocus() {
   titleCaption->Show();
 }
 
+void Gui2Slider::SetCustomSteps(const std::vector<float>& steps) {
+  customSteps.clear();
+  for (float s : steps) {
+    customSteps.push_back(clamp(s, 0.0f, 1.0f));
+  }
+  std::sort(customSteps.begin(), customSteps.end());
+  if (!customSteps.empty()) {
+    SetValue(value);
+  }
+}
+
 void Gui2Slider::SetValue(float newValue) {
   value = clamp(newValue, 0.0f, 1.0f);
-  quantizedValue = round(value * (quantizationSteps - 1.0f)) / (quantizationSteps - 1.0f);
+  if (!customSteps.empty()) {
+    float bestVal = customSteps[0];
+    float bestDist = std::fabs(customSteps[0] - value);
+    for (size_t k = 1; k < customSteps.size(); ++k) {
+      const float d = std::fabs(customSteps[k] - value);
+      if (d < bestDist) {
+        bestDist = d;
+        bestVal = customSteps[k];
+      }
+    }
+    value = bestVal;
+    quantizedValue = bestVal;
+  } else {
+    quantizedValue = round(value * (quantizationSteps - 1.0f)) / (quantizationSteps - 1.0f);
+  }
   Redraw();
 }
 

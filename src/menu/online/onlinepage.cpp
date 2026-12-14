@@ -60,6 +60,19 @@ char TranslateKeyToAscii(SDL_Keycode key, bool shift, bool caps) {
     case SDLK_PLUS: return '+';
     case SDLK_COLON: return ':';
     case SDLK_QUESTION: return '?';
+    // Turkish layout Unicode keycodes transliterated safely to ASCII for room/auth fields
+    case 0x0131: return (shift != caps) ? 'I' : 'i';  // ı -> i/I
+    case 0x0130: return (shift != caps) ? 'i' : 'I';  // İ -> I/i
+    case 0x015F: return (shift != caps) ? 'S' : 's';  // ş -> s/S
+    case 0x015E: return (shift != caps) ? 's' : 'S';  // Ş -> S/s
+    case 0x011F: return (shift != caps) ? 'G' : 'g';  // ğ -> g/G
+    case 0x011E: return (shift != caps) ? 'g' : 'G';  // Ğ -> G/g
+    case 0x00FC: return (shift != caps) ? 'U' : 'u';  // ü -> u/U
+    case 0x00DC: return (shift != caps) ? 'u' : 'U';  // Ü -> U/u
+    case 0x00F6: return (shift != caps) ? 'O' : 'o';  // ö -> o/O
+    case 0x00D6: return (shift != caps) ? 'o' : 'O';  // Ö -> O/o
+    case 0x00E7: return (shift != caps) ? 'C' : 'c';  // ç -> c/C
+    case 0x00C7: return (shift != caps) ? 'c' : 'C';  // Ç -> C/c
     default: return 0;
   }
 }
@@ -1120,7 +1133,7 @@ void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   const bool ctrl = (mod & KMOD_CTRL) != 0;
 
   bool handled = false;
-  for (auto key : event->GetKeysymRepeated()) {
+  for (SDL_Keycode key : event->GetKeyRepeated()) {
     if (!event->GetKeyRepeated(key))
       continue;
 

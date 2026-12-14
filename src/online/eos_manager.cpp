@@ -5,6 +5,13 @@
 #include <cstdio>
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #ifdef GF_USE_EOS_SDK
 #include "eos_connect.h"
 #include "eos_init.h"
@@ -165,6 +172,21 @@ EosManager::~EosManager() {
 
 void EosManager::RunLoop(OnlineConfig config) {
 #ifdef GF_USE_EOS_SDK
+#ifdef _WIN32
+  HMODULE eosModule = LoadLibraryA("EOSSDK-Win64-Shipping.dll");
+  if (!eosModule) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      sdkInitialized_.store(false);
+      initResult_ = false;
+      statusText_ = "EOS DLL yuklenemedi - UDP P2P aktif";
+      initDone_.store(true);
+    }
+    cv_.notify_all();
+    running_.store(false);
+    return;
+  }
+#endif
   Impl impl;
   impl.owner = this;
 

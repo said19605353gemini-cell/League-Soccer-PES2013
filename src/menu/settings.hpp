@@ -42,6 +42,7 @@ public:
   virtual void Exit();
 
   void SetDefaults();
+  void ApplyAssistPreset(float value);
 
 protected:
   void UpdateAssistanceCaptions();
@@ -65,6 +66,15 @@ protected:
   Gui2Slider* slider_SprintSpeed;
   Gui2Slider* slider_PlayerSwitchMode;
   Gui2Slider* slider_Quantization;
+
+  Gui2Button* buttonPreset100 = nullptr;
+  Gui2Button* buttonPreset80 = nullptr;
+  Gui2Button* buttonPreset70 = nullptr;
+  Gui2Button* buttonDefaults = nullptr;
+  Gui2Button* backButton = nullptr;
+  std::vector<Gui2Slider*> allSliders;
+  std::vector<Gui2Button*> bottomButtons;
+  bool prevMouseDown = false;
 
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;

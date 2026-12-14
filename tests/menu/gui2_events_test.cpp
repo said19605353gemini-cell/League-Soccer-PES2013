@@ -16,3 +16,14 @@ TEST(Gui2EventsTest, WindowingEventTabNextAndPrevFlags) {
   EXPECT_TRUE(evPrev.IsTabPrev());
 }
 
+TEST(Gui2EventsTest, KeyboardEventRepeatedKeysAreExposed) {
+  blunted::KeyboardEvent kb;
+  kb.SetKeyRepeated(SDLK_a);
+  kb.SetKeyRepeated(SDLK_BACKSPACE);
+
+  EXPECT_EQ(kb.GetKeyRepeated().size(), 2u);
+  EXPECT_EQ(kb.GetKeysymRepeated().size(), 2u);
+  EXPECT_TRUE(kb.GetKeyRepeated(SDLK_a));
+  EXPECT_TRUE(kb.GetKeyRepeated(SDLK_BACKSPACE));
+}
+

@@ -14,6 +14,7 @@
 #include "onthepitch/match.hpp"
 #include "onthepitch/playercontrolsettings.hpp"
 #include "pagefactory.hpp"
+#include "pes13_ui.hpp"
 #include "systems/graphics/rendering/r3d_messages.hpp"
 #include "utils/gui2/widgets/text.hpp"
 #include "utils/localization.hpp"
@@ -317,14 +318,16 @@ void SettingsPage::GoLanguage() {
 
 // GAMEPLAY MENU
 
-// Seven sliders per column fill the grid with room for 7%-tall rows, which
-// keeps their labels and values readable.
-constexpr float kGameplaySliderHeight = 7.0f;
+// Seven sliders per column fill the grid with room for 6.7%-tall rows plus
+// preset buttons below.
+constexpr float kGameplaySliderHeight = 6.7f;
 
 GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData),
       pageCreatedTime_ms(EnvironmentManager::GetInstance().GetTime_ms()),
       autoAdvanceTriggered(false) {
+  const std::vector<float> kSixAssistSteps = {0.0f, 0.20f, 0.50f, 0.70f, 0.80f, 1.00f};
+
   Gui2Frame* frame = new Gui2Frame(windowManager, "frame_settings_gameplay", 10, 4, 80, 92, true);
 
   Gui2Caption* title = new Gui2Caption(windowManager, "caption_settings_gameplay", 2, 2, 76, 3.2f,
@@ -336,6 +339,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   slider_ShortPass_AutoDirection =
       new Gui2Slider(windowManager, "slider_shortpass_autodirection", 0, 0, 36,
                      kGameplaySliderHeight, TR("gameplay_short_pass_direction"));
+  slider_ShortPass_AutoDirection->SetCustomSteps(kSixAssistSteps);
   slider_ShortPass_AutoDirection->AddHelperValue(
       Vector3(80, 80, 250), TR("settings_factory_default"), _default_ShortPass_AutoDirection);
   slider_ShortPass_AutoDirection->SetValue(GetConfiguration()->GetReal(
@@ -344,6 +348,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   slider_ShortPass_AutoPower =
       new Gui2Slider(windowManager, "slider_shortpass_autopower", 0, 0, 36, kGameplaySliderHeight,
                      TR("gameplay_short_pass_power"));
+  slider_ShortPass_AutoPower->SetCustomSteps(kSixAssistSteps);
   slider_ShortPass_AutoPower->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"),
                                              _default_ShortPass_AutoPower);
   slider_ShortPass_AutoPower->SetValue(
@@ -352,6 +357,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   slider_ThroughPass_AutoDirection =
       new Gui2Slider(windowManager, "slider_throughpass_autodirection", 0, 0, 36,
                      kGameplaySliderHeight, TR("gameplay_through_pass_direction"));
+  slider_ThroughPass_AutoDirection->SetCustomSteps(kSixAssistSteps);
   slider_ThroughPass_AutoDirection->AddHelperValue(
       Vector3(80, 80, 250), TR("settings_factory_default"), _default_ThroughPass_AutoDirection);
   slider_ThroughPass_AutoDirection->SetValue(GetConfiguration()->GetReal(
@@ -360,6 +366,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   slider_ThroughPass_AutoPower =
       new Gui2Slider(windowManager, "slider_throughpass_autopower", 0, 0, 36, kGameplaySliderHeight,
                      TR("gameplay_through_pass_power"));
+  slider_ThroughPass_AutoPower->SetCustomSteps(kSixAssistSteps);
   slider_ThroughPass_AutoPower->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"),
                                                _default_ThroughPass_AutoPower);
   slider_ThroughPass_AutoPower->SetValue(GetConfiguration()->GetReal(
@@ -368,6 +375,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   slider_HighPass_AutoDirection =
       new Gui2Slider(windowManager, "slider_highpass_autodirection", 0, 0, 36,
                      kGameplaySliderHeight, TR("gameplay_high_pass_direction"));
+  slider_HighPass_AutoDirection->SetCustomSteps(kSixAssistSteps);
   slider_HighPass_AutoDirection->AddHelperValue(
       Vector3(80, 80, 250), TR("settings_factory_default"), _default_HighPass_AutoDirection);
   slider_HighPass_AutoDirection->SetValue(GetConfiguration()->GetReal(
@@ -375,6 +383,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
   slider_HighPass_AutoPower = new Gui2Slider(windowManager, "slider_highpass_autopower", 0, 0, 36,
                                              kGameplaySliderHeight, TR("gameplay_high_pass_power"));
+  slider_HighPass_AutoPower->SetCustomSteps(kSixAssistSteps);
   slider_HighPass_AutoPower->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"),
                                             _default_HighPass_AutoPower);
   slider_HighPass_AutoPower->SetValue(
@@ -382,6 +391,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
   slider_Shot_AutoDirection = new Gui2Slider(windowManager, "slider_shot_autodirection", 0, 0, 36,
                                              kGameplaySliderHeight, TR("gameplay_shot_direction"));
+  slider_Shot_AutoDirection->SetCustomSteps(kSixAssistSteps);
   slider_Shot_AutoDirection->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"),
                                             _default_Shot_AutoDirection);
   slider_Shot_AutoDirection->SetValue(
@@ -492,7 +502,7 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   assistanceHeader->Show();
   humanControlHeader->Show();
 
-  Gui2Grid* gridMain = new Gui2Grid(windowManager, "grid_settings_gameplay", 2, 9.5, 76, 68);
+  Gui2Grid* gridMain = new Gui2Grid(windowManager, "grid_settings_gameplay", 2, 9.5, 76, 63);
 
   gridMain->AddView(slider_ShortPass_AutoDirection, 0, 0);
   gridMain->AddView(slider_ShortPass_AutoPower, 1, 0);
@@ -514,19 +524,52 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   gridMain->Show();
   frame->AddView(gridMain);
 
-  Gui2Button* buttonDefaults =
-      new Gui2Button(windowManager, "button_settings_gameplay_defaults", 16, 80, 22, 3.5,
+  allSliders = {
+      slider_ShortPass_AutoDirection,   slider_ShortPass_AutoPower,
+      slider_ThroughPass_AutoDirection, slider_ThroughPass_AutoPower,
+      slider_HighPass_AutoDirection,    slider_HighPass_AutoPower,
+      slider_Shot_AutoDirection,        slider_Agility,
+      slider_Acceleration,              slider_SlowDribbleSpeed,
+      slider_RunSpeed,                  slider_SprintSpeed,
+      slider_PlayerSwitchMode,          slider_Quantization,
+  };
+
+  buttonPreset100 =
+      new Gui2Button(windowManager, "button_settings_gameplay_preset_100", 2.0f, 75.5f, 11.4f, 3.8f,
+                     "Yardim %100");
+  buttonPreset100->sig_OnClick.connect([this](...) { ApplyAssistPreset(1.00f); });
+  frame->AddView(buttonPreset100);
+  buttonPreset100->Show();
+
+  buttonPreset80 =
+      new Gui2Button(windowManager, "button_settings_gameplay_preset_80", 14.3f, 75.5f, 11.4f, 3.8f,
+                     "Yardim %80");
+  buttonPreset80->sig_OnClick.connect([this](...) { ApplyAssistPreset(0.80f); });
+  frame->AddView(buttonPreset80);
+  buttonPreset80->Show();
+
+  buttonPreset70 =
+      new Gui2Button(windowManager, "button_settings_gameplay_preset_70", 26.6f, 75.5f, 11.4f, 3.8f,
+                     "Yardim %70");
+  buttonPreset70->sig_OnClick.connect([this](...) { ApplyAssistPreset(0.70f); });
+  frame->AddView(buttonPreset70);
+  buttonPreset70->Show();
+
+  buttonDefaults =
+      new Gui2Button(windowManager, "button_settings_gameplay_defaults", 16.0f, 82.0f, 22.0f, 3.8f,
                      Localization::GetInstance().Translate("settings_reset_defaults"));
   buttonDefaults->sig_OnClick.connect([this](...) { SetDefaults(); });
   frame->AddView(buttonDefaults);
   buttonDefaults->Show();
 
-  Gui2Button* backButton =
-      new Gui2Button(windowManager, "button_settings_gameplay_back", 42, 80, 22, 3.5,
+  backButton =
+      new Gui2Button(windowManager, "button_settings_gameplay_back", 42.0f, 82.0f, 22.0f, 3.8f,
                      Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
   frame->AddView(backButton);
   backButton->Show();
+
+  bottomButtons = {buttonPreset100, buttonPreset80, buttonPreset70, buttonDefaults, backButton};
 
   frame->Show();
   this->AddView(frame);
@@ -537,6 +580,18 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
 }
 
 GameplayPage::~GameplayPage() {}
+
+void GameplayPage::ApplyAssistPreset(float value) {
+  windowManager->PlayClickSound();
+  slider_ShortPass_AutoDirection->SetValue(value);
+  slider_ShortPass_AutoPower->SetValue(value);
+  slider_ThroughPass_AutoDirection->SetValue(value);
+  slider_ThroughPass_AutoPower->SetValue(value);
+  slider_HighPass_AutoDirection->SetValue(value);
+  slider_HighPass_AutoPower->SetValue(value);
+  slider_Shot_AutoDirection->SetValue(value);
+  UpdateAssistanceCaptions();
+}
 
 void GameplayPage::SetDefaults() {
   slider_ShortPass_AutoDirection->SetValue(_default_ShortPass_AutoDirection);
@@ -643,6 +698,38 @@ void GameplayPage::UpdateQuantizationCaption() {
 
 void GameplayPage::Process() {
   Gui2Page::Process();
+
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  if (mouse.clicked) {
+    for (Gui2Button* btn : bottomButtons) {
+      if (!btn)
+        continue;
+      float bx = 0.0f, by = 0.0f, bw = 0.0f, bh = 0.0f;
+      btn->GetDerivedPosition(bx, by);
+      btn->GetSize(bw, bh);
+      if (pes13::HitRect(mouse, bx, by, bw, bh)) {
+        btn->SetFocus();
+        windowManager->PlayClickSound();
+        btn->sig_OnClick(btn);
+        return;
+      }
+    }
+    for (Gui2Slider* s : allSliders) {
+      if (!s)
+        continue;
+      float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
+      s->GetDerivedPosition(sx, sy);
+      s->GetSize(sw, sh);
+      if (sw > 0.5f && pes13::HitRect(mouse, sx, sy, sw, sh)) {
+        s->SetFocus();
+        const float norm = std::clamp((mouse.x - sx) / sw, 0.0f, 1.0f);
+        s->SetValue(norm);
+        windowManager->PlayClickSound();
+        s->sig_OnChange(s);
+        return;
+      }
+    }
+  }
 
   if (!autoAdvanceTriggered && MenuSmokeSettingsEnabled() &&
       MenuSmokeSettingsRoute() == "gameplay" &&

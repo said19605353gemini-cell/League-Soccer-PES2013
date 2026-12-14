@@ -273,13 +273,34 @@ set(EOS_SDK_ROOT "C:/Users/SaidNurs/.gemini/antigravity/scratch/EOS-SDK-61032899
   CACHE PATH "Path to Epic Online Services SDK directory")
 set(GF_HAS_EOS_SDK FALSE)
 if(WIN32 AND
+   CMAKE_SIZEOF_VOID_P EQUAL 8 AND
    EXISTS "${EOS_SDK_ROOT}/Include/eos_sdk.h" AND
    EXISTS "${EOS_SDK_ROOT}/Lib/EOSSDK-Win64-Shipping.lib" AND
    EXISTS "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll")
   set(GF_HAS_EOS_SDK TRUE)
   message(STATUS "Epic Online Services SDK found at ${EOS_SDK_ROOT}")
 else()
-  message(STATUS "Epic Online Services SDK not found at ${EOS_SDK_ROOT}; building with UDP P2P fallback")
+  message(STATUS "Epic Online Services SDK not active for this architecture; building with UDP P2P fallback")
+endif()
+
+set(GF_EOS_REDIST_DLLS "")
+if(GF_HAS_EOS_SDK AND MSVC)
+  if(EXISTS "${EOS_SDK_ROOT}/Bin/x64/xaudio2_9redist.dll")
+    list(APPEND GF_EOS_REDIST_DLLS "${EOS_SDK_ROOT}/Bin/x64/xaudio2_9redist.dll")
+  endif()
+  file(GLOB _gf_vc_redist_dirs
+    "C:/Program Files/Microsoft Visual Studio/2022/*/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT"
+    "C:/Program Files (x86)/Microsoft Visual Studio/2022/*/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT"
+  )
+  if(_gf_vc_redist_dirs)
+    list(SORT _gf_vc_redist_dirs ORDER DESCENDING)
+    list(GET _gf_vc_redist_dirs 0 _gf_vc_redist_dir)
+    foreach(_gf_crt_dll IN ITEMS msvcp140.dll vcruntime140.dll vcruntime140_1.dll)
+      if(EXISTS "${_gf_vc_redist_dir}/${_gf_crt_dll}")
+        list(APPEND GF_EOS_REDIST_DLLS "${_gf_vc_redist_dir}/${_gf_crt_dll}")
+      endif()
+    endforeach()
+  endif()
 endif()
 
 add_library(onlinelib STATIC ${ONLINE_SOURCES} ${ONLINE_HEADERS})
@@ -498,12 +519,24 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     )
   endif()
   if(GF_HAS_EOS_SDK)
+    if(MSVC)
+      target_link_libraries(gameplayfootball PRIVATE delayimp.lib)
+      target_link_options(gameplayfootball PRIVATE "/DELAYLOAD:EOSSDK-Win64-Shipping.dll")
+    endif()
     add_custom_command(TARGET gameplayfootball POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${EOS_SDK_ROOT}/Bin/EOSSDK-Win64-Shipping.dll"
         $<TARGET_FILE_DIR:gameplayfootball>/EOSSDK-Win64-Shipping.dll
       COMMENT "Copying EOSSDK-Win64-Shipping.dll beside gameplayfootball"
     )
+    foreach(_gf_eos_dep IN LISTS GF_EOS_REDIST_DLLS)
+      get_filename_component(_gf_eos_dep_name "${_gf_eos_dep}" NAME)
+      add_custom_command(TARGET gameplayfootball POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${_gf_eos_dep}"
+          "$<TARGET_FILE_DIR:gameplayfootball>/${_gf_eos_dep_name}"
+      )
+    endforeach()
   endif()
 
   # Standard install targets for packaging and distribution
@@ -549,12 +582,14 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       msimg32
       shell32
     )
-    add_custom_command(TARGET config POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:config>
-        ${PROJECT_SOURCE_DIR}/config.exe
-      COMMENT "Copying config.exe to project root beside OyunuBaslat.bat"
-    )
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+      add_custom_command(TARGET config POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          $<TARGET_FILE:config>
+          ${PROJECT_SOURCE_DIR}/config.exe
+        COMMENT "Copying config.exe to project root beside OyunuBaslat.bat"
+      )
+    endif()
   endif()
 endif()
 

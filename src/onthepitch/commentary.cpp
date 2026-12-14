@@ -250,7 +250,7 @@ void MatchCommentary::Trigger(CommentaryEvent event, unsigned long now_ms, const
     return;
 
   const float masterVol = clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
-  const float commVol = clamp(GetConfiguration()->GetReal("audio_commentary_volume", 0.95f), 0.0f, 1.0f);
+  const float commVol = clamp(GetConfiguration()->GetReal("audio_commentary_volume", 1.0f), 0.0f, 2.0f);
   if (masterVol <= 0.001f || commVol <= 0.001f)
     return;
 
@@ -274,8 +274,14 @@ void MatchCommentary::Trigger(CommentaryEvent event, unsigned long now_ms, const
   if (!clip.sound)
     return;
 
+  const float gainBoost = (event == CommentaryEvent::Goal || event == CommentaryEvent::OwnGoal)
+                              ? 2.45f
+                              : 2.20f;
+  const float gainMax = (event == CommentaryEvent::Goal || event == CommentaryEvent::OwnGoal)
+                            ? 2.50f
+                            : 2.30f;
   clip.sound->SetPosition(listenerPos);
-  clip.sound->SetGain(clamp(masterVol * commVol * 1.15f, 0.0f, 1.0f));
+  clip.sound->SetGain(clamp(masterVol * commVol * gainBoost, 0.0f, gainMax));
   clip.sound->Poke(e_SystemType_Audio);
 
   lastPlayed_ms[idx] = now_ms;
@@ -288,7 +294,7 @@ bool MatchCommentary::TriggerPlayer(int playerDatabaseID, bool isGoal, unsigned 
     return false;
 
   const float masterVol = clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
-  const float commVol = clamp(GetConfiguration()->GetReal("audio_commentary_volume", 0.95f), 0.0f, 1.0f);
+  const float commVol = clamp(GetConfiguration()->GetReal("audio_commentary_volume", 1.0f), 0.0f, 2.0f);
   if (masterVol <= 0.001f || commVol <= 0.001f)
     return false;
 
@@ -297,7 +303,7 @@ bool MatchCommentary::TriggerPlayer(int playerDatabaseID, bool isGoal, unsigned 
     if (it == playerGoalClips.end() || !it->second.sound)
       return false;
     it->second.sound->SetPosition(listenerPos);
-    it->second.sound->SetGain(clamp(masterVol * commVol * 1.2f, 0.0f, 1.0f));
+    it->second.sound->SetGain(clamp(masterVol * commVol * 2.45f, 0.0f, 2.50f));
     it->second.sound->Poke(e_SystemType_Audio);
     busyUntil_ms = now_ms + it->second.duration_ms;
     lastPlayerCall_ms = now_ms;
@@ -318,7 +324,7 @@ bool MatchCommentary::TriggerPlayer(int playerDatabaseID, bool isGoal, unsigned 
     return false;
 
   it->second.sound->SetPosition(listenerPos);
-  it->second.sound->SetGain(clamp(masterVol * commVol * 1.08f, 0.0f, 1.0f));
+  it->second.sound->SetGain(clamp(masterVol * commVol * 2.10f, 0.0f, 2.20f));
   it->second.sound->Poke(e_SystemType_Audio);
   busyUntil_ms = now_ms + it->second.duration_ms;
   lastPlayerCall_ms = now_ms;
