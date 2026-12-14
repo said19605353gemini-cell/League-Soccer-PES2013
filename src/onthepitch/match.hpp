@@ -22,6 +22,7 @@
 #include "football_academy.hpp"
 #include "framework/scheduler.hpp"
 #include "officials.hpp"
+#include "../online/online_types.hpp"
 #include "player/humanoid/animcollection.hpp"
 #include "referee.hpp"
 #include "scene/objects/audioreceiver.hpp"
@@ -556,6 +557,14 @@ protected:
   unsigned long lastShotTime_ms = 0;
   unsigned long lastShotTriggerTime_ms = 0;
   int lastShotTeamID = -1;
+
+  void BroadcastOnlineMatchSnapshot();
+  void ApplyOnlineMatchSnapshot();
+  int onlineSnapCounter_ = 0;
+  uint32_t onlineLastAppliedSnapSeq_ = 0;
+  int onlineLastSyncedScore_[2] = {0, 0};
+  bool onlineHasAppliedFirstSnap_ = false;
+  online::OnlineMatchSnapshot onlineCachedSnap_{};
 };
 
 #endif

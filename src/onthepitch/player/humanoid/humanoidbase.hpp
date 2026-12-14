@@ -255,6 +255,11 @@ public:
 
   void SetKit(boost::intrusive_ptr<Resource<Surface>> newKit);
 
+  void GetOnlineSyncState(int& outAnimId, int& outFrameNum, Vector3& outPos, radian& outOrientation,
+                          Vector3& outVel) const;
+  void ApplyOnlineState(int animId, int frameNum, const Vector3& targetPos, radian targetOrientation,
+                        const Vector3& targetVel, bool isNewSnapshot);
+
   virtual void ResetSituation(const Vector3& focusPos);
 
 protected:

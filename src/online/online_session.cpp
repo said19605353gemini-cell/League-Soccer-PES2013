@@ -1041,6 +1041,7 @@ void OnlineSession::SetTeamReadyAsync(int teamId, bool ready) {
 }
 
 void OnlineSession::MarkInOnlineMatch() {
+  ClearMatchSnapshot();
   std::lock_guard<std::mutex> lock(mutex_);
   if (currentRoom_.roomId.empty() || !user_.signedIn)
     return;
@@ -1139,6 +1140,7 @@ void OnlineSession::StartMatchAsync() {
       return;
     }
 
+    ClearMatchSnapshot();
     {
       std::lock_guard<std::mutex> lock(mutex_);
       currentRoom_ = latest;
@@ -1158,6 +1160,7 @@ void OnlineSession::StartMatchAsync() {
 }
 
 void OnlineSession::LeaveRoomAsync() {
+  ClearMatchSnapshot();
   RunAsync("Odadan ayriliniyor...", [this]() {
     OnlineConfig cfg;
     OnlineUser u;
@@ -1243,6 +1246,49 @@ void OnlineSession::SendP2PControlPacket(uint8_t packetType, int32_t teamId) {
   udp_.Send(bytes.data(), bytes.size());
 }
 
+void OnlineSession::SendMatchSnapshot(const OnlineMatchSnapshot& snap) {
+  if (!initialized_) {
+    return;
+  }
+  OnlineMatchSnapshot copy = snap;
+  if (copy.sequence == 0) {
+    std::lock_guard<std::mutex> slock(snapshotMutex_);
+    copy.sequence = ++snapshotSendSeq_;
+  }
+  std::vector<uint8_t> bytes;
+  SerializeMatchSnapshot(copy, bytes);
+
+  std::string peerPuid;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!currentRoom_.roomId.empty() && user_.signedIn) {
+      peerPuid = (currentRoom_.hostUid == user_.uid) ? currentRoom_.guestEosPuid
+                                                     : currentRoom_.hostEosPuid;
+    }
+  }
+  if (!peerPuid.empty() && eos_.IsLoggedIn()) {
+    eos_.SendP2PPacket(peerPuid, bytes.data(), bytes.size(), false);
+  }
+  webrtc_.Send(bytes.data(), bytes.size());
+  udp_.Send(bytes.data(), bytes.size());
+}
+
+bool OnlineSession::GetLatestMatchSnapshot(OnlineMatchSnapshot& outSnap) const {
+  std::lock_guard<std::mutex> slock(snapshotMutex_);
+  if (!hasLatestSnapshot_) {
+    return false;
+  }
+  outSnap = latestSnapshot_;
+  return true;
+}
+
+void OnlineSession::ClearMatchSnapshot() {
+  std::lock_guard<std::mutex> slock(snapshotMutex_);
+  latestSnapshot_ = OnlineMatchSnapshot{};
+  hasLatestSnapshot_ = false;
+  snapshotSendSeq_ = 0;
+}
+
 void OnlineSession::TickGameLoop(IHIDevice* localController) {
   if (!initialized_) {
     return;
@@ -1252,8 +1298,8 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
   const int64_t now = CurrentEpochMs();
 
   // Receive packets from WebRTC DataChannel, legacy EOS P2P, and UDP LAN fallback
-  uint8_t rxBuf[256];
-  for (int iter = 0; iter < 16; ++iter) {
+  uint8_t rxBuf[2048];
+  for (int iter = 0; iter < 32; ++iter) {
     std::string sender;
     int rxLen = webrtc_.Receive(rxBuf, sizeof(rxBuf));
     bool fromUdp = false;
@@ -1266,6 +1312,24 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
     }
     if (rxLen <= 0) {
       break;
+    }
+
+    OnlineMatchSnapshot snap;
+    if (DeserializeMatchSnapshot(rxBuf, static_cast<size_t>(rxLen), snap)) {
+      lastPeerRxMs_ = now;
+      reconnecting_ = false;
+      if (fromUdp && !sender.empty() && !udp_.HasRemoteEndpoint()) {
+        udp_.SetRemoteEndpoint(sender);
+      }
+      {
+        std::lock_guard<std::mutex> slock(snapshotMutex_);
+        if (!hasLatestSnapshot_ || snap.sequence > latestSnapshot_.sequence ||
+            (latestSnapshot_.sequence - snap.sequence > 100000u)) {
+          latestSnapshot_ = snap;
+          hasLatestSnapshot_ = true;
+        }
+      }
+      continue;
     }
 
     OnlineInputPacket pkt;
@@ -1336,16 +1400,23 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       hasRemoteSideSync_ = true;
       ++stateVersion_;
     } else if (pkt.type == OnlineInputPacket::kTypeStartMatch) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (!currentRoom_.roomId.empty() && !inOnlineMatch_.load()) {
-        launchTeam1Id_ = currentRoom_.hostTeamId;
-        launchTeam2Id_ = currentRoom_.guestTeamId;
-        launchIsHost_ = (currentRoom_.hostUid == user_.uid);
-        inOnlineMatch_ = true;
-        pendingMatchLaunch_ = true;
-        if (remoteHid_)
-          remoteHid_->ResetInput();
-        ++stateVersion_;
+      bool shouldClear = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!currentRoom_.roomId.empty() && !inOnlineMatch_.load()) {
+          launchTeam1Id_ = currentRoom_.hostTeamId;
+          launchTeam2Id_ = currentRoom_.guestTeamId;
+          launchIsHost_ = (currentRoom_.hostUid == user_.uid);
+          inOnlineMatch_ = true;
+          pendingMatchLaunch_ = true;
+          shouldClear = true;
+          if (remoteHid_)
+            remoteHid_->ResetInput();
+          ++stateVersion_;
+        }
+      }
+      if (shouldClear) {
+        ClearMatchSnapshot();
       }
     } else if (pkt.type == OnlineInputPacket::kTypeInput) {
       if (remoteHid_) {
@@ -1461,6 +1532,7 @@ bool OnlineSession::ConsumePendingMatchLaunch(int& outTeam1Id, int& outTeam2Id, 
 void OnlineSession::OnMatchEnded() {
   inOnlineMatch_ = false;
   pendingMatchLaunch_ = false;
+  ClearMatchSnapshot();
   if (remoteHid_) {
     remoteHid_->ResetInput();
   }

@@ -666,6 +666,92 @@ void Ball::Process() {
   previousPosition = positionBuffer;
 }
 
+void Ball::ApplyOnlineState(const Vector3& targetPos, const Vector3& targetVel,
+                            bool isNewSnapshot) {
+  Vector3 safeTargetPos = targetPos;
+  if (!std::isfinite(safeTargetPos.coords[0]) || !std::isfinite(safeTargetPos.coords[1]) ||
+      !std::isfinite(safeTargetPos.coords[2])) {
+    safeTargetPos = positionBuffer;
+  }
+  safeTargetPos.coords[0] = clamp(safeTargetPos.coords[0], -pitchHalfW - 8.0f, pitchHalfW + 8.0f);
+  safeTargetPos.coords[1] = clamp(safeTargetPos.coords[1], -pitchHalfH - 8.0f, pitchHalfH + 8.0f);
+  safeTargetPos.coords[2] = clamp(safeTargetPos.coords[2], 0.11f, 35.0f);
+
+  Vector3 safeTargetVel = targetVel;
+  if (!std::isfinite(safeTargetVel.coords[0]) || !std::isfinite(safeTargetVel.coords[1]) ||
+      !std::isfinite(safeTargetVel.coords[2])) {
+    safeTargetVel = momentum;
+  }
+  safeTargetVel.coords[0] = clamp(safeTargetVel.coords[0], -75.0f, 75.0f);
+  safeTargetVel.coords[1] = clamp(safeTargetVel.coords[1], -75.0f, 75.0f);
+  safeTargetVel.coords[2] = clamp(safeTargetVel.coords[2], -55.0f, 55.0f);
+
+  const Vector3 prevVel = momentum;
+  if (isNewSnapshot) {
+    const float dist = (safeTargetPos - positionBuffer).GetLength();
+    if (dist > 1.8f) {
+      positionBuffer = safeTargetPos;
+    } else {
+      positionBuffer = positionBuffer * 0.40f + safeTargetPos * 0.60f;
+    }
+    momentum = safeTargetVel;
+    const float velDelta = (safeTargetVel - prevVel).GetLength();
+    if (velDelta > 7.5f) {
+      TriggerBallTouchSound(clamp(velDelta / 22.0f, 0.25f, 1.0f));
+    }
+  } else {
+    positionBuffer += momentum * 0.01f;
+    if (positionBuffer.coords[2] > 0.11f) {
+      momentum.coords[2] -= 9.81f * 0.01f;
+    }
+    if (positionBuffer.coords[2] < 0.11f) {
+      positionBuffer.coords[2] = 0.11f;
+      if (momentum.coords[2] < 0.0f) {
+        momentum.coords[2] *= -0.55f;
+      }
+    }
+    momentum.coords[0] *= 0.996f;
+    momentum.coords[1] *= 0.996f;
+  }
+
+  const Vector3 vel2D = momentum.Get2D() * 0.01f;
+  const float speed2D = vel2D.GetLength();
+  if (speed2D > 0.001f) {
+    const Vector3 rotAxis = Vector3(-vel2D.coords[1], vel2D.coords[0], 0.0f).GetNormalized();
+    Quaternion dq;
+    dq.SetAngleAxis(speed2D / 0.11f, rotAxis);
+    orientationBuffer = (dq * orientationBuffer).GetNormalized();
+  }
+
+  Vector3 simPos = positionBuffer;
+  Vector3 simVel = momentum;
+  const unsigned int predCount = ballPredictionSize_ms / 10;
+  for (unsigned int i = 0; i < predCount; ++i) {
+    predictions[i] = simPos;
+    simPos += simVel * 0.01f;
+    if (simPos.coords[2] > 0.11f) {
+      simVel.coords[2] -= 9.81f * 0.01f;
+    }
+    if (simPos.coords[2] < 0.11f) {
+      simPos.coords[2] = 0.11f;
+      if (simVel.coords[2] < 0.0f) {
+        simVel.coords[2] *= -0.55f;
+      }
+    }
+    simVel.coords[0] *= 0.996f;
+    simVel.coords[1] *= 0.996f;
+  }
+  orientPrediction = orientationBuffer;
+  rotation_ms = QUATERNION_IDENTITY;
+
+  ballPosHistory.push_back(positionBuffer);
+  if (ballPosHistory.size() > ballHistorySize_ms) {
+    ballPosHistory.pop_front();
+  }
+  previousMomentum = momentum;
+  previousPosition = positionBuffer;
+}
+
 void Ball::PreparePutBuffers(unsigned long snapshotTime_ms) {
   buf_positionBuffer.SetValue(positionBuffer, snapshotTime_ms);  // Predict(0);//positionBuffer;
   buf_orientationBuffer.SetValue(orientationBuffer, snapshotTime_ms);

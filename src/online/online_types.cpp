@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +15,15 @@ namespace online {
 
 namespace {
 
+inline void WriteU16LE(uint8_t* p, uint16_t v) {
+  p[0] = static_cast<uint8_t>(v & 0xFF);
+  p[1] = static_cast<uint8_t>((v >> 8) & 0xFF);
+}
+
+inline uint16_t ReadU16LE(const uint8_t* p) {
+  return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+}
+
 inline void WriteU32LE(uint8_t* p, uint32_t v) {
   p[0] = static_cast<uint8_t>(v & 0xFF);
   p[1] = static_cast<uint8_t>((v >> 8) & 0xFF);
@@ -24,6 +34,30 @@ inline void WriteU32LE(uint8_t* p, uint32_t v) {
 inline uint32_t ReadU32LE(const uint8_t* p) {
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
          (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+inline uint16_t PackI16Float(float value, float scale) {
+  if (!std::isfinite(value))
+    return 0;
+  const float scaled = std::clamp(value * scale, -32767.0f, 32767.0f);
+  const int16_t q = static_cast<int16_t>(std::lround(scaled));
+  return static_cast<uint16_t>(q);
+}
+
+inline float UnpackI16Float(uint16_t raw, float invScale) {
+  const int16_t q = static_cast<int16_t>(raw);
+  return static_cast<float>(q) * invScale;
+}
+
+inline float WrapPi(float angle) {
+  constexpr float kPi = 3.14159265358979323846f;
+  constexpr float kTwoPi = 2.0f * kPi;
+  if (!std::isfinite(angle))
+    return 0.0f;
+  angle = std::fmod(angle + kPi, kTwoPi);
+  if (angle < 0.0f)
+    angle += kTwoPi;
+  return angle - kPi;
 }
 
 inline uint32_t FloatToU32(float f) {
@@ -144,6 +178,112 @@ bool DeserializePacket(const uint8_t* data, size_t len, OnlineInputPacket& outPk
   outPkt.dirY = U32ToFloat(ReadU32LE(data + 16));
   outPkt.buttonMask = ReadU32LE(data + 20);
   outPkt.teamId = static_cast<int32_t>(ReadU32LE(data + 24));
+  return true;
+}
+
+void SerializeMatchSnapshot(const OnlineMatchSnapshot& snap, std::vector<uint8_t>& outBytes) {
+  const uint8_t count = std::min<uint8_t>(snap.playerCount, OnlineMatchSnapshot::kMaxPlayers);
+  outBytes.assign(OnlineMatchSnapshot::kHeaderSize +
+                      static_cast<size_t>(count) * OnlineMatchSnapshot::kPlayerRecordSize,
+                  0);
+  uint8_t* dst = outBytes.data();
+
+  WriteU32LE(dst + 0, OnlineMatchSnapshot::kMagic);
+  dst[4] = OnlineMatchSnapshot::kTypeStateSnapshot;
+  dst[5] = snap.flags;
+  dst[6] = snap.matchPhase;
+  dst[7] = count;
+  WriteU32LE(dst + 8, snap.sequence);
+  WriteU32LE(dst + 12, snap.matchTime_ms);
+  WriteU32LE(dst + 16, snap.actualTime_ms);
+  dst[20] = snap.scoreHome;
+  dst[21] = snap.scoreAway;
+  dst[22] = static_cast<uint8_t>(snap.team0Side);
+  dst[23] = static_cast<uint8_t>(snap.lastGoalTeamId);
+  dst[24] = static_cast<uint8_t>(snap.homeControlledSlot);
+  dst[25] = static_cast<uint8_t>(snap.awayControlledSlot);
+  dst[26] = static_cast<uint8_t>(snap.ballRetainerTeam);
+  dst[27] = static_cast<uint8_t>(snap.ballRetainerSlot);
+  WriteU32LE(dst + 28, FloatToU32(snap.ballPos[0]));
+  WriteU32LE(dst + 32, FloatToU32(snap.ballPos[1]));
+  WriteU32LE(dst + 36, FloatToU32(snap.ballPos[2]));
+  WriteU32LE(dst + 40, FloatToU32(snap.ballVel[0]));
+  WriteU32LE(dst + 44, FloatToU32(snap.ballVel[1]));
+  WriteU32LE(dst + 48, FloatToU32(snap.ballVel[2]));
+
+  for (uint8_t i = 0; i < count; ++i) {
+    const OnlinePlayerSyncState& ps = snap.players[i];
+    uint8_t* rec =
+        dst + OnlineMatchSnapshot::kHeaderSize + i * OnlineMatchSnapshot::kPlayerRecordSize;
+    rec[0] = ps.teamIdx;
+    rec[1] = ps.slotIdx;
+    WriteU16LE(rec + 2, static_cast<uint16_t>(ps.animId));
+    WriteU16LE(rec + 4, ps.frameNum);
+    WriteU16LE(rec + 6, PackI16Float(ps.posX, 100.0f));
+    WriteU16LE(rec + 8, PackI16Float(ps.posY, 100.0f));
+    WriteU16LE(rec + 10, PackI16Float(WrapPi(ps.orientation), 1000.0f));
+    WriteU16LE(rec + 12, PackI16Float(ps.velX, 100.0f));
+    WriteU16LE(rec + 14, PackI16Float(ps.velY, 100.0f));
+  }
+}
+
+bool DeserializeMatchSnapshot(const uint8_t* data, size_t len, OnlineMatchSnapshot& outSnap) {
+  if (!data || len < OnlineMatchSnapshot::kHeaderSize) {
+    return false;
+  }
+  if (ReadU32LE(data + 0) != OnlineMatchSnapshot::kMagic) {
+    return false;
+  }
+  if (data[4] != OnlineMatchSnapshot::kTypeStateSnapshot) {
+    return false;
+  }
+  const uint8_t count = data[7];
+  if (count > OnlineMatchSnapshot::kMaxPlayers) {
+    return false;
+  }
+  const size_t expectedLen =
+      OnlineMatchSnapshot::kHeaderSize +
+      static_cast<size_t>(count) * OnlineMatchSnapshot::kPlayerRecordSize;
+  if (len < expectedLen) {
+    return false;
+  }
+
+  outSnap = OnlineMatchSnapshot{};
+  outSnap.flags = data[5];
+  outSnap.matchPhase = data[6];
+  outSnap.playerCount = count;
+  outSnap.sequence = ReadU32LE(data + 8);
+  outSnap.matchTime_ms = ReadU32LE(data + 12);
+  outSnap.actualTime_ms = ReadU32LE(data + 16);
+  outSnap.scoreHome = data[20];
+  outSnap.scoreAway = data[21];
+  outSnap.team0Side = static_cast<int8_t>(data[22]);
+  outSnap.lastGoalTeamId = static_cast<int8_t>(data[23]);
+  outSnap.homeControlledSlot = static_cast<int8_t>(data[24]);
+  outSnap.awayControlledSlot = static_cast<int8_t>(data[25]);
+  outSnap.ballRetainerTeam = static_cast<int8_t>(data[26]);
+  outSnap.ballRetainerSlot = static_cast<int8_t>(data[27]);
+  outSnap.ballPos[0] = U32ToFloat(ReadU32LE(data + 28));
+  outSnap.ballPos[1] = U32ToFloat(ReadU32LE(data + 32));
+  outSnap.ballPos[2] = U32ToFloat(ReadU32LE(data + 36));
+  outSnap.ballVel[0] = U32ToFloat(ReadU32LE(data + 40));
+  outSnap.ballVel[1] = U32ToFloat(ReadU32LE(data + 44));
+  outSnap.ballVel[2] = U32ToFloat(ReadU32LE(data + 48));
+
+  for (uint8_t i = 0; i < count; ++i) {
+    const uint8_t* rec =
+        data + OnlineMatchSnapshot::kHeaderSize + i * OnlineMatchSnapshot::kPlayerRecordSize;
+    OnlinePlayerSyncState& ps = outSnap.players[i];
+    ps.teamIdx = rec[0];
+    ps.slotIdx = rec[1];
+    ps.animId = static_cast<int16_t>(ReadU16LE(rec + 2));
+    ps.frameNum = ReadU16LE(rec + 4);
+    ps.posX = UnpackI16Float(ReadU16LE(rec + 6), 0.01f);
+    ps.posY = UnpackI16Float(ReadU16LE(rec + 8), 0.01f);
+    ps.orientation = UnpackI16Float(ReadU16LE(rec + 10), 0.001f);
+    ps.velX = UnpackI16Float(ReadU16LE(rec + 12), 0.01f);
+    ps.velY = UnpackI16Float(ReadU16LE(rec + 14), 0.01f);
+  }
   return true;
 }
 

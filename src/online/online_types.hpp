@@ -130,6 +130,55 @@ struct OnlineInputPacket {
 void SerializePacket(const OnlineInputPacket& pkt, std::vector<uint8_t>& outBytes);
 bool DeserializePacket(const uint8_t* data, size_t len, OnlineInputPacket& outPkt);
 
+struct OnlinePlayerSyncState {
+  uint8_t teamIdx = 0;
+  uint8_t slotIdx = 0;
+  int16_t animId = -1;
+  uint16_t frameNum = 0;
+  float posX = 0.0f;
+  float posY = 0.0f;
+  float orientation = 0.0f;
+  float velX = 0.0f;
+  float velY = 0.0f;
+};
+
+struct OnlineMatchSnapshot {
+  static constexpr uint32_t kMagic = 0x4C535331u;  // "LSS1"
+  static constexpr uint8_t kTypeStateSnapshot = 9;
+  static constexpr size_t kHeaderSize = 52;
+  static constexpr size_t kPlayerRecordSize = 16;
+  static constexpr uint8_t kMaxPlayers = 22;
+  static constexpr size_t kMaxSerializedSize = kHeaderSize + kMaxPlayers * kPlayerRecordSize;
+
+  static constexpr uint8_t kFlagInPlay = 1 << 0;
+  static constexpr uint8_t kFlagInSetPiece = 1 << 1;
+  static constexpr uint8_t kFlagGoalScored = 1 << 2;
+  static constexpr uint8_t kFlagBallInGoal = 1 << 3;
+  static constexpr uint8_t kFlagGameOver = 1 << 4;
+  static constexpr uint8_t kFlagPaused = 1 << 5;
+
+  uint8_t flags = 0;
+  uint8_t matchPhase = 0;
+  uint32_t sequence = 0;
+  uint32_t matchTime_ms = 0;
+  uint32_t actualTime_ms = 0;
+  uint8_t scoreHome = 0;
+  uint8_t scoreAway = 0;
+  int8_t team0Side = -1;
+  int8_t lastGoalTeamId = -1;
+  int8_t homeControlledSlot = -1;
+  int8_t awayControlledSlot = -1;
+  int8_t ballRetainerTeam = -1;
+  int8_t ballRetainerSlot = -1;
+  float ballPos[3] = {0.0f, 0.0f, 0.11f};
+  float ballVel[3] = {0.0f, 0.0f, 0.0f};
+  uint8_t playerCount = 0;
+  OnlinePlayerSyncState players[kMaxPlayers];
+};
+
+void SerializeMatchSnapshot(const OnlineMatchSnapshot& snap, std::vector<uint8_t>& outBytes);
+bool DeserializeMatchSnapshot(const uint8_t* data, size_t len, OnlineMatchSnapshot& outSnap);
+
 std::string EncodeControllerList(const std::vector<SyncedController>& list);
 std::vector<SyncedController> DecodeControllerList(const std::string& encoded);
 int32_t PackControllersPacket(const std::vector<SyncedController>& list);

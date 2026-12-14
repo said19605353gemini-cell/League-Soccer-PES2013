@@ -36,6 +36,18 @@ public:
 
   void SetKit(boost::intrusive_ptr<Resource<Surface>> newKit) { humanoid->SetKit(newKit); }
 
+  void GetOnlineSyncState(int& outAnimId, int& outFrameNum, Vector3& outPos, radian& outOrientation,
+                          Vector3& outVel) const {
+    if (humanoid)
+      humanoid->GetOnlineSyncState(outAnimId, outFrameNum, outPos, outOrientation, outVel);
+  }
+  void ApplyOnlineState(int animId, int frameNum, const Vector3& targetPos, radian targetOrientation,
+                        const Vector3& targetVel, bool isNewSnapshot) {
+    if (humanoid)
+      humanoid->ApplyOnlineState(animId, frameNum, targetPos, targetOrientation, targetVel,
+                                 isNewSnapshot);
+  }
+
   void ResetPosition(const Vector3& newPos, const Vector3& focusPos) {
     humanoid->ResetPosition(newPos, focusPos);
   }

@@ -56,6 +56,11 @@ public:
   bool ConsumePendingMatchLaunch(int& outTeam1Id, int& outTeam2Id, bool& outIsHost);
   void OnMatchEnded();
 
+  // Host-authoritative match state synchronization
+  void SendMatchSnapshot(const OnlineMatchSnapshot& snap);
+  bool GetLatestMatchSnapshot(OnlineMatchSnapshot& outSnap) const;
+  void ClearMatchSnapshot();
+
   // Thread-safe state inspection for UI
   bool IsBusy() const { return busy_.load(); }
   bool IsSignedIn() const;
@@ -155,6 +160,11 @@ private:
   int64_t lastPeerRxMs_ = 0;
   int64_t lastPingSentMs_ = 0;
   int64_t lastReconnectProbeMs_ = 0;
+
+  mutable std::mutex snapshotMutex_;
+  OnlineMatchSnapshot latestSnapshot_{};
+  bool hasLatestSnapshot_ = false;
+  uint32_t snapshotSendSeq_ = 0;
 
   std::mutex queueMutex_;
   std::deque<PendingTask> taskQueue_;

@@ -1104,6 +1104,111 @@ void HumanoidBase::Process() {
   animApplyBuffer.offsets = offsets;
 }
 
+void HumanoidBase::GetOnlineSyncState(int& outAnimId, int& outFrameNum, Vector3& outPos,
+                                      radian& outOrientation, Vector3& outVel) const {
+  outAnimId = currentAnim ? currentAnim->id : -1;
+  outFrameNum = currentAnim ? currentAnim->frameNum : 0;
+  outPos = animApplyBuffer.position;
+  outPos.coords[2] = 0.0f;
+  outOrientation = animApplyBuffer.orientation;
+  outVel = spatialState.movement;
+  outVel.coords[2] = 0.0f;
+}
+
+void HumanoidBase::ApplyOnlineState(int animId, int frameNum, const Vector3& targetPos,
+                                    radian targetOrientation, const Vector3& targetVel,
+                                    bool isNewSnapshot) {
+  if (!anims || anims->GetAnimations().empty() || !currentAnim) {
+    return;
+  }
+  const int animCount = static_cast<int>(anims->GetAnimations().size());
+  const int validAnimId =
+      (animId >= 0 && animId < animCount) ? animId : GetIdleMovementAnimID();
+  Animation* targetAnim = anims->GetAnim(validAnimId);
+  if (!targetAnim) {
+    return;
+  }
+
+  const int maxFrame = std::max(0, targetAnim->GetFrameCount() - 1);
+  Vector3 curPos = animApplyBuffer.position.Get2D();
+  if (!std::isfinite(curPos.coords[0]) || !std::isfinite(curPos.coords[1])) {
+    curPos = spatialState.position.Get2D();
+  }
+  if (!std::isfinite(curPos.coords[0]) || !std::isfinite(curPos.coords[1])) {
+    curPos = Vector3(0);
+  }
+
+  Vector3 newPos = curPos;
+  radian newAngle = std::isfinite(animApplyBuffer.orientation) ? animApplyBuffer.orientation : 0.0f;
+  Vector3 newVel = spatialState.movement.Get2D();
+  int appliedFrame = clamp(frameNum, 0, maxFrame);
+
+  if (isNewSnapshot) {
+    Vector3 safePos = targetPos.Get2D();
+    if (!std::isfinite(safePos.coords[0]) || !std::isfinite(safePos.coords[1])) {
+      safePos = curPos;
+    }
+    const float dist = (safePos - curPos).GetLength();
+    if (dist > 2.5f) {
+      newPos = safePos;
+    } else {
+      newPos = curPos * 0.42f + safePos * 0.58f;
+    }
+
+    const radian safeOri = std::isfinite(targetOrientation) ? targetOrientation : newAngle;
+    const radian dAng = ModulateIntoRange(-pi, pi, safeOri - newAngle);
+    if (fabs(dAng) > 1.2f) {
+      newAngle = safeOri;
+    } else {
+      newAngle = ModulateIntoRange(-pi, pi, newAngle + dAng * 0.60f);
+    }
+
+    Vector3 safeVel = targetVel.Get2D();
+    if (std::isfinite(safeVel.coords[0]) && std::isfinite(safeVel.coords[1])) {
+      newVel = safeVel;
+    } else {
+      newVel = Vector3(0);
+    }
+    appliedFrame = clamp(frameNum, 0, maxFrame);
+  } else {
+    newPos = curPos + newVel * 0.01f;
+    appliedFrame = (currentAnim->anim == targetAnim)
+                       ? std::min(currentAnim->frameNum + 1, maxFrame)
+                       : clamp(frameNum, 0, maxFrame);
+  }
+
+  newPos.coords[0] = clamp(newPos.coords[0], -pitchHalfW - 6.0f, pitchHalfW + 6.0f);
+  newPos.coords[1] = clamp(newPos.coords[1], -pitchHalfH - 6.0f, pitchHalfH + 6.0f);
+  newPos.coords[2] = 0.0f;
+
+  currentAnim->id = validAnimId;
+  currentAnim->anim = targetAnim;
+  currentAnim->frameNum = appliedFrame;
+
+  startPos = newPos;
+  nextStartPos = newPos;
+  previousPosition2D = newPos;
+  startAngle = newAngle;
+  nextStartAngle = newAngle;
+
+  spatialState.position = newPos;
+  spatialState.movement = newVel;
+  spatialState.angle = newAngle;
+  spatialState.directionVec = Vector3(0, -1, 0).GetRotated2D(newAngle);
+  spatialState.bodyDirectionVec = spatialState.directionVec;
+  spatialState.floatVelocity = newVel.GetLength();
+  spatialState.enumVelocity = FloatToEnumVelocity(spatialState.floatVelocity);
+
+  animApplyBuffer.anim = targetAnim;
+  animApplyBuffer.frameNum = appliedFrame;
+  animApplyBuffer.position = newPos;
+  animApplyBuffer.orientation = newAngle;
+  animApplyBuffer.noPos = true;
+  animApplyBuffer.smooth = true;
+  animApplyBuffer.smoothFactor = 0.5f;
+  animApplyBuffer.offsets.clear();
+}
+
 void HumanoidBase::PreparePutBuffers(unsigned long snapshotTime_ms) {
   // offsets
   CalculateGeomOffsets();  // todo: in a perfect world, we don't want to do cpu intensive and/or

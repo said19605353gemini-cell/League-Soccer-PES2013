@@ -73,6 +73,7 @@ public:
   void TriggerBallTouchSound(float gain);
 
   void Process();
+  void ApplyOnlineState(const Vector3& targetPos, const Vector3& targetVel, bool isNewSnapshot);
   void PreparePutBuffers(unsigned long snapshotTime_ms);
   void FetchPutBuffers(unsigned long putTime_ms);
   void Put();

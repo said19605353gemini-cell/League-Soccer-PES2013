@@ -411,3 +411,170 @@ TEST(OnlineTest, WebRtcTransportLoopbackDataChannel) {
   EXPECT_EQ(decodedB.type, online::OnlineInputPacket::kTypePong);
   EXPECT_EQ(decodedB.sequence, 202u);
 }
+
+TEST(OnlineTest, MatchSnapshotSerializeDeserializeRoundTrip) {
+  online::OnlineMatchSnapshot tx{};
+  tx.flags = online::OnlineMatchSnapshot::kFlagInPlay |
+             online::OnlineMatchSnapshot::kFlagGoalScored;
+  tx.matchPhase = 1;
+  tx.sequence = 123456u;
+  tx.matchTime_ms = 2734500u;
+  tx.actualTime_ms = 98420u;
+  tx.scoreHome = 2;
+  tx.scoreAway = 1;
+  tx.team0Side = 1;
+  tx.lastGoalTeamId = 0;
+  tx.homeControlledSlot = 9;
+  tx.awayControlledSlot = 10;
+  tx.ballRetainerTeam = 0;
+  tx.ballRetainerSlot = 9;
+  tx.ballPos[0] = -14.25f;
+  tx.ballPos[1] = 6.75f;
+  tx.ballPos[2] = 1.42f;
+  tx.ballVel[0] = 18.5f;
+  tx.ballVel[1] = -4.25f;
+  tx.ballVel[2] = 5.125f;
+  tx.playerCount = online::OnlineMatchSnapshot::kMaxPlayers;
+
+  for (uint8_t i = 0; i < tx.playerCount; ++i) {
+    auto& ps = tx.players[i];
+    ps.teamIdx = static_cast<uint8_t>(i < 11 ? 0 : 1);
+    ps.slotIdx = static_cast<uint8_t>(i % 11);
+    ps.animId = static_cast<int16_t>(10 + i * 7);
+    ps.frameNum = static_cast<uint16_t>(i * 3);
+    ps.posX = -45.0f + static_cast<float>(i) * 4.12f;
+    ps.posY = (i % 2 == 0 ? 1.0f : -1.0f) * (3.5f + static_cast<float>(i));
+    ps.orientation = -3.0f + static_cast<float>(i) * 0.27f;
+    ps.velX = (i % 3 == 0 ? -4.2f : 5.6f);
+    ps.velY = -1.8f + static_cast<float>(i) * 0.15f;
+  }
+
+  std::vector<uint8_t> bytes;
+  online::SerializeMatchSnapshot(tx, bytes);
+  ASSERT_EQ(bytes.size(), online::OnlineMatchSnapshot::kMaxSerializedSize);
+  ASSERT_EQ(bytes.size(), 404u);
+
+  online::OnlineMatchSnapshot rx{};
+  ASSERT_TRUE(online::DeserializeMatchSnapshot(bytes.data(), bytes.size(), rx));
+  EXPECT_EQ(rx.flags, tx.flags);
+  EXPECT_EQ(rx.matchPhase, tx.matchPhase);
+  EXPECT_EQ(rx.sequence, tx.sequence);
+  EXPECT_EQ(rx.matchTime_ms, tx.matchTime_ms);
+  EXPECT_EQ(rx.actualTime_ms, tx.actualTime_ms);
+  EXPECT_EQ(rx.scoreHome, tx.scoreHome);
+  EXPECT_EQ(rx.scoreAway, tx.scoreAway);
+  EXPECT_EQ(rx.team0Side, tx.team0Side);
+  EXPECT_EQ(rx.lastGoalTeamId, tx.lastGoalTeamId);
+  EXPECT_EQ(rx.homeControlledSlot, tx.homeControlledSlot);
+  EXPECT_EQ(rx.awayControlledSlot, tx.awayControlledSlot);
+  EXPECT_EQ(rx.ballRetainerTeam, tx.ballRetainerTeam);
+  EXPECT_EQ(rx.ballRetainerSlot, tx.ballRetainerSlot);
+  EXPECT_FLOAT_EQ(rx.ballPos[0], tx.ballPos[0]);
+  EXPECT_FLOAT_EQ(rx.ballPos[1], tx.ballPos[1]);
+  EXPECT_FLOAT_EQ(rx.ballPos[2], tx.ballPos[2]);
+  EXPECT_FLOAT_EQ(rx.ballVel[0], tx.ballVel[0]);
+  EXPECT_FLOAT_EQ(rx.ballVel[1], tx.ballVel[1]);
+  EXPECT_FLOAT_EQ(rx.ballVel[2], tx.ballVel[2]);
+  ASSERT_EQ(rx.playerCount, tx.playerCount);
+
+  for (uint8_t i = 0; i < rx.playerCount; ++i) {
+    EXPECT_EQ(rx.players[i].teamIdx, tx.players[i].teamIdx);
+    EXPECT_EQ(rx.players[i].slotIdx, tx.players[i].slotIdx);
+    EXPECT_EQ(rx.players[i].animId, tx.players[i].animId);
+    EXPECT_EQ(rx.players[i].frameNum, tx.players[i].frameNum);
+    EXPECT_NEAR(rx.players[i].posX, tx.players[i].posX, 0.02f);
+    EXPECT_NEAR(rx.players[i].posY, tx.players[i].posY, 0.02f);
+    EXPECT_NEAR(rx.players[i].orientation, tx.players[i].orientation, 0.002f);
+    EXPECT_NEAR(rx.players[i].velX, tx.players[i].velX, 0.02f);
+    EXPECT_NEAR(rx.players[i].velY, tx.players[i].velY, 0.02f);
+  }
+
+  // Reject wrong magic, wrong type, truncated buffer, and invalid player count
+  {
+    std::vector<uint8_t> bad = bytes;
+    bad[0] = 0;
+    EXPECT_FALSE(online::DeserializeMatchSnapshot(bad.data(), bad.size(), rx));
+  }
+  {
+    std::vector<uint8_t> bad = bytes;
+    bad[4] = online::OnlineInputPacket::kTypeInput;
+    EXPECT_FALSE(online::DeserializeMatchSnapshot(bad.data(), bad.size(), rx));
+  }
+  {
+    EXPECT_FALSE(online::DeserializeMatchSnapshot(bytes.data(), bytes.size() - 1, rx));
+    EXPECT_FALSE(online::DeserializeMatchSnapshot(bytes.data(), 10, rx));
+  }
+  {
+    std::vector<uint8_t> bad = bytes;
+    bad[7] = 25;
+    EXPECT_FALSE(online::DeserializeMatchSnapshot(bad.data(), bad.size(), rx));
+  }
+}
+
+TEST(OnlineTest, WebRtcTransportTransfersFullMatchSnapshot) {
+  online::WebRtcTransport host;
+  online::WebRtcTransport guest;
+  ASSERT_TRUE(host.IsAvailable());
+  ASSERT_TRUE(guest.IsAvailable());
+
+  std::string offerSdp;
+  std::string err;
+  ASSERT_TRUE(host.CreateOffer(offerSdp, err)) << err;
+  std::string answerSdp;
+  ASSERT_TRUE(guest.AcceptOfferAndCreateAnswer(offerSdp, answerSdp, err)) << err;
+  ASSERT_TRUE(host.SetRemoteAnswer(answerSdp, err)) << err;
+
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+  while ((!host.IsConnected() || !guest.IsConnected()) &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  ASSERT_TRUE(host.IsConnected());
+  ASSERT_TRUE(guest.IsConnected());
+
+  online::OnlineMatchSnapshot tx{};
+  tx.flags = online::OnlineMatchSnapshot::kFlagInPlay;
+  tx.sequence = 88u;
+  tx.matchTime_ms = 185000u;
+  tx.scoreHome = 1;
+  tx.scoreAway = 3;
+  tx.ballPos[0] = 22.5f;
+  tx.ballPos[1] = -9.5f;
+  tx.ballPos[2] = 0.25f;
+  tx.playerCount = online::OnlineMatchSnapshot::kMaxPlayers;
+  for (uint8_t i = 0; i < tx.playerCount; ++i) {
+    tx.players[i].teamIdx = static_cast<uint8_t>(i < 11 ? 0 : 1);
+    tx.players[i].slotIdx = static_cast<uint8_t>(i % 11);
+    tx.players[i].animId = static_cast<int16_t>(5 + i);
+    tx.players[i].frameNum = i;
+    tx.players[i].posX = -20.0f + i * 2.0f;
+    tx.players[i].posY = 10.0f - i * 1.0f;
+    tx.players[i].orientation = 0.5f;
+  }
+
+  std::vector<uint8_t> bytes;
+  online::SerializeMatchSnapshot(tx, bytes);
+  ASSERT_TRUE(host.Send(bytes.data(), bytes.size()));
+
+  uint8_t rxBuf[2048];
+  int rxLen = 0;
+  const auto rxDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (rxLen <= 0 && std::chrono::steady_clock::now() < rxDeadline) {
+    rxLen = guest.Receive(rxBuf, sizeof(rxBuf));
+    if (rxLen <= 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+  ASSERT_EQ(rxLen, static_cast<int>(bytes.size()));
+
+  online::OnlineMatchSnapshot rx{};
+  ASSERT_TRUE(online::DeserializeMatchSnapshot(rxBuf, static_cast<size_t>(rxLen), rx));
+  EXPECT_EQ(rx.sequence, 88u);
+  EXPECT_EQ(rx.matchTime_ms, 185000u);
+  EXPECT_EQ(rx.scoreHome, 1);
+  EXPECT_EQ(rx.scoreAway, 3);
+  EXPECT_FLOAT_EQ(rx.ballPos[0], 22.5f);
+  EXPECT_FLOAT_EQ(rx.ballPos[1], -9.5f);
+  EXPECT_EQ(rx.playerCount, 22u);
+  EXPECT_NEAR(rx.players[21].posX, tx.players[21].posX, 0.02f);
+}

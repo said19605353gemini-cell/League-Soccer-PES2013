@@ -2013,18 +2013,25 @@ void Match::Process() {
   }
 
   if (!pause) {
-    if (IsInPlay()) {
-      CheckBallCollisions();  // todo: should not read geoms during process
-    }
+    const bool isOnlineMatch = online::OnlineSession::GetInstance().IsInOnlineMatch();
+    const bool isOnlineGuest = isOnlineMatch && !online::OnlineSession::GetInstance().IsHost();
 
-    // HIJ IS EEN HONDELUUUL
+    if (isOnlineGuest) {
+      ApplyOnlineMatchSnapshot();
+      officials->Process();
+    } else {
+      if (IsInPlay()) {
+        CheckBallCollisions();  // todo: should not read geoms during process
+      }
 
-    referee->Process();
+      // HIJ IS EEN HONDELUUUL
 
-    // ball
+      referee->Process();
 
-    previousBallPos = ball->Predict(0);
-    ball->Process();
+      // ball
+
+      previousBallPos = ball->Predict(0);
+      ball->Process();
 
     // create mental images for the AI to use
 
@@ -2369,8 +2376,23 @@ void Match::Process() {
         SetAutoUpdateIngameCamera(true);
       }
     }
+    }  // end else (!isOnlineGuest)
 
-  }  // end if !pause
+    if (isOnlineMatch && !isOnlineGuest) {
+      if (++onlineSnapCounter_ >= 3) {
+        onlineSnapCounter_ = 0;
+        BroadcastOnlineMatchSnapshot();
+      }
+    }
+
+  } else {  // end if !pause
+    const bool isOnlineHost = online::OnlineSession::GetInstance().IsInOnlineMatch() &&
+                              online::OnlineSession::GetInstance().IsHost();
+    if (isOnlineHost && ++onlineSnapCounter_ >= 10) {
+      onlineSnapCounter_ = 0;
+      BroadcastOnlineMatchSnapshot();
+    }
+  }
 
   UpdateCrowdAudio();
 
@@ -2486,6 +2508,243 @@ void Match::Process() {
   iterations.Lock();
   iterations.data++;
   iterations.Unlock();
+}
+
+void Match::BroadcastOnlineMatchSnapshot() {
+  online::OnlineMatchSnapshot snap{};
+  if (inPlay)
+    snap.flags |= online::OnlineMatchSnapshot::kFlagInPlay;
+  if (inSetPiece)
+    snap.flags |= online::OnlineMatchSnapshot::kFlagInSetPiece;
+  if (goalScored)
+    snap.flags |= online::OnlineMatchSnapshot::kFlagGoalScored;
+  if (ballIsInGoal)
+    snap.flags |= online::OnlineMatchSnapshot::kFlagBallInGoal;
+  if (gameOver)
+    snap.flags |= online::OnlineMatchSnapshot::kFlagGameOver;
+  if (pause)
+    snap.flags |= online::OnlineMatchSnapshot::kFlagPaused;
+
+  snap.matchPhase = static_cast<uint8_t>(matchPhase);
+  snap.matchTime_ms = static_cast<uint32_t>(matchTime_ms);
+  snap.actualTime_ms = static_cast<uint32_t>(actualTime_ms);
+  snap.scoreHome = static_cast<uint8_t>(clamp(matchData ? matchData->GetGoalCount(0) : 0, 0, 255));
+  snap.scoreAway = static_cast<uint8_t>(clamp(matchData ? matchData->GetGoalCount(1) : 0, 0, 255));
+  snap.team0Side = static_cast<int8_t>(teams[0] ? teams[0]->GetSide() : -1);
+  snap.lastGoalTeamId = static_cast<int8_t>(lastGoalTeamID);
+
+  const Vector3 bPos = ball->Predict(0);
+  const Vector3 bVel = ball->GetMovement();
+  snap.ballPos[0] = bPos.coords[0];
+  snap.ballPos[1] = bPos.coords[1];
+  snap.ballPos[2] = bPos.coords[2];
+  snap.ballVel[0] = bVel.coords[0];
+  snap.ballVel[1] = bVel.coords[1];
+  snap.ballVel[2] = bVel.coords[2];
+
+  std::vector<Player*> activePlayers[2];
+  GetActiveTeamPlayers(0, activePlayers[0]);
+  GetActiveTeamPlayers(1, activePlayers[1]);
+
+  auto findPlayerSlot = [&](int teamIdx, const Player* target) -> int8_t {
+    if (!target || teamIdx < 0 || teamIdx > 1)
+      return -1;
+    for (size_t i = 0; i < activePlayers[teamIdx].size(); ++i) {
+      if (activePlayers[teamIdx][i] == target)
+        return static_cast<int8_t>(i);
+    }
+    return -1;
+  };
+
+  for (int t = 0; t < 2; ++t) {
+    int8_t ctrlSlot = -1;
+    if (teams[t]) {
+      const auto gamers = teams[t]->GetHumanGamers();
+      if (!gamers.empty() && gamers[0] && gamers[0]->GetSelectedPlayer()) {
+        ctrlSlot = findPlayerSlot(t, gamers[0]->GetSelectedPlayer());
+      }
+    }
+    if (t == 0)
+      snap.homeControlledSlot = ctrlSlot;
+    else
+      snap.awayControlledSlot = ctrlSlot;
+  }
+
+  if (ballRetainer) {
+    for (int t = 0; t < 2; ++t) {
+      const int8_t slot = findPlayerSlot(t, ballRetainer);
+      if (slot >= 0) {
+        snap.ballRetainerTeam = static_cast<int8_t>(t);
+        snap.ballRetainerSlot = slot;
+        break;
+      }
+    }
+  }
+
+  snap.playerCount = 0;
+  for (int t = 0; t < 2; ++t) {
+    for (size_t s = 0;
+         s < activePlayers[t].size() && snap.playerCount < online::OnlineMatchSnapshot::kMaxPlayers;
+         ++s) {
+      int animId = -1;
+      int frameNum = 0;
+      Vector3 pos;
+      radian ori = 0.0f;
+      Vector3 vel;
+      activePlayers[t][s]->GetOnlineSyncState(animId, frameNum, pos, ori, vel);
+
+      online::OnlinePlayerSyncState& ps = snap.players[snap.playerCount++];
+      ps.teamIdx = static_cast<uint8_t>(t);
+      ps.slotIdx = static_cast<uint8_t>(s);
+      ps.animId = static_cast<int16_t>(clamp(animId, -32767, 32767));
+      ps.frameNum = static_cast<uint16_t>(clamp(frameNum, 0, 65535));
+      ps.posX = pos.coords[0];
+      ps.posY = pos.coords[1];
+      ps.orientation = ori;
+      ps.velX = vel.coords[0];
+      ps.velY = vel.coords[1];
+    }
+  }
+
+  online::OnlineSession::GetInstance().SendMatchSnapshot(snap);
+}
+
+void Match::ApplyOnlineMatchSnapshot() {
+  online::OnlineMatchSnapshot latest;
+  if (!online::OnlineSession::GetInstance().GetLatestMatchSnapshot(latest)) {
+    actualTime_ms += 10;
+    return;
+  }
+
+  const bool isNewSnap =
+      (!onlineHasAppliedFirstSnap_ || latest.sequence != onlineLastAppliedSnapSeq_);
+  if (isNewSnap) {
+    onlineCachedSnap_ = latest;
+    onlineLastAppliedSnapSeq_ = latest.sequence;
+    onlineHasAppliedFirstSnap_ = true;
+
+    inPlay = (latest.flags & online::OnlineMatchSnapshot::kFlagInPlay) != 0;
+    inSetPiece = (latest.flags & online::OnlineMatchSnapshot::kFlagInSetPiece) != 0;
+    goalScored = (latest.flags & online::OnlineMatchSnapshot::kFlagGoalScored) != 0;
+    ballIsInGoal = (latest.flags & online::OnlineMatchSnapshot::kFlagBallInGoal) != 0;
+    gameOver = (latest.flags & online::OnlineMatchSnapshot::kFlagGameOver) != 0;
+    matchPhase = static_cast<e_MatchPhase>(
+        clamp(static_cast<int>(latest.matchPhase), 0, static_cast<int>(e_MatchPhase_Penalties)));
+    matchTime_ms = latest.matchTime_ms;
+    matchTimeExact_ms = static_cast<double>(latest.matchTime_ms);
+    actualTime_ms = latest.actualTime_ms;
+    lastGoalTeamID = latest.lastGoalTeamId;
+
+    const int s0 = static_cast<int>(latest.scoreHome);
+    const int s1 = static_cast<int>(latest.scoreAway);
+    for (int t = 0; t < 2; ++t) {
+      const int newScore = (t == 0) ? s0 : s1;
+      if (matchData) {
+        matchData->SetGoalCount(t, newScore);
+      }
+      if (newScore > onlineLastSyncedScore_[t]) {
+        AddExcitementBoost(1.0f, 5000);
+        const int diff = std::abs(s0 - s1);
+        const CommentaryEvent goalCtxEv =
+            (s0 == s1) ? CommentaryEvent::EqualizerGoal
+                       : ((diff >= 2) ? CommentaryEvent::DominantLead
+                                      : CommentaryEvent::GoAheadGoal);
+        TriggerCommentary(goalCtxEv);
+        const float masterVol =
+            clamp(GetConfiguration()->GetReal("audio_volume", 0.5f), 0.0f, 1.0f);
+        if (GetConfiguration()->GetBool("audio_chants_enabled", true) && masterVol > 0.001f &&
+            goalMusic[t]) {
+          if (cameraNode)
+            goalMusic[t]->SetPosition(cameraNode->GetPosition());
+          goalMusic[t]->SetGain(0.65f * masterVol);
+          goalMusic[t]->Poke(e_SystemType_Audio);
+        }
+        const std::string goalWord = Localization::GetInstance().Translate("ingame_goal");
+        if (matchData && matchData->GetTeamData(t)) {
+          SpamMessage(goalWord + "! " + matchData->GetTeamData(t)->GetName(), 4000);
+        } else {
+          SpamMessage(goalWord + "!", 4000);
+        }
+      }
+      onlineLastSyncedScore_[t] = newScore;
+    }
+  } else {
+    actualTime_ms += 10;
+  }
+
+  previousBallPos = ball->Predict(0);
+  ball->ApplyOnlineState(
+      Vector3(onlineCachedSnap_.ballPos[0], onlineCachedSnap_.ballPos[1],
+              onlineCachedSnap_.ballPos[2]),
+      Vector3(onlineCachedSnap_.ballVel[0], onlineCachedSnap_.ballVel[1],
+              onlineCachedSnap_.ballVel[2]),
+      isNewSnap);
+
+  std::vector<Player*> activePlayers[2];
+  GetActiveTeamPlayers(0, activePlayers[0]);
+  GetActiveTeamPlayers(1, activePlayers[1]);
+
+  const uint8_t count =
+      std::min<uint8_t>(onlineCachedSnap_.playerCount, online::OnlineMatchSnapshot::kMaxPlayers);
+  for (uint8_t i = 0; i < count; ++i) {
+    const auto& ps = onlineCachedSnap_.players[i];
+    if (ps.teamIdx < 2 && ps.slotIdx < activePlayers[ps.teamIdx].size()) {
+      activePlayers[ps.teamIdx][ps.slotIdx]->ApplyOnlineState(
+          ps.animId, ps.frameNum, Vector3(ps.posX, ps.posY, 0.0f), ps.orientation,
+          Vector3(ps.velX, ps.velY, 0.0f), isNewSnap);
+    }
+  }
+
+  if (onlineCachedSnap_.ballRetainerTeam >= 0 && onlineCachedSnap_.ballRetainerTeam < 2 &&
+      onlineCachedSnap_.ballRetainerSlot >= 0 &&
+      static_cast<size_t>(onlineCachedSnap_.ballRetainerSlot) <
+          activePlayers[onlineCachedSnap_.ballRetainerTeam].size()) {
+    ballRetainer = activePlayers[onlineCachedSnap_.ballRetainerTeam][onlineCachedSnap_.ballRetainerSlot];
+  } else {
+    ballRetainer = nullptr;
+  }
+
+  if (ballRetainer) {
+    designatedPossessionPlayer = ballRetainer;
+  } else {
+    const Vector3 curBallPos = ball->Predict(0).Get2D();
+    float bestDist2 = 1e9f;
+    Player* nearest = nullptr;
+    for (int t = 0; t < 2; ++t) {
+      for (Player* p : activePlayers[t]) {
+        const float d2 = (p->GetPosition().Get2D() - curBallPos).GetSquaredLength();
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          nearest = p;
+        }
+      }
+    }
+    if (nearest) {
+      designatedPossessionPlayer = nearest;
+    }
+  }
+  bestPossessionTeamID =
+      designatedPossessionPlayer ? designatedPossessionPlayer->GetTeamID() : -1;
+
+  if (isNewSnap) {
+    for (int t = 0; t < 2; ++t) {
+      const int ctrlSlot =
+          (t == 0) ? onlineCachedSnap_.homeControlledSlot : onlineCachedSnap_.awayControlledSlot;
+      if (ctrlSlot >= 0 && static_cast<size_t>(ctrlSlot) < activePlayers[t].size() && teams[t]) {
+        const int targetPlayerId = activePlayers[t][ctrlSlot]->GetID();
+        for (HumanGamer* hg : teams[t]->GetHumanGamers()) {
+          if (hg) {
+            hg->SetSelectedPlayerID(targetPlayerId);
+          }
+        }
+      }
+    }
+  }
+
+  if (IsGoalScored())
+    goalScoredTimer += 10;
+  else
+    goalScoredTimer = 0;
 }
 
 void Match::PreparePutBuffers() {
