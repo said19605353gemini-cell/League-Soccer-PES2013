@@ -2325,7 +2325,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     winFlags |= SDL_WINDOW_FULLSCREEN;
   }
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
@@ -2344,6 +2344,64 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     return false;
   }
   context = SDL_GL_CreateContext(window);
+#elif defined(__ANDROID__)
+  struct EglAttempt {
+    int r;
+    int g;
+    int b;
+    int a;
+    int depth;
+    int stencil;
+    const char* label;
+  };
+  const EglAttempt eglAttempts[] = {
+      {8, 8, 8, 8, 24, 8, "GLES 3.0 (RGBA8 + D24S8)"},
+      {8, 8, 8, 8, 24, 0, "GLES 3.0 (RGBA8 + D24)"},
+      {8, 8, 8, 0, 16, 0, "GLES 3.0 (RGB8 + D16)"},
+      {5, 6, 5, 0, 16, 0, "GLES 3.0 (RGB565 + D16)"},
+  };
+  std::string lastEglError;
+  for (const auto& att : eglAttempts) {
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, att.r);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, att.g);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, att.b);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, att.a);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, att.depth);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, att.stencil);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+
+    window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+    if (!window) {
+      lastEglError = SDL_GetError();
+      Log(e_Warning, "SokolRenderer3D", "CreateContext",
+          std::string(att.label) + " window creation failed (" + lastEglError + "), trying fallback...");
+      continue;
+    }
+    context = SDL_GL_CreateContext(window);
+    if (context) {
+      Log(e_Notice, "SokolRenderer3D", "CreateContext",
+          std::string("Initialized Android ") + att.label);
+      break;
+    }
+    lastEglError = SDL_GetError();
+    Log(e_Warning, "SokolRenderer3D", "CreateContext",
+        std::string(att.label) + " unavailable (" + lastEglError + "), trying fallback...");
+    SDL_DestroyWindow(window);
+    window = nullptr;
+  }
+  if (!window || !context) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext",
+        "Failed to create Android GLES 3.0 context: " + lastEglError);
+    if (window) {
+      SDL_DestroyWindow(window);
+      window = nullptr;
+    }
+    return false;
+  }
 #else
   struct GlAttempt {
     int major;

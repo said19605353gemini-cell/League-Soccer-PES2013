@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build-android-phone:
-    name: Android Phone (arm64-v8a APK)
+    name: Android Phone (Universal arm64 + armeabi-v7a + x86_64 APK)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +81,7 @@ jobs:
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
           tag="${tag:-v0.8.1}"
           mkdir -p dist
-          cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk "dist/League-Soccer-PES2013-${tag}-android-phone-arm64.apk"
+          cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk "dist/League-Soccer-PES2013-${tag}-android-phone-universal.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -89,7 +89,7 @@ jobs:
           path: dist/*.apk
 
   build-android-tv:
-    name: Android TV / Google TV APK
+    name: Android TV / Google TV (Universal APK)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
