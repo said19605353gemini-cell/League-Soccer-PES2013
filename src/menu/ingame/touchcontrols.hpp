@@ -16,6 +16,8 @@ public:
 
 private:
   void ApplyResponsiveLayout();
+  void RepaintAllControls();
+  void PaintJoystickBaseImage(Gui2Image* img);
   void PaintCircleImage(Gui2Image* img, unsigned char r, unsigned char g, unsigned char b,
                         unsigned char fillAlpha, unsigned char borderR, unsigned char borderG,
                         unsigned char borderB, unsigned char borderAlpha);

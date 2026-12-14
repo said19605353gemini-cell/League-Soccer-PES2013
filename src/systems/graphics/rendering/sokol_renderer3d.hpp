@@ -177,6 +177,7 @@ private:
   int drawable_height = 720;
   int context_bpp = 32;
   bool contextIsActive = true;
+  bool appInBackground = false;
 
   float cameraNear = 30.0f;
   float cameraFar = 270.0f;

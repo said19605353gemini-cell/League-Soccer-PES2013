@@ -99,6 +99,8 @@ public:
   bool IsTouchGameplayActive() const { return touchGameplayActive.load(); }
   bool HasSeenTouchInput() const { return seenTouchInput.load(); }
   bool HasPhysicalGamepadConnected() const;
+  void RequestTextInput(bool enable);
+  bool ConsumeTextInputRequest(bool& outEnable);
   void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
   TouchControlLayout GetTouchControlLayout() const;
   Vector3 GetTouchDirection() const;
@@ -154,6 +156,7 @@ protected:
 
   std::atomic<bool> touchGameplayActive{false};
   std::atomic<bool> seenTouchInput{false};
+  std::atomic<int> textInputRequestState{0};  // 0 = none, 1 = stop, 2 = start
   std::atomic<bool> touchPausePending{false};
   std::atomic<bool> touchAcademyGkPending{false};
   SDL_FingerID touchStickFinger = 0;

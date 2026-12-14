@@ -1405,7 +1405,7 @@ bool SokolRenderer3D::ShouldDeferDestroy() const {
 }
 
 void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
-  if (framePassOpen) {
+  if (appInBackground || framePassOpen) {
     return;
   }
   RefreshDrawableSize();
@@ -1422,6 +1422,15 @@ void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
 
 void SokolRenderer3D::SwapBuffers() {
   if (!window || !sg_isvalid()) {
+    return;
+  }
+  if (appInBackground) {
+    if (framePassOpen) {
+      sg_end_pass();
+      sg_commit();
+      framePassOpen = false;
+    }
+    FlushDeferredDestroys();
     return;
   }
 #ifdef __EMSCRIPTEN__
@@ -1489,7 +1498,7 @@ bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
 }
 
 void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buffer) {
-  if (viewID < 0 || viewID >= static_cast<int>(views.size())) {
+  if (appInBackground || viewID < 0 || viewID >= static_cast<int>(views.size())) {
     return;
   }
   RefreshDrawableSize();
@@ -1775,7 +1784,7 @@ void SokolRenderer3D::RenderOverlay2D(const std::vector<Overlay2DQueueEntry>& ov
 
 void SokolRenderer3D::ExecuteRenderOverlay2D(
     const std::vector<Overlay2DQueueEntry>& overlay2DQueue) {
-  if (overlay2DQueue.empty() || sgState->pipOverlay.id == SG_INVALID_ID) {
+  if (appInBackground || overlay2DQueue.empty() || sgState->pipOverlay.id == SG_INVALID_ID) {
     return;
   }
 
@@ -2313,13 +2322,19 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 
   SDL_RaiseWindow(window);
   SDL_SetWindowTitle(window, "League Soccer");
+#if !(defined(__APPLE__) && TARGET_OS_IOS)
   SDL_StartTextInput(window);
+#endif
   sg_setup(&sgDesc);
 
 #else
+#if defined(__EMSCRIPTEN__)
+  SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+#elif defined(__ANDROID__)
+  SDL_WindowFlags winFlags =
+      SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#else
   SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-#ifdef __EMSCRIPTEN__
-  winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 #endif
   if (fullscreen) {
     winFlags |= SDL_WINDOW_FULLSCREEN;
@@ -2362,6 +2377,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   };
   std::string lastEglError;
   for (const auto& att : eglAttempts) {
+    SDL_GL_ResetAttributes();
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, att.r);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, att.g);
     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, att.b);
@@ -2472,7 +2488,9 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   }
   SDL_RaiseWindow(window);
   SDL_SetWindowTitle(window, "League Soccer");
+#if !defined(__ANDROID__)
   SDL_StartTextInput(window);
+#endif
   SDL_GL_MakeCurrent(window, context);
 
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
@@ -2488,7 +2506,10 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 
   int drawableW = width;
   int drawableH = height;
-  SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
+  if (!SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH) || drawableW <= 0 ||
+      drawableH <= 0) {
+    SDL_GetWindowSize(window, &drawableW, &drawableH);
+  }
 #ifdef __EMSCRIPTEN__
   context_width = std::max(1, width);
   context_height = std::max(1, height);
@@ -3114,11 +3135,41 @@ void SokolRenderer3D::operator()() {
   bool quit = false;
   while (!quit) {
     while (SDL_PollEvent(&event)) {
-      if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+      if (event.type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+          event.type == SDL_EVENT_DID_ENTER_BACKGROUND) {
+        appInBackground = true;
+        contextIsActive = false;
+        UserEventManager::GetInstance().ReleaseAllInputs();
+        if (framePassOpen && sg_isvalid()) {
+          sg_end_pass();
+          sg_commit();
+          framePassOpen = false;
+        }
+      } else if (event.type == SDL_EVENT_WILL_ENTER_FOREGROUND ||
+                 event.type == SDL_EVENT_DID_ENTER_FOREGROUND ||
+                 event.type == SDL_EVENT_WINDOW_RESTORED) {
+        appInBackground = false;
+        contextIsActive = true;
+#if !defined(_WIN32) && !defined(__APPLE__)
+        if (window && context) {
+          SDL_GL_MakeCurrent(window, context);
+        }
+#endif
+        RefreshDrawableSize();
+      } else if (event.type == SDL_EVENT_WINDOW_RESIZED ||
+                 event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        RefreshDrawableSize();
+      } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         contextIsActive = false;
         UserEventManager::GetInstance().ReleaseAllInputs();
       } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
         contextIsActive = true;
+#if !defined(_WIN32) && !defined(__APPLE__)
+        if (window && context) {
+          SDL_GL_MakeCurrent(window, context);
+        }
+#endif
+        RefreshDrawableSize();
       }
 
       switch (event.type) {
@@ -3141,6 +3192,15 @@ void SokolRenderer3D::operator()() {
           event.type == SDL_EVENT_KEYMAP_CHANGED;
       if (contextIsActive || alwaysForward) {
         UserEventManager::GetInstance().InputSDLEvent(event);
+      }
+    }
+
+    bool wantTextInput = false;
+    if (window && UserEventManager::GetInstance().ConsumeTextInputRequest(wantTextInput)) {
+      if (wantTextInput) {
+        SDL_StartTextInput(window);
+      } else {
+        SDL_StopTextInput(window);
       }
     }
 

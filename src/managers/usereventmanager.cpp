@@ -11,12 +11,38 @@
 
 #include "usereventmanager.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string>
 
 #include "environmentmanager.hpp"
 
 extern void AddGamepad(int deviceIndex, int gamepadID);
 extern void RemoveGamepad(int gamepadID);
+
+namespace {
+
+bool IsSensorOrNonGamepadJoystick(SDL_JoystickID joyId, SDL_Joystick* joy) {
+  const char* rawName = SDL_GetJoystickNameForID(joyId);
+  if (rawName) {
+    std::string lower(rawName);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower.find("accelerometer") != std::string::npos ||
+        lower.find("sensor") != std::string::npos ||
+        lower.find("gyro") != std::string::npos ||
+        lower.find("orientation") != std::string::npos) {
+      return true;
+    }
+  }
+  if (!SDL_IsGamepad(joyId) && joy != nullptr && SDL_GetNumJoystickButtons(joy) < 4) {
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
 
 namespace blunted {
 
@@ -68,15 +94,24 @@ UserEventManager::UserEventManager() {
     int slot = 0;
     for (int i = 0; i < joyCount && slot < _JOYSTICK_MAX; i++) {
       const SDL_JoystickID joyId = joyIds[i];
-      joystick[slot] = SDL_OpenJoystick(joyId);
+      if (IsSensorOrNonGamepadJoystick(joyId, nullptr)) {
+        continue;
+      }
+      SDL_Joystick* opened = SDL_OpenJoystick(joyId);
+      if (!opened) {
+        continue;
+      }
+      if (IsSensorOrNonGamepadJoystick(joyId, opened)) {
+        SDL_CloseJoystick(opened);
+        continue;
+      }
+      joystick[slot] = opened;
       if (SDL_IsGamepad(joyId)) {
         gameController[slot] = SDL_OpenGamepad(joyId);
       }
-      if (joystick[slot]) {
-        joystickInstanceNow[slot] = joyId;
-        AddGamepad(static_cast<int>(joyId), slot);
-        ++slot;
-      }
+      joystickInstanceNow[slot] = joyId;
+      AddGamepad(static_cast<int>(joyId), slot);
+      ++slot;
     }
     SDL_free(joyIds);
   }
@@ -104,11 +139,17 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       const SDL_JoystickID joyId = event.jdevice.which;
       if (FindJoystickSlot(joyId) >= 0)
         break;
+      if (IsSensorOrNonGamepadJoystick(joyId, nullptr))
+        break;
 
-      printf("[userevent] Gamepad connected: %u\n", static_cast<unsigned int>(joyId));
       SDL_Joystick* joy = SDL_OpenJoystick(joyId);
       if (!joy)
         break;
+      if (IsSensorOrNonGamepadJoystick(joyId, joy)) {
+        SDL_CloseJoystick(joy);
+        break;
+      }
+      printf("[userevent] Gamepad connected: %u\n", static_cast<unsigned int>(joyId));
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int slot = FindFreeJoystickSlot();
       if (slot < 0) {
@@ -568,10 +609,24 @@ void UserEventManager::SetTouchGameplayActive(bool active) {
 bool UserEventManager::HasPhysicalGamepadConnected() const {
   std::lock_guard<std::mutex> lock(joyButtonPressedMutex);
   for (int s = 0; s < _JOYSTICK_MAX; ++s) {
-    if (joystick[s] != nullptr)
+    if (gameController[s] != nullptr)
+      return true;
+    if (joystick[s] != nullptr && !IsSensorOrNonGamepadJoystick(joystickInstanceNow[s], joystick[s]))
       return true;
   }
   return false;
+}
+
+void UserEventManager::RequestTextInput(bool enable) {
+  textInputRequestState.store(enable ? 2 : 1);
+}
+
+bool UserEventManager::ConsumeTextInputRequest(bool& outEnable) {
+  const int val = textInputRequestState.exchange(0);
+  if (val == 0)
+    return false;
+  outEnable = (val == 2);
+  return true;
 }
 
 void UserEventManager::UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW,

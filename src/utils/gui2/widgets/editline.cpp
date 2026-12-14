@@ -12,6 +12,7 @@
 #include "editline.hpp"
 
 #include "../windowmanager.hpp"
+#include "managers/usereventmanager.hpp"
 
 namespace blunted {
 
@@ -52,7 +53,11 @@ Gui2EditLine::Gui2EditLine(Gui2WindowManager* windowManager, const std::string& 
   allowedChars = "";
 }
 
-Gui2EditLine::~Gui2EditLine() {}
+Gui2EditLine::~Gui2EditLine() {
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  UserEventManager::GetInstance().RequestTextInput(false);
+#endif
+}
 
 void Gui2EditLine::GetImages(std::vector<boost::intrusive_ptr<Image2D>>& target) {
   Gui2View::GetImages(target);
@@ -84,12 +89,18 @@ void Gui2EditLine::SetText(const std::string& newText) {
 void Gui2EditLine::OnGainFocus() {
   caption->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   cursor->Show();
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  UserEventManager::GetInstance().RequestTextInput(true);
+#endif
   sig_OnGainFocus(this);
 }
 
 void Gui2EditLine::OnLoseFocus() {
   caption->SetColor(color);
   cursor->Hide();
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  UserEventManager::GetInstance().RequestTextInput(false);
+#endif
   sig_OnLoseFocus(this);
 }
 

@@ -78,10 +78,10 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
 #elif defined(__APPLE__) && TARGET_OS_IOS
   isMobileTouchPlatform = true;
 #endif
-  const bool showTouch = !physicalPad &&
-                         (isMobileTouchPlatform ||
-                          GetConfiguration()->GetBool("input_touch_controls", false) ||
-                          UserEventManager::GetInstance().HasSeenTouchInput());
+  const bool forceTouch = GetConfiguration()->GetBool("input_touch_controls", false);
+  const bool showTouch =
+      forceTouch || (!physicalPad && (isMobileTouchPlatform ||
+                                      UserEventManager::GetInstance().HasSeenTouchInput()));
   if (showTouch) {
     touchControls->Show();
   } else {
@@ -225,10 +225,10 @@ void GamePage::Process() {
 #elif defined(__APPLE__) && TARGET_OS_IOS
     isMobileTouchPlatform = true;
 #endif
-    const bool wantTouch = !physicalPad &&
-                           (isMobileTouchPlatform ||
-                            GetConfiguration()->GetBool("input_touch_controls", false) ||
-                            UserEventManager::GetInstance().HasSeenTouchInput());
+    const bool forceTouch = GetConfiguration()->GetBool("input_touch_controls", false);
+    const bool wantTouch =
+        forceTouch || (!physicalPad && (isMobileTouchPlatform ||
+                                        UserEventManager::GetInstance().HasSeenTouchInput()));
     UserEventManager::GetInstance().SetTouchGameplayActive(wantTouch && !match->GetPause());
     if (touchControls) {
       if (wantTouch && !match->GetPause()) {

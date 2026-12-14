@@ -603,7 +603,9 @@ static int RunGameMain(int argc, const char** argv) {
 #endif
 #if defined(__ANDROID__)
   SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
-  SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");
+  SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
+  SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+  SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
   if (const char* androidStorage = SDL_GetAndroidInternalStoragePath()) {
     try {
       std::filesystem::current_path(androidStorage);
