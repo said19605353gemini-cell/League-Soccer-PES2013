@@ -77,6 +77,8 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
   this->AddView(academyGkCap);
   academyGkCap->SetPosition(78.25f - academyGkCap->GetTextWidthPercent() * 0.5f, 4.6f);
   academyGkCap->Hide();
+
+  ApplyResponsiveLayout();
 }
 
 Gui2TouchControls::~Gui2TouchControls() {}
@@ -138,7 +140,63 @@ void Gui2TouchControls::PaintPillImage(Gui2Image* img, unsigned char r, unsigned
   i2d->OnChange();
 }
 
+void Gui2TouchControls::ApplyResponsiveLayout() {
+  const TouchControlLayout L = UserEventManager::GetInstance().GetTouchControlLayout();
+  const float sig = L.stickCx * 100.0f + L.pauseX * 10.0f + L.aspectScale;
+  if (std::fabs(sig - prevLayoutSignature) < 0.005f) {
+    return;
+  }
+  prevLayoutSignature = sig;
+
+  if (stickBaseImg) {
+    const float w = L.stickRx * 200.0f;
+    const float h = L.stickRy * 200.0f;
+    stickBaseImg->SetSize(w, h);
+    stickBaseImg->SetPosition(L.stickCx * 100.0f - w * 0.5f, L.stickCy * 100.0f - h * 0.5f);
+  }
+  if (stickKnobImg) {
+    const float kw = L.stickKnobW * 100.0f;
+    const float kh = L.stickKnobH * 100.0f;
+    stickKnobImg->SetSize(kw, kh);
+    stickKnobImg->SetPosition(L.stickCx * 100.0f - kw * 0.5f + prevStickX * 4.8f * L.aspectScale,
+                              L.stickCy * 100.0f - kh * 0.5f - prevStickY * 8.4f);
+  }
+  for (int i = 0; i < 6; ++i) {
+    const float bw = L.btnW[i] * 100.0f;
+    const float bh = L.btnH[i] * 100.0f;
+    const float cx = L.btnCx[i] * 100.0f;
+    const float cy = L.btnCy[i] * 100.0f;
+    if (btnImgs[i]) {
+      btnImgs[i]->SetSize(bw, bh);
+      btnImgs[i]->SetPosition(cx - bw * 0.5f, cy - bh * 0.5f);
+    }
+    if (btnCaps[i]) {
+      const float tw = btnCaps[i]->GetTextWidthPercent();
+      btnCaps[i]->SetPosition(cx - tw * 0.5f, cy - 1.3f);
+    }
+  }
+  if (pauseBg) {
+    pauseBg->SetSize(L.pauseW * 100.0f, L.pauseH * 100.0f);
+    pauseBg->SetPosition(L.pauseX * 100.0f, L.pauseY * 100.0f);
+  }
+  if (pauseCap) {
+    pauseCap->SetPosition((L.pauseX + L.pauseW * 0.5f) * 100.0f - pauseCap->GetTextWidthPercent() * 0.5f,
+                          L.pauseY * 100.0f + 1.7f);
+  }
+  if (academyGkBg) {
+    academyGkBg->SetSize(L.gkW * 100.0f, L.gkH * 100.0f);
+    academyGkBg->SetPosition(L.gkX * 100.0f, L.gkY * 100.0f);
+  }
+  if (academyGkCap) {
+    academyGkCap->SetPosition(
+        (L.gkX + L.gkW * 0.5f) * 100.0f - academyGkCap->GetTextWidthPercent() * 0.5f,
+        L.gkY * 100.0f + 1.8f);
+  }
+}
+
 void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
+  ApplyResponsiveLayout();
+
   float sx = 0.0f;
   float sy = 0.0f;
   bool stickActive = false;
@@ -150,7 +208,11 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
     prevStickX = sx;
     prevStickY = sy;
     if (stickKnobImg) {
-      stickKnobImg->SetPosition(11.2f + sx * 4.8f, 68.1f - sy * 8.4f);
+      const TouchControlLayout L = UserEventManager::GetInstance().GetTouchControlLayout();
+      const float kw = L.stickKnobW * 100.0f;
+      const float kh = L.stickKnobH * 100.0f;
+      stickKnobImg->SetPosition(L.stickCx * 100.0f - kw * 0.5f + sx * 4.8f * L.aspectScale,
+                                L.stickCy * 100.0f - kh * 0.5f - sy * 8.4f);
     }
   }
 

@@ -24,8 +24,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install ninja and ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg python3
+      - name: Install ninja, ffmpeg, PIL, and KTX-Software (BasisLZ)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg python3 python3-pil curl
+          curl -fsSL https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb -o /tmp/ktx.deb
+          sudo apt-get install -y /tmp/ktx.deb
+          rm -f /tmp/ktx.deb
 
       - name: Setup Emscripten SDK
         uses: mymindstorm/setup-emsdk@v14
@@ -41,7 +45,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           cfg = {
-            "game_version": "0.7.1",
+            "game_version": "0.8.0",
             "firebase_project_id": os.environ.get("FIREBASE_PROJECT_ID", ""),
             "firebase_api_key": os.environ.get("FIREBASE_API_KEY", ""),
             "udp_port": 27450,
@@ -50,8 +54,8 @@ jobs:
             json.dump(cfg, f, indent=2)
           PY
 
-      - name: Stage WebAssembly virtual filesystem assets
-        run: python3 tools/stage_web_assets.py --out build-wasm/web_assets
+      - name: Stage compact WebAssembly assets & lazy audio
+        run: python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
 
       - name: Cache SDL3 & WASM CMake build
         uses: actions/cache@v4
@@ -75,6 +79,8 @@ jobs:
           cp build-wasm/gameplayfootball.js web-publish/
           cp build-wasm/gameplayfootball.wasm web-publish/
           cp build-wasm/gameplayfootball.data web-publish/
+          mkdir -p web-publish/audio
+          cp -r build-wasm/web_lazy_audio/* web-publish/audio/
           if [ -f build-wasm/gameplayfootball.worker.js ]; then
             cp build-wasm/gameplayfootball.worker.js web-publish/
           fi

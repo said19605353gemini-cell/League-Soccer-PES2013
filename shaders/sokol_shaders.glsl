@@ -130,11 +130,20 @@ void main() {
 
     vec3 albedo = base.rgb;
     if (ringPos0.w > 0.5) {
+        vec2 netProj = (abs(N.x) > 0.6)
+                           ? v_worldPos.yz
+                           : ((abs(N.y) > 0.6) ? v_worldPos.xz : v_worldPos.xy);
+        vec2 netUv = netProj * 7.8;
+        float d1 = abs(fract(netUv.x + netUv.y) - 0.5);
+        float d2 = abs(fract(netUv.x - netUv.y) - 0.5);
+        float cordDist = min(d1, d2);
+        if (cordDist > 0.135) discard;
+        float cordShade = smoothstep(0.145, 0.03, cordDist);
         float stripePat = step(0.5, fract((v_worldPos.y + v_worldPos.z) * 1.15));
         vec3 nc = (v_worldPos.x < 0.0)
                       ? mix(netHomeColor1.rgb, netHomeColor2.rgb, stripePat)
                       : mix(netAwayColor1.rgb, netAwayColor2.rgb, stripePat);
-        albedo = clamp(max(albedo, vec3(0.65)) * nc * 1.15, 0.0, 1.0);
+        albedo = clamp(nc * (0.72 + 0.48 * cordShade), 0.0, 1.0);
     }
     bool isTurf = (v_worldPos.z < 0.08 && N.z > 0.92 &&
                    albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);

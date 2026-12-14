@@ -547,17 +547,80 @@ void UserEventManager::SetTouchGameplayActive(bool active) {
   }
 }
 
+bool UserEventManager::HasPhysicalGamepadConnected() const {
+  std::lock_guard<std::mutex> lock(joyButtonPressedMutex);
+  for (int s = 0; s < _JOYSTICK_MAX; ++s) {
+    if (joystick[s] != nullptr)
+      return true;
+  }
+  return false;
+}
+
+void UserEventManager::UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW,
+                                           int safeH) {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  windowMetricsW = std::max(1, winW);
+  windowMetricsH = std::max(1, winH);
+  safeAreaX = std::clamp(safeX, 0, windowMetricsW - 1);
+  safeAreaY = std::clamp(safeY, 0, windowMetricsH - 1);
+  safeAreaW = std::clamp(safeW, 1, windowMetricsW - safeAreaX);
+  safeAreaH = std::clamp(safeH, 1, windowMetricsH - safeAreaY);
+}
+
+TouchControlLayout UserEventManager::GetTouchControlLayout() const {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  TouchControlLayout L;
+  const float w = static_cast<float>(std::max(1, windowMetricsW));
+  const float h = static_cast<float>(std::max(1, windowMetricsH));
+  const float aspect = w / h;
+  // Normalize horizontal sizes vs 16:9 so buttons remain round & thumb-sized on 20:9 / 21:9 phones
+  const float wScale = std::clamp((16.0f / 9.0f) / std::max(0.5f, aspect), 0.72f, 1.05f);
+  const float insetL = std::clamp(static_cast<float>(safeAreaX) / w, 0.0f, 0.12f);
+  const float insetR =
+      std::clamp(static_cast<float>(windowMetricsW - safeAreaX - safeAreaW) / w, 0.0f, 0.12f);
+  const float insetT = std::clamp(static_cast<float>(safeAreaY) / h, 0.0f, 0.08f);
+  const float insetB =
+      std::clamp(static_cast<float>(windowMetricsH - safeAreaY - safeAreaH) / h, 0.0f, 0.10f);
+
+  L.aspectScale = wScale;
+  L.stickRx = 0.080f * wScale;
+  L.stickRy = 0.142f;
+  L.stickKnobW = 0.066f * wScale;
+  L.stickKnobH = 0.118f;
+  L.stickCx = 0.065f + insetL + L.stickRx;
+  L.stickCy = 0.740f - insetB * 0.65f;
+
+  static constexpr float kBaseBtnOffsetX[6] = {0.210f, 0.280f, 0.145f, 0.085f, 0.080f, 0.350f};
+  static constexpr float kBaseBtnCy[6] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f};
+  static constexpr float kBaseBtnW[6] = {0.076f, 0.070f, 0.070f, 0.082f, 0.068f, 0.065f};
+  static constexpr float kBaseBtnH[6] = {0.135f, 0.124f, 0.124f, 0.146f, 0.120f, 0.115f};
+  for (int i = 0; i < 6; ++i) {
+    L.btnW[i] = kBaseBtnW[i] * wScale;
+    L.btnH[i] = kBaseBtnH[i];
+    L.btnCx[i] = 1.0f - insetR - kBaseBtnOffsetX[i] * wScale;
+    L.btnCy[i] = kBaseBtnCy[i] - insetB * 0.65f;
+  }
+
+  L.pauseW = 0.092f * wScale;
+  L.pauseH = 0.064f;
+  L.pauseX = 1.0f - insetR - 0.018f - L.pauseW;
+  L.pauseY = 0.028f + insetT;
+
+  L.gkW = 0.185f * wScale;
+  L.gkH = 0.064f;
+  L.gkX = L.pauseX - 0.015f - L.gkW;
+  L.gkY = 0.028f + insetT;
+  return L;
+}
+
 void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
   if (!touchGameplayActive.load()) {
     return;
   }
 
-  static constexpr float kStickCx = 0.145f;
-  static constexpr float kStickCy = 0.740f;
-  static constexpr float kStickR = 0.115f;
-  static constexpr float kBtnCx[6] = {0.790f, 0.720f, 0.855f, 0.915f, 0.920f, 0.650f};
-  static constexpr float kBtnCy[6] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f};
-  static constexpr float kBtnR[6] = {0.075f, 0.070f, 0.070f, 0.080f, 0.068f, 0.065f};
+  const TouchControlLayout L = GetTouchControlLayout();
+  const float stickRx = std::max(0.04f, L.stickRx * 1.44f);
+  const float stickRy = std::max(0.05f, L.stickRy * 0.81f);
 
   const SDL_FingerID fid = event.tfinger.fingerID;
   const float fx = event.tfinger.x;
@@ -565,18 +628,19 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
 
   std::lock_guard<std::mutex> lock(touchMutex);
   if (event.type == SDL_EVENT_FINGER_DOWN) {
-    if (fx >= 0.885f && fy <= 0.125f) {
+    if (fx >= L.pauseX && fx <= L.pauseX + L.pauseW && fy >= L.pauseY &&
+        fy <= L.pauseY + L.pauseH + 0.02f) {
       touchPausePending.store(true);
       return;
     }
-    if (fx >= 0.675f && fx < 0.880f && fy <= 0.125f) {
+    if (fx >= L.gkX && fx <= L.gkX + L.gkW && fy >= L.gkY && fy <= L.gkY + L.gkH + 0.02f) {
       touchAcademyGkPending.store(true);
       return;
     }
-    if (touchStickFinger == 0 && fx < 0.45f && fy > 0.34f) {
+    if (touchStickFinger == 0 && fx < 0.45f && fy > 0.30f) {
       touchStickFinger = fid;
-      float dx = (fx - kStickCx) / kStickR;
-      float dy = (kStickCy - fy) / kStickR;
+      float dx = (fx - L.stickCx) / stickRx;
+      float dy = (L.stickCy - fy) / stickRy;
       const float len = std::sqrt(dx * dx + dy * dy);
       if (len > 1.0f) {
         dx /= len;
@@ -589,11 +653,12 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
     int bestBtn = -1;
     float bestDist2 = 1.0e9f;
     for (int i = 0; i < 6; ++i) {
-      const float dx = fx - kBtnCx[i];
-      const float dy = fy - kBtnCy[i];
+      const float rx = std::max(0.03f, L.btnW[i] * 0.66f);
+      const float ry = std::max(0.04f, L.btnH[i] * 0.66f);
+      const float dx = (fx - L.btnCx[i]) / rx;
+      const float dy = (fy - L.btnCy[i]) / ry;
       const float d2 = dx * dx + dy * dy;
-      const float maxR = kBtnR[i] * 1.25f;
-      if (d2 <= maxR * maxR && d2 < bestDist2) {
+      if (d2 <= 1.0f && d2 < bestDist2) {
         bestDist2 = d2;
         bestBtn = i;
       }
@@ -604,8 +669,8 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
     }
   } else if (event.type == SDL_EVENT_FINGER_MOTION) {
     if (fid == touchStickFinger && touchStickFinger != 0) {
-      float dx = (fx - kStickCx) / kStickR;
-      float dy = (kStickCy - fy) / kStickR;
+      float dx = (fx - L.stickCx) / stickRx;
+      float dy = (L.stickCy - fy) / stickRy;
       const float len = std::sqrt(dx * dx + dy * dy);
       if (len > 1.0f) {
         dx /= len;

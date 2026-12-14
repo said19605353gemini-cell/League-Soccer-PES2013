@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 #include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
@@ -44,7 +47,7 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   UserEventManager::GetInstance().ReleaseAllInputs();
 
   Gui2Caption* betaSign =
-      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.7.0");
+      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.0");
   betaSign->SetColor(Vector3(180, 180, 180));
   betaSign->SetTransparency(0.65f);
   this->AddView(betaSign);
@@ -67,13 +70,15 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
 
   touchControls = new Gui2TouchControls(windowManager);
   this->AddView(touchControls);
-  bool showTouch = false;
-#if defined(__ANDROID__)
-  showTouch = true;
-#else
-  showTouch = GetConfiguration()->GetBool("input_touch_controls", false) ||
-              UserEventManager::GetInstance().HasSeenTouchInput();
+  const bool physicalPad = UserEventManager::GetInstance().HasPhysicalGamepadConnected();
+  bool isMobileTouchPlatform = false;
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  isMobileTouchPlatform = true;
 #endif
+  const bool showTouch = !physicalPad &&
+                         (isMobileTouchPlatform ||
+                          GetConfiguration()->GetBool("input_touch_controls", false) ||
+                          UserEventManager::GetInstance().HasSeenTouchInput());
   if (showTouch) {
     touchControls->Show();
   } else {
@@ -210,12 +215,15 @@ void GamePage::Process() {
   // A playing gamepad was unplugged: pause and ask the player to reconnect or
   // reassign controllers, instead of leaving that team silently uncontrolled.
   if (match) {
-#if defined(__ANDROID__)
-    const bool wantTouch = true;
-#else
-    const bool wantTouch = GetConfiguration()->GetBool("input_touch_controls", false) ||
-                           UserEventManager::GetInstance().HasSeenTouchInput();
+    const bool physicalPad = UserEventManager::GetInstance().HasPhysicalGamepadConnected();
+    bool isMobileTouchPlatform = false;
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+    isMobileTouchPlatform = true;
 #endif
+    const bool wantTouch = !physicalPad &&
+                           (isMobileTouchPlatform ||
+                            GetConfiguration()->GetBool("input_touch_controls", false) ||
+                            UserEventManager::GetInstance().HasSeenTouchInput());
     UserEventManager::GetInstance().SetTouchGameplayActive(wantTouch && !match->GetPause());
     if (touchControls) {
       if (wantTouch && !match->GetPause()) {

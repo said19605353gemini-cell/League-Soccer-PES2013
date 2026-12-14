@@ -8,6 +8,7 @@
 #include "managers/resourcemanagerpool.hpp"
 #include "scene/objectfactory.hpp"
 #include "scene/resources/soundbuffer.hpp"
+#include "systems/audio/web_audio_lazy.hpp"
 
 namespace {
 
@@ -55,7 +56,7 @@ std::string ResolveAudioAssetPath(const std::string& stemNoExt) {
     return stemNoExt + ".mp3";
   if (std::filesystem::exists(stemNoExt + ".wav"))
     return stemNoExt + ".wav";
-  return stemNoExt + ".wav";
+  return stemNoExt + ".mp3";
 }
 
 unsigned long CooldownFor(CommentaryEvent ev) {
@@ -138,27 +139,32 @@ void MatchCommentary::Init(const std::shared_ptr<Scene3D>& scene, bool isFenerba
   }
   // English-only commentary (Turkish commentary disabled).
   activeLang = "en";
+  cachedHomeTeam = homeTeam;
+  cachedAwayTeam = awayTeam;
+  queuedEventClips.clear();
+  loadedPlayerNameIds.clear();
+  loadedPlayerGoalIds.clear();
+  lastWebAudioGen = GetWebAudioReadyGeneration();
+  lastLazyPoll_ms = 0;
 
-  LoadClips(CommentaryEvent::Kickoff, {"kickoff_01", "kickoff_02"});
-  LoadClips(CommentaryEvent::Goal, {"goal_01", "goal_02", "goal_03"});
+  LoadClips(CommentaryEvent::Kickoff, {"kickoff_01", "kickoff_02", "kickoff_03"});
+  LoadClips(CommentaryEvent::Goal, {"goal_01", "goal_02", "goal_03", "goal_04"});
   LoadClips(CommentaryEvent::EqualizerGoal, {"equalizer_01", "equalizer_02", "goal_01", "goal_02"});
   LoadClips(CommentaryEvent::GoAheadGoal, {"go_ahead_01", "go_ahead_02", "goal_01", "goal_03"});
   LoadClips(CommentaryEvent::Attack, {"attack_01", "attack_02"});
   LoadClips(CommentaryEvent::CounterAttack, {"counter_01", "counter_02"});
   LoadClips(CommentaryEvent::PenaltyBoxDanger, {"danger_box_01", "danger_box_02", "attack_01"});
-  LoadClips(CommentaryEvent::Ambient,
-            {"ambient_01", "ambient_02", "ambient_03", "ambient_04", "ambient_05", "ambient_06"});
+  LoadClips(CommentaryEvent::Ambient, {"ambient_01", "ambient_02", "ambient_03"});
 
   LoadClips(CommentaryEvent::OwnGoal, {"own_goal_01"});
-  LoadClips(CommentaryEvent::Shot, {"shot_01", "shot_02"});
+  LoadClips(CommentaryEvent::Shot, {"shot_01", "shot_02", "shot_03"});
   LoadClips(CommentaryEvent::GoodShot,
-            {"good_shot_01", "good_shot_02", "good_shot_03", "good_shot_04", "good_shot_05"});
+            {"good_shot_01", "good_shot_02", "good_shot_03", "good_shot_04"});
   LoadClips(CommentaryEvent::LongRangeShot, {"long_shot_01", "long_shot_02", "good_shot_04"});
   LoadClips(CommentaryEvent::CloseMiss, {"close_miss_01", "close_miss_02", "close_miss_03"});
-  LoadClips(CommentaryEvent::GoodPass,
-            {"good_pass_01", "good_pass_02", "good_pass_03", "good_pass_04"});
-  LoadClips(CommentaryEvent::Cross, {"cross_01", "cross_02", "cross_03"});
-  LoadClips(CommentaryEvent::Save, {"save_01", "save_02", "save_03"});
+  LoadClips(CommentaryEvent::GoodPass, {"good_pass_01", "good_pass_02"});
+  LoadClips(CommentaryEvent::Cross, {"cross_01", "cross_02"});
+  LoadClips(CommentaryEvent::Save, {"save_01", "save_02", "save_03", "save_04"});
   LoadClips(CommentaryEvent::Post, {"post_01", "post_02"});
   LoadClips(CommentaryEvent::Tackle, {"tackle_01", "tackle_02"});
   LoadClips(CommentaryEvent::Foul, {"foul_01"});
@@ -170,23 +176,69 @@ void MatchCommentary::Init(const std::shared_ptr<Scene3D>& scene, bool isFenerba
   LoadClips(CommentaryEvent::HalfTime, {"halftime_01"});
   LoadClips(CommentaryEvent::SecondHalf, {"secondhalf_01"});
   LoadClips(CommentaryEvent::FullTime, {"fulltime_01"});
-  LoadClips(CommentaryEvent::LateDrama, {"late_drama_01", "late_drama_02"});
-  LoadClips(CommentaryEvent::DominantLead, {"dominant_01", "dominant_02"});
-  LoadClips(CommentaryEvent::MidfieldBattle, {"midfield_01", "midfield_02", "ambient_05"});
+  LoadClips(CommentaryEvent::LateDrama, {"late_drama_01"});
+  LoadClips(CommentaryEvent::DominantLead, {"dominant_01"});
+  LoadClips(CommentaryEvent::MidfieldBattle, {"midfield_01", "ambient_01"});
 
   // Co-commentator (Analyst) & duo banter follow-up reactions
   LoadClips(CommentaryEvent::AnalystGoal, {"analyst_goal_01", "analyst_goal_02", "analyst_goal_03"});
   LoadClips(CommentaryEvent::AnalystSave, {"analyst_save_01", "analyst_save_02"});
-  LoadClips(CommentaryEvent::AnalystPost, {"analyst_post_01", "analyst_post_02"});
-  LoadClips(CommentaryEvent::AnalystCloseMiss, {"analyst_miss_01", "analyst_miss_02"});
-  LoadClips(CommentaryEvent::AnalystCard, {"analyst_card_01", "analyst_card_02"});
-  LoadClips(CommentaryEvent::AnalystCounter, {"analyst_counter_01", "analyst_banter_02"});
-  LoadClips(CommentaryEvent::AnalystLateDrama, {"analyst_late_01", "analyst_banter_04"});
-  LoadClips(CommentaryEvent::AnalystBanter,
-            {"analyst_banter_01", "analyst_banter_02", "analyst_banter_03", "analyst_banter_04"});
+  LoadClips(CommentaryEvent::AnalystPost, {"analyst_post_01"});
+  LoadClips(CommentaryEvent::AnalystCloseMiss, {"analyst_miss_01"});
+  LoadClips(CommentaryEvent::AnalystCard, {"analyst_card_01"});
+  LoadClips(CommentaryEvent::AnalystCounter, {"analyst_counter_01"});
+  LoadClips(CommentaryEvent::AnalystLateDrama, {"analyst_late_01"});
+  LoadClips(CommentaryEvent::AnalystBanter, {"analyst_banter_01", "analyst_banter_02"});
+
+  auto loadFeaturedClubClips = [&](TeamData* td) {
+    if (!td)
+      return;
+    const std::string n = LowerAscii(td->GetName() + " " + td->GetShortName());
+    std::string prefix;
+    if (ContainsAny(n, {"fenerbah", "fb"}))
+      prefix = "club_fb_";
+    else if (ContainsAny(n, {"real madrid"}))
+      prefix = "club_rm_";
+    else if (ContainsAny(n, {"barcel"}))
+      prefix = "club_barca_";
+    else if (ContainsAny(n, {"galatasaray", "gs"}))
+      prefix = "club_gs_";
+    if (prefix.empty())
+      return;
+    LoadClips(CommentaryEvent::Kickoff, {prefix + "kickoff"});
+    LoadClips(CommentaryEvent::Goal, {prefix + "goal_01", prefix + "goal_02"});
+    LoadClips(CommentaryEvent::GoAheadGoal, {prefix + "goal_01"});
+    LoadClips(CommentaryEvent::Attack, {prefix + "attack"});
+    LoadClips(CommentaryEvent::Ambient, {prefix + "ambient"});
+  };
+  loadFeaturedClubClips(homeTeam);
+  loadFeaturedClubClips(awayTeam);
 
   LoadPlayerClips(homeTeam);
   LoadPlayerClips(awayTeam);
+
+#ifdef __EMSCRIPTEN__
+  std::vector<std::string> prefetch;
+  prefetch.reserve(queuedEventClips.size() + 80);
+  for (const auto& item : queuedEventClips) {
+    prefetch.push_back("media/sounds/commentary/" + activeLang + "/" + item.second + ".mp3");
+  }
+  auto addTeamPlayerPaths = [&](TeamData* td) {
+    if (!td)
+      return;
+    for (const auto& p : td->GetPlayerData()) {
+      if (!p || p->GetDatabaseID() <= 0)
+        continue;
+      const std::string idStr = std::to_string(p->GetDatabaseID());
+      prefetch.push_back("media/sounds/commentary/" + activeLang + "/players/p_" + idStr + ".mp3");
+      prefetch.push_back("media/sounds/commentary/" + activeLang + "/players_goal/p_" + idStr +
+                         "_goal.mp3");
+    }
+  };
+  addTeamPlayerPaths(homeTeam);
+  addTeamPlayerPaths(awayTeam);
+  PrefetchWebAudioPaths(prefetch);
+#endif
 }
 
 void MatchCommentary::Exit() {
@@ -213,6 +265,11 @@ void MatchCommentary::Exit() {
   }
   playerNameClips.clear();
   playerGoalClips.clear();
+  queuedEventClips.clear();
+  loadedPlayerNameIds.clear();
+  loadedPlayerGoalIds.clear();
+  cachedHomeTeam = nullptr;
+  cachedAwayTeam = nullptr;
   scene3D.reset();
 }
 
@@ -249,7 +306,9 @@ bool MatchCommentary::LoadSingleFile(const std::string& relPath, const std::stri
 void MatchCommentary::LoadClips(CommentaryEvent event, const std::vector<std::string>& names) {
   auto& bucket = clips[static_cast<size_t>(event)];
   for (const auto& name : names) {
-    const std::string relPath = "media/sounds/commentary/" + activeLang + "/" + name + ".wav";
+    queuedEventClips.emplace_back(event, name);
+    const std::string relPath =
+        ResolveAudioAssetPath("media/sounds/commentary/" + activeLang + "/" + name);
     Clip c;
     if (LoadSingleFile(relPath, "commentary_" + activeLang + "_" + name, c)) {
       bucket.push_back(c);
@@ -268,22 +327,58 @@ void MatchCommentary::LoadPlayerClips(TeamData* team) {
     if (pid <= 0)
       continue;
     const std::string idStr = std::to_string(pid);
-    if (playerNameClips.find(pid) == playerNameClips.end()) {
+    if (loadedPlayerNameIds.find(pid) == loadedPlayerNameIds.end() &&
+        playerNameClips.find(pid) == playerNameClips.end()) {
       Clip c;
-      if (LoadSingleFile("media/sounds/commentary/" + activeLang + "/players/p_" + idStr + ".wav",
+      if (LoadSingleFile(ResolveAudioAssetPath("media/sounds/commentary/" + activeLang +
+                                               "/players/p_" + idStr),
                          "commentary_player_" + idStr, c)) {
         playerNameClips.emplace(pid, c);
+        loadedPlayerNameIds.insert(pid);
       }
     }
-    if (playerGoalClips.find(pid) == playerGoalClips.end()) {
+    if (loadedPlayerGoalIds.find(pid) == loadedPlayerGoalIds.end() &&
+        playerGoalClips.find(pid) == playerGoalClips.end()) {
       Clip c;
-      if (LoadSingleFile("media/sounds/commentary/" + activeLang + "/players_goal/p_" + idStr +
-                             "_goal.wav",
+      if (LoadSingleFile(ResolveAudioAssetPath("media/sounds/commentary/" + activeLang +
+                                               "/players_goal/p_" + idStr + "_goal"),
                          "commentary_player_goal_" + idStr, c)) {
         playerGoalClips.emplace(pid, c);
+        loadedPlayerGoalIds.insert(pid);
       }
     }
   }
+}
+
+void MatchCommentary::ReloadLazyWebClips() {
+#ifdef __EMSCRIPTEN__
+  if (!scene3D || activeLang == "off")
+    return;
+  // Re-try event clips not yet populated in their bucket
+  for (const auto& item : queuedEventClips) {
+    const std::string relPath =
+        ResolveAudioAssetPath("media/sounds/commentary/" + activeLang + "/" + item.second);
+    if (!std::filesystem::exists(relPath))
+      continue;
+    const std::string objName = "commentary_" + activeLang + "_" + item.second;
+    auto& bucket = clips[static_cast<size_t>(item.first)];
+    bool already = false;
+    for (const auto& existing : bucket) {
+      if (existing.sound && existing.sound->GetName() == objName) {
+        already = true;
+        break;
+      }
+    }
+    if (!already) {
+      Clip c;
+      if (LoadSingleFile(relPath, objName, c)) {
+        bucket.push_back(c);
+      }
+    }
+  }
+  LoadPlayerClips(cachedHomeTeam);
+  LoadPlayerClips(cachedAwayTeam);
+#endif
 }
 
 void MatchCommentary::Trigger(CommentaryEvent event, unsigned long now_ms, const Vector3& listenerPos) {
@@ -368,6 +463,16 @@ void MatchCommentary::Trigger(CommentaryEvent event, unsigned long now_ms, const
 }
 
 void MatchCommentary::Process(unsigned long now_ms, const Vector3& listenerPos) {
+#ifdef __EMSCRIPTEN__
+  if (activeLang != "off" && now_ms >= lastLazyPoll_ms + 400) {
+    lastLazyPoll_ms = now_ms;
+    const unsigned long curGen = GetWebAudioReadyGeneration();
+    if (curGen != lastWebAudioGen) {
+      lastWebAudioGen = curGen;
+      ReloadLazyWebClips();
+    }
+  }
+#endif
   if (pendingFollowUpEvent == CommentaryEvent::Count)
     return;
   if (now_ms >= pendingFollowUpTime_ms) {

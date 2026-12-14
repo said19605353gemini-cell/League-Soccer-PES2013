@@ -126,7 +126,6 @@ void Run() {
 }
 
 Scheduler* GetScheduler() {
-  assert(scheduler);
   return scheduler;
 }
 

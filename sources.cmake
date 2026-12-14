@@ -83,6 +83,7 @@ set(SYSTEMS_GRAPHICS_RESOURCES_HEADERS
 set(SYSTEMS_GRAPHICS_RENDERING_HEADERS
         src/systems/graphics/rendering/interface_renderer3d.hpp
         src/systems/graphics/rendering/sokol_renderer3d.hpp
+        src/systems/graphics/rendering/sokol_metal_bridge.hpp
         src/systems/graphics/rendering/r3d_messages.hpp
         )
 
@@ -98,6 +99,7 @@ set(SYSTEMS_GRAPHICS_SOURCES
         src/systems/graphics/resources/texture.cpp
         src/systems/graphics/rendering/r3d_messages.cpp
         src/systems/graphics/rendering/sokol_renderer3d.cpp
+        $<$<BOOL:${APPLE}>:src/systems/graphics/rendering/sokol_metal_bridge.mm>
         src/systems/graphics/graphics_system.cpp
         )
 
@@ -133,6 +135,7 @@ set(SYSTEMS_AUDIO_HEADERS
         src/systems/audio/audio_object.hpp
         src/systems/audio/audio_scene.hpp
         src/systems/audio/audio_system.hpp
+        src/systems/audio/web_audio_lazy.hpp
         )
 
 set(SYSTEMS_AUDIO_RESOURCES_HEADERS
@@ -154,6 +157,7 @@ set(SYSTEMS_AUDIO_SOURCES
         src/systems/audio/rendering/null_audio_renderer.cpp
         src/systems/audio/rendering/audio_messages.cpp
         src/systems/audio/audio_object.cpp
+        src/systems/audio/web_audio_lazy.cpp
         )
 
 list(APPEND SYSTEMS_AUDIO_RENDERING_HEADERS

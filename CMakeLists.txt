@@ -6,8 +6,8 @@ endif()
 set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
-set(VERSION_MINOR 7)
-set(VERSION_PATCH 1)
+set(VERSION_MINOR 8)
+set(VERSION_PATCH 0)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMakeModules")
@@ -189,10 +189,11 @@ endif()
 
 # Find required modern libraries
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  if(EMSCRIPTEN)
+  if(EMSCRIPTEN OR IOS)
     set(GF_GLAD_TARGET "")
     set(GLAD_INCLUDE_DIR "")
     set(GF_OPENGL_TARGET "")
+    set(_GF_NEEDS_GLAD OFF)
     include(FetchContent)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -208,7 +209,11 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
     set(SDL3_INCLUDE_DIR "${sdl3_SOURCE_DIR}/include")
   else()
-    if(NOT ANDROID)
+    set(_GF_NEEDS_GLAD OFF)
+    if(UNIX AND NOT APPLE AND NOT ANDROID)
+      set(_GF_NEEDS_GLAD ON)
+    endif()
+    if(_GF_NEEDS_GLAD)
       find_package(OpenGL REQUIRED)
       find_package(glad CONFIG REQUIRED)
       gf_pick_target(GF_GLAD_TARGET glad::glad)
@@ -220,12 +225,14 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
     if(ANDROID)
       set(GF_OPENGL_TARGET GLESv3)
-    elseif(TARGET OpenGL::GL)
+    elseif(_GF_NEEDS_GLAD AND TARGET OpenGL::GL)
       gf_pick_target(GF_OPENGL_TARGET OpenGL::GL)
+    else()
+      set(GF_OPENGL_TARGET "")
     endif()
   endif()
 
-  if(EMSCRIPTEN)
+  if(EMSCRIPTEN OR IOS)
     set(STB_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/third_party/include")
     set(MINIAUDIO_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/third_party/include")
     set(SOKOL_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/third_party/include")
@@ -251,7 +258,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     if(NOT SDL3_INCLUDE_DIR)
       find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h)
     endif()
-    if(NOT ANDROID)
+    if(_GF_NEEDS_GLAD)
       if(NOT GLAD_INCLUDE_DIR)
         unset(GLAD_INCLUDE_DIR CACHE)
       endif()
@@ -291,7 +298,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(NOT SDL3_INCLUDE_DIR)
     message(FATAL_ERROR "Could not locate SDL3/SDL.h.")
   endif()
-  if(NOT ANDROID AND NOT EMSCRIPTEN AND NOT GLAD_INCLUDE_DIR)
+  if(_GF_NEEDS_GLAD AND NOT GLAD_INCLUDE_DIR)
     message(FATAL_ERROR "Could not locate glad/glad.h.")
   endif()
   if(NOT STB_INCLUDE_DIR)
@@ -365,7 +372,7 @@ endif()
 add_library(onlinelib STATIC
   ${ONLINE_SOURCES}
   ${ONLINE_HEADERS}
-  $<$<PLATFORM_ID:Darwin>:src/online/http_apple.mm>
+  $<$<BOOL:${APPLE}>:src/online/http_apple.mm>
 )
 target_include_directories(onlinelib PUBLIC
   ${PROJECT_SOURCE_DIR}/src
@@ -396,7 +403,7 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
 endif()
 
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  if(ANDROID OR EMSCRIPTEN)
+  if(ANDROID OR EMSCRIPTEN OR IOS)
     add_compile_definitions(GF_USE_MINIAUDIO=1)
   else()
     add_compile_definitions(GF_USE_MINIAUDIO=1 SDL_MAIN_HANDLED)
@@ -486,9 +493,46 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
 
   set(LIBRARIES gamelib hidlib menulib datalib leaguelib onlinelib blunted2
      SQLite::SQLite3 gf_miniz ${GF_SDL3_TARGET} ${GF_GLAD_TARGET})
+  if(WIN32)
+    list(APPEND LIBRARIES d3d11 dxgi d3dcompiler)
+  elseif(IOS)
+    list(APPEND LIBRARIES
+      "-framework Metal"
+      "-framework QuartzCore"
+      "-framework UIKit"
+      "-framework Foundation"
+      "-framework AudioToolbox"
+      "-framework AVFoundation"
+      "-framework CoreAudio"
+      "-framework CoreHaptics"
+      "-framework GameController"
+      "-framework CoreGraphics"
+      "-framework CoreMotion"
+      "-framework Security"
+      "-framework CoreFoundation"
+    )
+  elseif(APPLE)
+    list(APPEND LIBRARIES "-framework Metal" "-framework QuartzCore")
+  endif()
+  if(ANDROID)
+    find_library(GF_ICONV_LIB NAMES iconv
+      PATHS
+        "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/lib"
+        "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/lib"
+      NO_CMAKE_FIND_ROOT_PATH
+    )
+    if(GF_ICONV_LIB)
+      list(APPEND LIBRARIES ${GF_ICONV_LIB})
+    else()
+      find_package(Iconv QUIET)
+      if(TARGET Iconv::Iconv)
+        list(APPEND LIBRARIES Iconv::Iconv)
+      endif()
+    endif()
+  endif()
   if(GF_OPENGL_TARGET)
     list(APPEND LIBRARIES ${GF_OPENGL_TARGET})
-  elseif(OPENGL_LIBRARIES)
+  elseif(_GF_NEEDS_GLAD AND OPENGL_LIBRARIES)
     list(APPEND LIBRARIES ${OPENGL_LIBRARIES})
   endif()
   if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
@@ -507,6 +551,11 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     if(MSVC)
       target_link_options(gameplayfootball PRIVATE "/ENTRY:mainCRTStartup")
     endif()
+  elseif(IOS)
+    add_executable(gameplayfootball MACOSX_BUNDLE ${CORE_SOURCES} ${CORE_HEADERS})
+    set_target_properties(gameplayfootball PROPERTIES
+      MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/ios/Info.plist.in"
+    )
   else()
     add_executable(gameplayfootball ${CORE_SOURCES} ${CORE_HEADERS})
   endif()
@@ -544,7 +593,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       "-sFETCH=1"
       "-sLZ4=1"
       "-sEXPORTED_RUNTIME_METHODS=[\"ccall\",\"cwrap\",\"UTF8ToString\",\"stringToUTF8\",\"lengthBytesUTF8\",\"HEAPU8\"]"
-      "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\",\"_gf_ws_on_open\",\"_gf_ws_on_close\",\"_gf_ws_on_message\"]"
+      "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\",\"_gf_ws_on_open\",\"_gf_ws_on_close\",\"_gf_ws_on_message\",\"_gf_on_web_audio_fetched\"]"
       "-lidbfs.js"
     )
     if(GAMEPLAYFOOTBALL_WEB_ASSETS_DIR AND EXISTS "${GAMEPLAYFOOTBALL_WEB_ASSETS_DIR}")

@@ -1,82 +1,88 @@
-# ⚽ League-Soccer — PES 2013 Edition (`v0.7.1`)
+# ⚽ League-Soccer — PES 2013 Edition (`v0.8.0`)
 
-[![Deploy Playable Web Site](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/pages.yml/badge.svg)](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/pages.yml)
+[![Deploy Playable Web Site](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/pages.yml/badge.svg)](https://github.com/said19605353gemini-cell.github.io/League-Soccer-PES2013/actions/workflows/pages.yml)
+[![Cross-Platform Release Builds](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/release.yml/badge.svg)](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/release.yml)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)](CMakeLists.txt)
 [![CMake](https://img.shields.io/badge/CMake-3.14%2B-blue)](CMakeLists.txt)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20WebAssembly-success)](https://said19605353gemini-cell.github.io/League-Soccer-PES2013/)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20D3D11%20%7C%20macOS%20Metal%20%7C%20iOS%20Metal%20%7C%20Linux%20GL3%20%7C%20Android%20GLES3%20%7C%20WebGL2-success)](https://said19605353gemini-cell.github.io/League-Soccer-PES2013/)
 
-> ### 🌐 Siteden Hemen Oyna / Play Directly in Browser
+> ### 🌐 Siteden Hemen Oyna / Play Live in Browser
 >
 > | Mod / Mode | Bağlantı / Link | Açıklama / Description |
 > |---|---|---|
-> | **🎮 3D WebAssembly (Tam Oyun)** | **[▶️ Tarayıcıdan Oyna / Play 3D Now](https://said19605353gemini-cell.github.io/League-Soccer-PES2013/)** | Gerçek C++20 / SDL3 / sokol_gfx WebGL2 3D maç motoru, 280 takım, 18 stadyum ve Cross-Play online odalar |
-> | **📦 Masaüstü & Mobil Sürümler** | **[GitHub Releases](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases)** | Windows (`x64`/`x86` `/MT`), Linux, macOS ve Android (`.apk`) derlemeleri |
+> | **🎮 3D WebAssembly (Tarayıcıdan Oyna)** | **[▶️ Hemen Oyna / Play 3D Now](https://said19605353gemini-cell.github.io/League-Soccer-PES2013/)** | Hafifletilmiş BasisLZ `.ktx2` paket + maç anında indirilen spiker/tezahürat sesleri (`WebGL2` + `WebRTC` Cross-Play) |
+> | **📦 İndirilebilir Sürümler (`v0.8.0`)** | **[GitHub Releases](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases)** | Windows (`x64`/`x86` `D3D11`), macOS (`arm64` `Metal`), iOS (`arm64` `.ipa`), Linux (`x64`), Android (`arm64` `.apk`), Web bundle |
 
 ---
 
-## 🇹🇷 Türkçe Tanıtım
+## 🇹🇷 Türkçe Yenilikler ve Özellikler (`v0.8.0`)
 
-**League-Soccer (PES 2013 Edition)**, [GameplayFootball](https://github.com/BazkieBumpercar/GameplayFootball) ve [Google Research Football](https://github.com/google-research/football) tabanı üzerine sıfırdan modernize edilmiş, **tamamen açık kaynaklı**, çapraz platform (PC, macOS, Linux, Android, WebAssembly) 3D futbol oyunudur.
+**League-Soccer (PES 2013 Edition)**, [GameplayFootball](https://github.com/BazkieBumpercar/GameplayFootball) ve [Google Research Football](https://github.com/google-research/football) tabanı üzerine sıfırdan modernize edilmiş, **tamamen açık kaynaklı**, çapraz platform (Windows, macOS, iOS, Linux, Android, WebAssembly) 3D futbol oyunudur.
 
-### Öne Çıkan Özellikler
-- **🏆 Dev Kadro & Gerçek Logolar (`v0.7.1`):** 15 lig, **280 kulüp & milli takım** ve **5.040 oyuncu** — **280/280 gerçek kulüp/milli takım amblemi**, formalar üzerinde kulüp armaları ve güncel **FC 27 reyting kalibrasyonu**.
-- **🏟️ 18 İkonik Stadyum:** Atatürk Olimpiyat, Ülker Stadyumu, RAMS Park, Tüpraş Stadyumu, Papara Park, Santiago Bernabéu, Spotify Camp Nou, Metropolitano, Old Trafford, Anfield, Etihad, Emirates, Allianz Arena, Signal Iduna Park, San Siro, Parc des Princes, Champions Arena ve Antrenman Sahası (ev sahibi takıma göre otomatik stadyum seçimi + gece/gündüz/gün batımı ve hava durumu).
-- **🎬 Sinematik PES 2013 Oynanışı:** Kale içine yönelen sert şutlarda anlık kamera takibi ve kaleci kurtarışına uzanan film tadında ağır çekim (`slow-motion`), `C` / `R2` ile plase şut, gerçekçi kale ağı fiziği, canlı taraftar tezahüratları ve İngilizce maç spikeri.
-- **🌐 Cross-Platform Online Maç (PC / Android / Web):** Firebase RTDB üyelik, misafir girişi, `LS-XXXXXX` oda kodu/şifre paylaşımı ve **WebRTC DataChannel** (`libdatachannel` ↔ tarayıcı `RTCDataChannel`) ile platformlar arası 1v1 eş zamanlı maç.
-- **🗣️ 6 Dil + İlk Açılış Seçimi:** Türkçe, İngilizce, Almanca, İspanyolca, Fransızca ve Portekizce (`data/locale/*.ini` üzerinde 1.348 tam anahtar). İlk açılışta bir kez dil sorar ve kaydeder.
-- **⚙️ Modern Çapraz Platform Motoru (C++20):** Boost yerine standart C++20 (`std::`), SDL3, **sokol_gfx** (`GLCore 3.3` / `GLES 3.0` / `WebGL2`, çoklu backend `sokol_shaders.h`), **miniaudio**, saf tek dosya **SQLite3** amalgamasyonu, sıfır harici `zlib` (**miniz 3.1.2**), **basisu_transcoder + zstd** KTX2 mipmap dokular, gömülü `data/certs/cacert.pem` ile Android TLS ve `minSdk 24` (Android 7.0+) uyumluluğu. Eski OpenAL, OpenGL3D, EOS SDK ve global `<windows.h>` bağımlılıkları tamamen temizlendi.
+### `v0.8.0` Yenilikleri
+- **🎙️ Sıfırdan 4 Dev Kulübe Özel İngilizce Spiker & Yorumcu İkilisi:** Eski spiker dosyaları tamamen kaldırıldı. **Fenerbahçe, Real Madrid, FC Barcelona ve Galatasaray** kadrolarındaki 72 oyuncunun bireysel isim seslendirmeleri, gol anonsları, kulübe özel atmosfer replikleri ve yorumcu tepkileri sıfırdan üretildi (sadece İngilizce anlatım).
+- **🥅 Gerçekçi Örgülü Takım Renkli Kale Ağları:** Düz beyaz yüzey yerine `discard` derinlik kesimli gerçekçi baklava/ip örgülü 3D ağ dokusu ve ev/deplasman takım renkli şeritler.
+- **🎬 Şuta Özel Ağır Çekim & Kale Odaklı Kamera (30 FPS Limiti Yok):**
+  - Ağır çekim yalnızca kaleye yakın tehlikeli şutlarda ve şut kurtarışlarında tetiklenir; ara pas, geri pas veya kalecinin rahatça tuttuğu toplarda devreye girmez.
+  - Ağır çekim sırasında yapay `30 FPS` kare sınırı kaldırıldı; tam akıcı render hızında çalışır.
+  - Top kaleye giderken kamera **kale + kaleci + topu ekranın merkezine** alır; kale köşede kalmaz.
+  - Uzun ara pas (`Long Pass`) mesafe taşması düzeltildi — top artık forvetin çok uzağına değil tam koşu yolunun bir adım önüne düşer.
+  - Saha ortasındaki debug çubuk (`pilon`) tamamen kaldırıldı.
+- **⚡ Yerel Grafik Motorları & Hafif Web Sürümü:**
+  - Windows: Yerel **Direct3D 11 (`SOKOL_D3D11`)** (VMware / eski Intel GPU'lar için otomatik WARP desteği, GLAD yok).
+  - macOS & iOS: Yerel **Apple Metal (`SOKOL_METAL`)**.
+  - Linux: **OpenGL 3.3 Core** | Android & Web: **OpenGL ES 3.0 / WebGL 2**.
+  - WebAssembly başlangıç boyutu **BasisLZ `.ktx2`** doku sıkıştırma + maç başında isteğe bağlı indirilen (`lazy-load`) spiker/marş/gol müzikleriyle küçültüldü.
+- **📱 Çentikli / `20:9` Mobil Kontroller, Oyun Kolu Otomatik Gizleme & iOS Desteği:** Android & iOS çentik (`SafeArea`) / `20:9` ekran ölçeklemesi, Bluetooth/USB kol bağlanınca dokunmatik tuşların otomatik gizlenmesi ve iOS `.ipa` derleme desteği.
 
 ---
 
-## 🇬🇧 English Overview
+## 🇬🇧 English Overview (`v0.8.0`)
 
-**League-Soccer (PES 2013 Edition)** is an open-source, cross-platform 3D football (soccer) game rebuilt from the archaeology of [GameplayFootball](https://github.com/BazkieBumpercar/GameplayFootball) and [Google Research Football](https://github.com/google-research/football), modernized to C++20 + SDL3 + `sokol_gfx` + `miniaudio` + WebRTC + Emscripten WebAssembly.
+**League-Soccer (PES 2013 Edition)** is an open-source, cross-platform C++20 3D football engine built with SDL3, `sokol_gfx`, `miniaudio`, SQLite3, WebRTC, and Emscripten WebAssembly.
 
-### Highlights
-- **🌐 Playable Directly on the Web:** Runs natively in your browser via Emscripten (`pthreads` + WebGL2 + WebAssembly) with a built-in `coi-serviceworker.js` and IndexedDB/localStorage persistence.
-- **⚽ 280 Clubs & National Teams / FC 27 Ratings:** 15 leagues, 5,040 players calibrated to authentic FC 27 ratings, 280/280 official crests & competition logos (`.ktx2` mipmap chains), plus club crests rendered onto kits.
-- **🏟️ 18 Iconic Club Stadiums:** Automatic home-club stadium pre-selection across Turkish Süper Lig & European giants, dynamic day/sunset/night lighting, wet pitch reflections, and colored goal nets.
-- **🎬 PES 2013 Match Feel & AI:** Cinematic shot & goalkeeper-save slow-motion camera, finesse shots (`C` / `RT` / `R2`), zone pressure & counter-attack tactics, 8 selectable PES 2013 camera angles, and English commentary.
-- **🤝 True Cross-Play (PC / Android / Browser):** Firebase Signaling + WebRTC `RTCDataChannel` P2P rooms (`LS-XXXXXX` room keys, password protection, guest & registered accounts) across native (`libdatachannel` + `libcurl`) and WebAssembly (`emscripten_fetch` + browser `RTCPeerConnection`).
-- **🌍 6 Languages:** English, Turkish, German, Spanish, French, and Portuguese — prompted once on first launch and persisted to `football.config`.
+### What's New in `v0.8.0`
+- **🎙️ Fresh English-Only Broadcast Commentary (4 Featured Clubs):** Built from scratch with dual voices (Play-by-Play + Match Analyst), featuring dedicated match calls and individual player/goal voiceovers for **Fenerbahçe, Real Madrid, FC Barcelona, and Galatasaray** (72 squad players).
+- **🥅 Woven 3D Team-Colored Goal Nets:** Custom alpha-discard woven cord net mesh in GLSL, HLSL5, and Metal Shading Language with dynamic home/away club colors.
+- **🎬 Shot-Only Slow-Motion, Centered Goal Framing & Tightened Through-Balls:**
+  - Shot slow-motion triggers strictly on dangerous goal-bound shots and shot saves (never on passes or routine keeper pickups), with **no 30 FPS framerate cap**.
+  - Camera smoothly frames the **goal, goalkeeper, and ball front-and-center** instead of pinning the goal into screen corners.
+  - Long through-balls drop cleanly in front of attacking runs, and the center-pitch debug pole (`pilon`) is completely removed.
+- **⚡ Native D3D11 & Metal Backends + Compact WebAssembly:**
+  - Windows runs native **Direct3D 11 (`SOKOL_D3D11`)**; macOS and iOS run native **Metal (`SOKOL_METAL`)**; Linux runs **OpenGL 3.3 Core**; Android & Browser run **GLES 3.0 / WebGL 2**.
+  - WebAssembly startup size is dramatically reduced via **BasisLZ `.ktx2` supercompression** and **on-demand HTTP lazy-loading** for match commentary, team chants, and goal music.
+- **📱 Notched / `20:9` Mobile HUD + Gamepad Auto-Hide + iOS Support:** Safe-area-aware responsive touch controls that automatically hide whenever a physical Bluetooth/USB gamepad connects, plus full **iOS (`TARGET_OS_IOS` / Metal)** support and `libiconv` Android linking.
 
 ---
 
 ## 🎮 Kontroller / Controls
 
-| Eylem (Hücum / Savunma) / Action | Klavye / Keyboard | Gamepad (Xbox / PS) |
+| Eylem / Action | Klavye / Keyboard | Gamepad (Xbox / PS) |
 |---|---|---|
-| Hareket / Move & Aim | Yön Tuşları (Arrow Keys) | Left Stick / D-Pad |
+| Hareket / Move & Aim | Arrow Keys | Left Stick / D-Pad |
 | Kısa Pas / Pres (`Short Pass / Press`) | **S** | **A** / ✕ |
-| Havadan Pas, Orta / Kayma (`Cross / Slide Tackle`) | **A** | **B** / ○ |
-| Ara Pas / Kaleci Çıkışı (`Through Pass / GK Rush`) | **W** | **Y** / △ |
+| Havadan Pas, Orta / Kayma (`Cross / Slide`) | **A** | **B** / ○ |
+| Ara Pas / Kaleci Çıkışı (`Through / GK Rush`) | **W** | **Y** / △ |
 | Şut / Top Kapma (`Shoot / Tackle`) | **D** | **X** / □ |
 | Oyuncu Değiştir (`Switch Player`) | **Q** | **LB** / L1 |
 | Hızlı Koşu (`Sprint`) | **E** | **RB** / R1 |
-| Plase / İnce Kontrol (`Finesse / Close Control`) | **C** | **RT** / R2 |
+| Plase / İnce Kontrol (`Finesse`) | **C** | **RT** / R2 |
 | Plase Şut (`Finesse Shot`) | **C + D** | **RT + X** / **R2 + □** |
-| Duraklat / Geri (`Pause / Back`) | **Escape** | **Start** |
-| Maç İstatistikleri (`Stats Overlay`) | **Tab** | — |
-
-> Klavye, kol, grafik, ses, maç ve mod seçici ayarlarının tamamı doğrudan oyun içindeki **Sistem Ayarları / Settings** menüsünden özelleştirilebilir (`PES` ve `FIFA` düzeni desteklenir).
+| Duraklat / İstatistik (`Pause / Stats`) | **Esc** / **Tab** | **Start** |
 
 ---
 
-## 🧱 Cross-Platform Architecture Notes
+## 🧱 Cross-Platform Architecture (`v0.8.0`)
 
-| Platform | Renderer Backend | Audio | Networking / HTTP / P2P | SSL / Persistence |
+| Platform | `sokol_gfx` Backend | Shaders | Networking / P2P | Audio & Assets |
 |---|---|---|---|---|
-| **Windows (`x64`/`x86` `/MT`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `WinHTTP` + `libdatachannel` (`rtc::WebSocket`) | Native Windows TLS |
-| **macOS (`arm64`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `NSURLSession` + `libdatachannel` | Native Apple TLS |
-| **Linux (`x64`)** | `sokol_gfx` (`SOKOL_GLCORE33` via GLAD) | `miniaudio` | `libcurl` + `libdatachannel` | System CA bundle |
-| **Android (`arm64-v8a`, `minSdk 24+`)** | `sokol_gfx` (`SOKOL_GLES3` via GLESv3) | `miniaudio` (AAudio/OpenSL) | Android JNI `HttpURLConnection` + `libdatachannel` (**MbedTLS**) | Android System TLS + bundled `cacert.pem` |
-| **WebAssembly (Browser)** | `sokol_gfx` (`SOKOL_GLES3` / WebGL2) | `miniaudio` (WebAudio) | `emscripten_fetch` + JS `RTCDataChannel` + JS `WebSocket` ([`cloudflare-worker/`](cloudflare-worker/)) | Browser TLS + `IDBFS` / `localStorage` |
-
-> **Developer Notes:**
-> - **Cloudflare Workers WebSocket Signaling & Mobile TURN:** [`cloudflare-worker/`](cloudflare-worker/) + [`WsSignalingClient`](src/online/ws_signaling.hpp) provide low-latency WebSocket room signaling (`LobbyDirectory` + `MatchRoom` Durable Objects) and Cloudflare Realtime TURN relays on 4G/5G CGNAT networks.
-> - **Vendored SDKs & BasisU KTX2:** Pure single-file `sqlite3`, `miniz` (`3.1.2`, zero external `zlib`), `stb_*`, `miniaudio`, `sokol_gfx`, and `basisu_transcoder` + `zstd` live directly under `third_party/`, so [`vcpkg.json`](vcpkg.json) only pulls platform-native dependencies (`!wasm32` / `curl` on Linux only). Legacy OpenAL, legacy `OpenGLRenderer3D`, Windows-only EOS SDK headers, and global `<windows.h>` includes are completely removed. [`src/loaders/ktx2loader.cpp`](src/loaders/ktx2loader.cpp) decodes both `miniz`/zlib RGB/RGBA `.ktx2` mip chains and BasisU ETC1S/UASTC/Zstd `.ktx2` textures.
-> - **Multi-Backend `sokol-shdc` Shaders:** Unified `@vs`/`@fs`/`@program` shader source in [`shaders/sokol_shaders.glsl`](shaders/sokol_shaders.glsl) compiles cleanly via `sokol-shdc` to [`sokol_shaders.h`](src/systems/graphics/rendering/sokol_shaders.h) (`glsl410`, `glsl300es`, `hlsl5` D3D11, and `metal_macos` Metal).
+| **Windows (`x64`/`x86` `/MT`)** | **Direct3D 11** (`Hardware` + `WARP`) | `HLSL5` | `WinHTTP` + `libdatachannel` | `miniaudio` + `BasisU`/`Zlib` `.ktx2` |
+| **macOS (`arm64`)** | **Apple Metal** (`CAMetalLayer`) | `MSL` | `NSURLSession` + `libdatachannel` | `miniaudio` + `.ktx2` |
+| **iOS (`arm64`, iOS 15+)** | **Apple Metal** (`CAMetalLayer`) | `MSL` | `NSURLSession` + `libdatachannel` (`MbedTLS`) | `miniaudio` + safe-area touch + controller auto-hide |
+| **Linux (`x64`)** | **OpenGL 3.3 Core** (GLAD) | `GLSL 330` | `libcurl` + `libdatachannel` | `miniaudio` + `.ktx2` |
+| **Android (`arm64-v8a`, `minSdk 24+`)** | **OpenGL ES 3.0** | `GLSL 300 es` | JNI HTTPS + `libdatachannel` (`MbedTLS`) | `miniaudio` + `libiconv` + `cacert.pem` |
+| **WebAssembly (Browser)** | **WebGL 2** | `GLSL 300 es` | `emscripten_fetch` + JS `RTCDataChannel` | **BasisLZ `.ktx2`** + **lazy HTTP audio** (`audio/`) |
 
 ---
 
@@ -87,56 +93,45 @@ git clone https://github.com/said19605353gemini-cell/League-Soccer-PES2013.git
 cd League-Soccer-PES2013
 ```
 
-### Windows (MSVC 2022 Static `/MT`)
+### Windows (MSVC 2022 Static `/MT`, D3D11)
 ```powershell
 cmake -S . -B build-win-mt `
   -G "Visual Studio 17 2022" -A x64 `
   -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
   -DVCPKG_TARGET_TRIPLET=x64-windows-static `
   -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
+  -DGAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL=OFF `
   -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
   -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
   -DGAMEPLAYFOOTBALL_USE_CURL=OFF
-cmake --build build-win-mt --config Release --parallel 4
+cmake --build build-win-mt --config Release --target gameplayfootball --parallel 4
 ```
 
-### WebAssembly (Emscripten)
+### WebAssembly (Emscripten + Compact BasisLZ Assets)
 ```bash
-python3 tools/stage_web_assets.py --out build-web/staged_assets
+python3 tools/stage_web_assets.py --out build-web/web_assets --lazy-audio-out build-web/web_lazy_audio
 emcmake cmake -S . -B build-web -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON \
-  -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-web/staged_assets"
+  -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-web/web_assets"
 cmake --build build-web --target gameplayfootball
 ```
 
-### Android (`arm64-v8a`, `minSdk 24`, NDK r27)
+### Android (`arm64-v8a`, `minSdk 24`, NDK r27) & iOS (`arm64`, Xcode)
 ```bash
-cd android
-./gradlew assembleRelease
-```
+# Android
+cd android && ./gradlew assembleDebug
 
-### Linux / macOS
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-```
-
----
-
-## 🧪 Testler / Testing
-
-362 birim ve entegrasyon testi (matematik, top fiziği, veritabanı bütünlüğü, çeviri anahtarları, KTX2/BasisU yükleyici, online paket/WebRTC/WebSocket döngüsü, maç simülasyonu):
-
-```powershell
-ctest --test-dir build-win-mt -C Release -E UserDataTest --output-on-failure
+# iOS (macOS + Xcode)
+cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DGAMEPLAYFOOTBALL_USE_MBEDTLS=ON -DGAMEPLAYFOOTBALL_USE_CURL=OFF -DBUILD_TESTING=OFF
+cmake --build build-ios --config Release --target gameplayfootball -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO
 ```
 
 ---
 
 ## 📄 Acknowledgements & License
-
 - **[Bastiaan Konings Schuiling](http://www.properlydecent.com/)** — Original author of GameplayFootball.
-- **[Google Brain / Google Research Football](https://github.com/google-research/football)** — Upstream library & RL physics modernizations.
+- **[Google Brain / Google Research Football](https://github.com/google-research/football)** — Upstream RL physics & engine work.
 - **[awest813/League-Soccer](https://github.com/awest813/League-Soccer)** — CMake, career/league systems, and Google Test suites.
 - Licensed under the **[Apache License 2.0](LICENSE)**.

@@ -888,7 +888,9 @@ void Humanoid::Process() {
                  reactionDifficulty, catchEase);
 
         if (canRetain) {
-          match->ExtendShotDramaForSave(team->GetID(), spatialState.position, true);
+          if (relSpeed >= 14.5f && match->IsRecentShotThreat()) {
+            match->ExtendShotDramaForSave(team->GetID(), spatialState.position, true);
+          }
           if (hasRetainAnim) {
             match->SetBallRetainer(CastPlayer());
           } else {
@@ -897,7 +899,9 @@ void Humanoid::Process() {
           match->TriggerCommentary(CommentaryEvent::Save);
           team->SetLastTouchPlayer(CastPlayer(), e_TouchType_Intentional_Nonkicked);
         } else {
-          match->ExtendShotDramaForSave(team->GetID(), spatialState.position, false);
+          if (relSpeed >= 14.5f && match->IsRecentShotThreat()) {
+            match->ExtendShotDramaForSave(team->GetID(), spatialState.position, false);
+          }
           Vector3 currentBallMovement = match->GetBall()->GetMovement().Get2D();
           const float inSpeed = currentBallMovement.GetLength();
           Vector3 playerMovement = spatialState.movement;

@@ -149,6 +149,12 @@ public:
   void TriggerPlayerCommentary(Player* player, bool isGoal = false);
   void TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, float shotSpeed);
   void ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, bool caught);
+  bool IsShotDramaActive() const { return shotDramaTimer_ms > 0; }
+  bool IsRecentShotThreat() const {
+    return shotDramaTimer_ms > 0 ||
+           (recentShotActive && lastShotTriggerTime_ms > 0 && actualTime_ms >= lastShotTriggerTime_ms &&
+            (actualTime_ms - lastShotTriggerTime_ms) <= 2200);
+  }
   void ClearShotDrama();
   int GetScore(int teamID) { return matchData->GetGoalCount(teamID); }
   Ball* GetBall() { return ball.get(); }
@@ -485,6 +491,10 @@ protected:
   boost::intrusive_ptr<Sound> crowd02;
   boost::intrusive_ptr<Sound> chantSounds[3];
   boost::intrusive_ptr<Sound> goalMusic[2];
+  std::vector<std::string> lazyChantPaths;
+  std::string lazyGoalMusicPaths[2];
+  unsigned long matchLastWebAudioGen = 0;
+  unsigned long matchLazyPoll_ms = 0;
   MatchCommentary commentary;
   int activeChantIndex = -1;
   bool chantBurstActive = false;
@@ -544,6 +554,7 @@ protected:
   float possessionChangeX = 0.0f;
   bool recentShotActive = false;
   unsigned long lastShotTime_ms = 0;
+  unsigned long lastShotTriggerTime_ms = 0;
   int lastShotTeamID = -1;
 };
 

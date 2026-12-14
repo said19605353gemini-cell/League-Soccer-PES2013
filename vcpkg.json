@@ -1,6 +1,6 @@
 {
   "name": "gameplayfootball",
-  "version-string": "0.7.0",
+  "version-string": "0.8.0",
   "description": "League-Soccer / Gameplay Football cross-platform dependencies (vcpkg)",
   "dependencies": [
     "sdl3",
@@ -13,8 +13,12 @@
       "platform": "linux"
     },
     {
+      "name": "libiconv",
+      "platform": "android"
+    },
+    {
       "name": "glad",
-      "platform": "!android & !wasm32",
+      "platform": "linux",
       "features": [ "gl-api-33", "extensions" ]
     }
   ]

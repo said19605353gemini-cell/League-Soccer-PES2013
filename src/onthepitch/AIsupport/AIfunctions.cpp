@@ -1433,7 +1433,8 @@ void AI_GetPass(Player* player, e_FunctionType passType, const Vector3& inputDir
     float targetDistance = autoTargetRel.GetLength() * adaptedAutoDirectionBias +
                            manualTargetRel.GetLength() * (1.0f - adaptedAutoDirectionBias);
     const int attackSide = -player->GetTeam()->GetSide();
-    offset = Vector3(static_cast<float>(attackSide) * targetDistance * 0.26f, 0, 0);
+    const float forwardLead = clamp(targetDistance * 0.08f, 0.9f, 3.2f);
+    offset = Vector3(static_cast<float>(attackSide) * forwardLead, 0, 0);
     // Steer long through-ball slightly ahead & away from the closest marking defender
     // so the forward can step across in front of the center-back to collect it.
     if (bestTargetPlayer && bestTargetPlayer != player && player->GetTeam()->GetMatch()) {
@@ -1444,15 +1445,22 @@ void AI_GetPass(Player* player, e_FunctionType passType, const Vector3& inputDir
         if (marker) {
           Vector3 awayFromMarker = (autoTarget - marker->GetPosition()).Get2D();
           const float markerDist = awayFromMarker.GetLength();
-          if (markerDist < 6.5f) {
+          if (markerDist < 5.5f) {
             const Vector3 lat = Vector3(0.0f,
                                         (awayFromMarker.coords[1] >= 0.0f ? 1.0f : -1.0f) *
-                                            (1.2f + (6.5f - markerDist) * 0.18f),
+                                            (0.7f + (5.5f - markerDist) * 0.12f),
                                         0.0f);
-            offset += lat + Vector3(static_cast<float>(attackSide) * 1.4f, 0.0f, 0.0f);
+            offset += lat + Vector3(static_cast<float>(attackSide) * 0.45f, 0.0f, 0.0f);
           }
         }
       }
+    }
+    // Keep target comfortably inside the touchline / goal line
+    const float maxTargetX = pitchHalfW - 2.5f;
+    if (fabs((playerPos + autoTargetRel + offset).coords[0]) > maxTargetX) {
+      offset.coords[0] =
+          signSide(offset.coords[0]) *
+          std::max(0.0f, maxTargetX - fabs((playerPos + autoTargetRel).coords[0]));
     }
     autoTargetRel += offset;
     manualTargetRel += offset;

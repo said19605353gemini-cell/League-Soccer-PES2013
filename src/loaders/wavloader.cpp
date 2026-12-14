@@ -114,7 +114,7 @@ void WAVLoader::Load(const std::string& filename,
   // Decode .mp3, .ogg, .flac, or float/non-PCM .wav via miniaudio
   auto data = std::make_unique<WavData>();
   if (!DecodeWithMiniaudio(filename, *data)) {
-    Log(e_FatalError, "WAVLoader", "Load", "Could not decode audio file: " + filename);
+    Log(e_Warning, "WAVLoader", "Load", "Could not decode audio file: " + filename);
     return;
   }
   resource->GetResource()->SetData(data.release());

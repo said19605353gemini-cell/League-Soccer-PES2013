@@ -13,6 +13,12 @@ namespace blunted {
 
 struct ViewBuffer;
 struct SokolBackendState;
+#ifdef __APPLE__
+struct SokolMetalState;
+#endif
+#ifdef _WIN32
+struct SokolD3D11State;
+#endif
 
 class SokolRenderer3D : public Renderer3D {
 public:
@@ -158,6 +164,13 @@ private:
 
   SDL_Window* window = nullptr;
   SDL_GLContext context = nullptr;
+#ifdef __APPLE__
+  SokolMetalState* metalState = nullptr;
+#endif
+#ifdef _WIN32
+  SokolD3D11State* d3d11State = nullptr;
+#endif
+  bool vsyncEnabled = true;
   int context_width = 1280;
   int context_height = 720;
   int drawable_width = 1280;

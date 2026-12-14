@@ -15,6 +15,7 @@ public:
   void UpdateVisuals(bool isAcademyMode);
 
 private:
+  void ApplyResponsiveLayout();
   void PaintCircleImage(Gui2Image* img, unsigned char r, unsigned char g, unsigned char b,
                         unsigned char fillAlpha, unsigned char borderR, unsigned char borderG,
                         unsigned char borderB, unsigned char borderAlpha);
@@ -34,6 +35,7 @@ private:
   bool prevBtnState[6] = {false, false, false, false, false, false};
   float prevStickX = -99.0f;
   float prevStickY = -99.0f;
+  float prevLayoutSignature = -1.0f;
   bool prevAcademyVisible = false;
 };
 

@@ -99,11 +99,14 @@ static LONG WINAPI CustomCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
 #include <filesystem>
 #include <mutex>
 #include <thread>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
 #include <SDL3/SDL_main.h>
 #else
 #ifndef SDL_MAIN_HANDLED
@@ -567,6 +570,29 @@ static int RunGameMain(int argc, const char** argv) {
     } catch (...) {
     }
   }
+#elif defined(__APPLE__) && TARGET_OS_IOS
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+  try {
+    const char* baseRaw = SDL_GetBasePath();
+    const char* prefRaw = SDL_GetPrefPath("LeagueSoccer", "PES2013");
+    if (baseRaw && prefRaw) {
+      const std::filesystem::path resources(baseRaw);
+      const std::filesystem::path userDir(prefRaw);
+      std::string error;
+      if (PrepareUserDataDirectory(resources, userDir, &error)) {
+        std::filesystem::current_path(userDir);
+      } else {
+        std::filesystem::current_path(resources);
+      }
+    } else if (baseRaw) {
+      std::filesystem::current_path(baseRaw);
+    }
+    if (prefRaw)
+      SDL_free(const_cast<char*>(prefRaw));
+    if (baseRaw)
+      SDL_free(const_cast<char*>(baseRaw));
+  } catch (...) {
+  }
 #elif !defined(__EMSCRIPTEN__)
   if (argc > 0) {
     try {
@@ -669,82 +695,84 @@ static int RunGameMain(int argc, const char** argv) {
     threadHudThread = nullptr;
   }
 
-  // debug pilons
-  printf("[MAIN] loading pilons\n");
-  fflush(stdout);
+  // debug pilons (only allocate/load when debug visuals are actually enabled)
+  if (SuperDebug() || GetDebugMode() != e_DebugMode_Off) {
+    printf("[MAIN] loading pilons\n");
+    fflush(stdout);
 
-  boost::intrusive_ptr<Resource<GeometryData>> geometry =
-      ResourceManagerPool::GetInstance()
-          .GetManager<GeometryData>(e_ResourceType_GeometryData)
-          ->Fetch("media/objects/helpers/green.ase", true);
-  greenPilon = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("greenPilon", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(greenPilon);
-  greenPilon->SetGeometryData(geometry);
-  greenPilon->SetLocalMode(e_LocalMode_Absolute);
-  greenPilon->SetPosition(Vector3(0, 0, -10));
+    boost::intrusive_ptr<Resource<GeometryData>> geometry =
+        ResourceManagerPool::GetInstance()
+            .GetManager<GeometryData>(e_ResourceType_GeometryData)
+            ->Fetch("media/objects/helpers/green.ase", true);
+    greenPilon = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("greenPilon", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(greenPilon);
+    greenPilon->SetGeometryData(geometry);
+    greenPilon->SetLocalMode(e_LocalMode_Absolute);
+    greenPilon->SetPosition(Vector3(0, 0, -10));
 
-  geometry = ResourceManagerPool::GetInstance()
-                 .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/helpers/blue.ase", true);
-  bluePilon = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("bluePilon", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(bluePilon);
-  bluePilon->SetGeometryData(geometry);
-  bluePilon->SetLocalMode(e_LocalMode_Absolute);
-  bluePilon->SetPosition(Vector3(0, 0, -10));
+    geometry = ResourceManagerPool::GetInstance()
+                   .GetManager<GeometryData>(e_ResourceType_GeometryData)
+                   ->Fetch("media/objects/helpers/blue.ase", true);
+    bluePilon = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("bluePilon", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(bluePilon);
+    bluePilon->SetGeometryData(geometry);
+    bluePilon->SetLocalMode(e_LocalMode_Absolute);
+    bluePilon->SetPosition(Vector3(0, 0, -10));
 
-  geometry = ResourceManagerPool::GetInstance()
-                 .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/helpers/yellow.ase", true);
-  yellowPilon = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("yellowPilon", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(yellowPilon);
-  yellowPilon->SetGeometryData(geometry);
-  yellowPilon->SetLocalMode(e_LocalMode_Absolute);
-  yellowPilon->SetPosition(Vector3(0, 0, -10));
+    geometry = ResourceManagerPool::GetInstance()
+                   .GetManager<GeometryData>(e_ResourceType_GeometryData)
+                   ->Fetch("media/objects/helpers/yellow.ase", true);
+    yellowPilon = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("yellowPilon", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(yellowPilon);
+    yellowPilon->SetGeometryData(geometry);
+    yellowPilon->SetLocalMode(e_LocalMode_Absolute);
+    yellowPilon->SetPosition(Vector3(0, 0, -10));
 
-  geometry = ResourceManagerPool::GetInstance()
-                 .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/helpers/red.ase", true);
-  redPilon = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("redPilon", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(redPilon);
-  redPilon->SetGeometryData(geometry);
-  redPilon->SetLocalMode(e_LocalMode_Absolute);
-  redPilon->SetPosition(Vector3(0, 0, -10));
+    geometry = ResourceManagerPool::GetInstance()
+                   .GetManager<GeometryData>(e_ResourceType_GeometryData)
+                   ->Fetch("media/objects/helpers/red.ase", true);
+    redPilon = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("redPilon", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(redPilon);
+    redPilon->SetGeometryData(geometry);
+    redPilon->SetLocalMode(e_LocalMode_Absolute);
+    redPilon->SetPosition(Vector3(0, 0, -10));
 
-  geometry = ResourceManagerPool::GetInstance()
-                 .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/helpers/smalldebugcircle.ase", true);
-  smallDebugCircle1 = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("smallDebugCircle1", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(smallDebugCircle1);
-  smallDebugCircle1->SetGeometryData(geometry);
-  smallDebugCircle1->SetLocalMode(e_LocalMode_Absolute);
-  smallDebugCircle1->SetPosition(Vector3(0, 0, -10));
+    geometry = ResourceManagerPool::GetInstance()
+                   .GetManager<GeometryData>(e_ResourceType_GeometryData)
+                   ->Fetch("media/objects/helpers/smalldebugcircle.ase", true);
+    smallDebugCircle1 = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("smallDebugCircle1", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(smallDebugCircle1);
+    smallDebugCircle1->SetGeometryData(geometry);
+    smallDebugCircle1->SetLocalMode(e_LocalMode_Absolute);
+    smallDebugCircle1->SetPosition(Vector3(0, 0, -10));
 
-  geometry = ResourceManagerPool::GetInstance()
-                 .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/helpers/smalldebugcircle.ase", true);
-  smallDebugCircle2 = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("smallDebugCircle2", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(smallDebugCircle2);
-  smallDebugCircle2->SetGeometryData(geometry);
-  smallDebugCircle2->SetLocalMode(e_LocalMode_Absolute);
-  smallDebugCircle2->SetPosition(Vector3(0, 0, -10));
+    geometry = ResourceManagerPool::GetInstance()
+                   .GetManager<GeometryData>(e_ResourceType_GeometryData)
+                   ->Fetch("media/objects/helpers/smalldebugcircle.ase", true);
+    smallDebugCircle2 = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("smallDebugCircle2", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(smallDebugCircle2);
+    smallDebugCircle2->SetGeometryData(geometry);
+    smallDebugCircle2->SetLocalMode(e_LocalMode_Absolute);
+    smallDebugCircle2->SetPosition(Vector3(0, 0, -10));
 
-  geometry = ResourceManagerPool::GetInstance()
-                 .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/helpers/largedebugcircle.ase", true);
-  largeDebugCircle = boost::static_pointer_cast<Geometry>(
-      ObjectFactory::GetInstance().CreateObject("largeDebugCircle", e_ObjectType_Geometry));
-  scene3D->CreateSystemObjects(largeDebugCircle);
-  largeDebugCircle->SetGeometryData(geometry);
-  largeDebugCircle->SetLocalMode(e_LocalMode_Absolute);
-  largeDebugCircle->SetPosition(Vector3(0, 0, -10));
+    geometry = ResourceManagerPool::GetInstance()
+                   .GetManager<GeometryData>(e_ResourceType_GeometryData)
+                   ->Fetch("media/objects/helpers/largedebugcircle.ase", true);
+    largeDebugCircle = boost::static_pointer_cast<Geometry>(
+        ObjectFactory::GetInstance().CreateObject("largeDebugCircle", e_ObjectType_Geometry));
+    scene3D->CreateSystemObjects(largeDebugCircle);
+    largeDebugCircle->SetGeometryData(geometry);
+    largeDebugCircle->SetLocalMode(e_LocalMode_Absolute);
+    largeDebugCircle->SetPosition(Vector3(0, 0, -10));
 
-  geometry.reset();
+    geometry.reset();
+  }
 
   // controllers
   printf("[MAIN] init controllers\n");
@@ -846,20 +874,34 @@ static int RunGameMain(int argc, const char** argv) {
   gameSequence.reset();
   graphicsSequence.reset();
 
-  greenPilon->Exit();
-  greenPilon.reset();
-  bluePilon->Exit();
-  bluePilon.reset();
-  yellowPilon->Exit();
-  yellowPilon.reset();
-  redPilon->Exit();
-  redPilon.reset();
-  smallDebugCircle1->Exit();
-  smallDebugCircle1.reset();
-  smallDebugCircle2->Exit();
-  smallDebugCircle2.reset();
-  largeDebugCircle->Exit();
-  largeDebugCircle.reset();
+  if (greenPilon) {
+    greenPilon->Exit();
+    greenPilon.reset();
+  }
+  if (bluePilon) {
+    bluePilon->Exit();
+    bluePilon.reset();
+  }
+  if (yellowPilon) {
+    yellowPilon->Exit();
+    yellowPilon.reset();
+  }
+  if (redPilon) {
+    redPilon->Exit();
+    redPilon.reset();
+  }
+  if (smallDebugCircle1) {
+    smallDebugCircle1->Exit();
+    smallDebugCircle1.reset();
+  }
+  if (smallDebugCircle2) {
+    smallDebugCircle2->Exit();
+    smallDebugCircle2.reset();
+  }
+  if (largeDebugCircle) {
+    largeDebugCircle->Exit();
+    largeDebugCircle.reset();
+  }
 
   if (threadHudThread) {
     boost::intrusive_ptr<Message_Shutdown> shutdownMessage = new Message_Shutdown();
@@ -899,7 +941,7 @@ int main(int argc, char* argv[]) {
   emscripten_set_main_loop(EmscriptenMainLoopTick, 0, true);
   return 0;
 }
-#elif defined(__ANDROID__)
+#elif defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
 int main(int argc, char* argv[]) {
   return RunGameMain(argc, const_cast<const char**>(argv));
 }

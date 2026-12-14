@@ -34,6 +34,28 @@ struct TimedKeyPress {
   unsigned long pressTime_ms = 0;
 };
 
+struct TouchControlLayout {
+  float stickCx = 0.145f;
+  float stickCy = 0.740f;
+  float stickRx = 0.080f;
+  float stickRy = 0.142f;
+  float stickKnobW = 0.066f;
+  float stickKnobH = 0.118f;
+  float btnCx[6] = {0.790f, 0.720f, 0.855f, 0.915f, 0.920f, 0.650f};
+  float btnCy[6] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f};
+  float btnW[6] = {0.076f, 0.070f, 0.070f, 0.082f, 0.068f, 0.065f};
+  float btnH[6] = {0.135f, 0.124f, 0.124f, 0.146f, 0.120f, 0.115f};
+  float pauseX = 0.890f;
+  float pauseY = 0.028f;
+  float pauseW = 0.092f;
+  float pauseH = 0.064f;
+  float gkX = 0.690f;
+  float gkY = 0.028f;
+  float gkW = 0.185f;
+  float gkH = 0.064f;
+  float aspectScale = 1.0f;
+};
+
 class UserEventManager : public Singleton<UserEventManager> {
   friend class Singleton<UserEventManager>;
 
@@ -76,6 +98,9 @@ public:
   void SetTouchGameplayActive(bool active);
   bool IsTouchGameplayActive() const { return touchGameplayActive.load(); }
   bool HasSeenTouchInput() const { return seenTouchInput.load(); }
+  bool HasPhysicalGamepadConnected() const;
+  void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
+  TouchControlLayout GetTouchControlLayout() const;
   Vector3 GetTouchDirection() const;
   bool GetTouchButton(int buttonFunction) const;
   bool ConsumeTouchPauseRequested();
@@ -136,6 +161,12 @@ protected:
   float touchStickY = 0.0f;
   SDL_FingerID touchBtnFingers[6] = {0, 0, 0, 0, 0, 0};
   bool touchBtnStates[6] = {false, false, false, false, false, false};
+  int windowMetricsW = 1280;
+  int windowMetricsH = 720;
+  int safeAreaX = 0;
+  int safeAreaY = 0;
+  int safeAreaW = 1280;
+  int safeAreaH = 720;
 
   void HandleTouchEvent(const SDL_Event& event);
 

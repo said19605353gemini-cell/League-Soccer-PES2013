@@ -7,15 +7,37 @@
 #include <map>
 #include <vector>
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <d3d11.h>
+#include <dxgi.h>
+#ifdef GetMessage
+#undef GetMessage
+#endif
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+#define SOKOL_D3D11
+#define SOKOL_IMPL
+#elif defined(__APPLE__)
+#define SOKOL_METAL
+#include "sokol_metal_bridge.hpp"
+#elif defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 #define SOKOL_GLES3
 #include <GLES3/gl3.h>
+#define SOKOL_EXTERNAL_GL_LOADER
+#define SOKOL_IMPL
 #else
 #define SOKOL_GLCORE33
 #include <glad/glad.h>
-#endif
 #define SOKOL_EXTERNAL_GL_LOADER
 #define SOKOL_IMPL
+#endif
 #include <sokol_gfx.h>
 
 #include "base/geometry/trianglemeshutils.hpp"
@@ -129,6 +151,7 @@ struct Scene3DVsUniforms {
   float viewMatrix[16];
   float projectionMatrix[16];
   float useSkinning;
+  float _pad[3];
 };
 
 struct Scene3DSkinningUniforms {
@@ -169,6 +192,708 @@ struct CrowdFsUniforms {
   float cameraPosAndSat[4];
 };
 
+#if defined(_WIN32)
+constexpr const char* kOverlayVsHlsl = R"(
+cbuffer vs_overlay_params : register(b0) {
+  row_major float4x4 mvp;
+};
+struct VSIn {
+  float4 vertex : TEXCOORD0;
+};
+struct VSOut {
+  float2 TexCoords : TEXCOORD0;
+  float4 pos : SV_Position;
+};
+VSOut main(VSIn inp) {
+  VSOut o;
+  o.TexCoords = inp.vertex.xy;
+  float4 p = mul(inp.vertex, mvp);
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kOverlayFsHlsl = R"(
+Texture2D<float4> ourTexture : register(t0);
+SamplerState ourSampler : register(s0);
+struct PSIn {
+  float2 TexCoords : TEXCOORD0;
+};
+float4 main(PSIn inp) : SV_Target0 {
+  return ourTexture.Sample(ourSampler, inp.TexCoords);
+}
+)";
+
+constexpr const char* kScene3DStaticVsHlsl = R"(
+cbuffer vs_scene_params : register(b0) {
+  row_major float4x4 modelMatrix;
+  row_major float4x4 viewMatrix;
+  row_major float4x4 projectionMatrix;
+  float useSkinning;
+  float3 _pad;
+};
+struct VSIn {
+  float3 position : TEXCOORD0;
+  float3 normal : TEXCOORD1;
+  float3 texcoord : TEXCOORD2;
+  float3 tangent : TEXCOORD3;
+  float3 bitangent : TEXCOORD4;
+};
+struct VSOut {
+  float3 v_worldPos : TEXCOORD0;
+  float3 v_worldNormal : TEXCOORD1;
+  float2 v_texcoord : TEXCOORD2;
+  float4 pos : SV_Position;
+};
+float3 safeNorm(float3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : float3(0.0, 0.0, 1.0);
+}
+VSOut main(VSIn inp) {
+  VSOut o;
+  float4 wp = mul(float4(inp.position, 1.0), modelMatrix);
+  o.v_worldPos = wp.xyz;
+  o.v_worldNormal = safeNorm(mul(float4(inp.normal, 0.0), modelMatrix).xyz);
+  o.v_texcoord = inp.texcoord.xy;
+  float4 p = mul(mul(wp, viewMatrix), projectionMatrix);
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kScene3DSkinnedVsHlsl = R"(
+cbuffer vs_scene_params : register(b0) {
+  row_major float4x4 modelMatrix;
+  row_major float4x4 viewMatrix;
+  row_major float4x4 projectionMatrix;
+  float useSkinning;
+  float3 _pad;
+};
+cbuffer vs_skin_params : register(b1) {
+  row_major float4x4 jointMatrices[32];
+};
+struct VSIn {
+  float3 position : TEXCOORD0;
+  float3 normal : TEXCOORD1;
+  float3 texcoord : TEXCOORD2;
+  float3 tangent : TEXCOORD3;
+  float3 bitangent : TEXCOORD4;
+  float4 joints_0 : TEXCOORD5;
+  float4 weights_0 : TEXCOORD6;
+};
+struct VSOut {
+  float3 v_worldPos : TEXCOORD0;
+  float3 v_worldNormal : TEXCOORD1;
+  float2 v_texcoord : TEXCOORD2;
+  float4 pos : SV_Position;
+};
+float3 safeNorm(float3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : float3(0.0, 0.0, 1.0);
+}
+VSOut main(VSIn inp) {
+  VSOut o;
+  float4 localPos = float4(inp.position, 1.0);
+  float4 localNorm = float4(inp.normal, 0.0);
+  if (useSkinning > 0.5) {
+    int j0 = clamp((int)(inp.joints_0.x + 0.5), 0, 31);
+    int j1 = clamp((int)(inp.joints_0.y + 0.5), 0, 31);
+    int j2 = clamp((int)(inp.joints_0.z + 0.5), 0, 31);
+    int j3 = clamp((int)(inp.joints_0.w + 0.5), 0, 31);
+    float4x4 skinMat =
+        inp.weights_0.x * jointMatrices[j0] +
+        inp.weights_0.y * jointMatrices[j1] +
+        inp.weights_0.z * jointMatrices[j2] +
+        inp.weights_0.w * jointMatrices[j3];
+    localPos = mul(localPos, skinMat);
+    localNorm = float4(safeNorm(mul(localNorm, skinMat).xyz), 0.0);
+  }
+  float4 wp = mul(localPos, modelMatrix);
+  o.v_worldPos = wp.xyz;
+  o.v_worldNormal = safeNorm(mul(localNorm, modelMatrix).xyz);
+  o.v_texcoord = inp.texcoord.xy;
+  float4 p = mul(mul(wp, viewMatrix), projectionMatrix);
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kScene3DFsHlsl = R"(
+cbuffer fs_scene_params : register(b0) {
+  float4 lightDirAndNight;
+  float4 lightColorAndWet;
+  float4 skyAmbientAndInt;
+  float4 groundAmbientAndSpec;
+  float4 materialParams;
+  float4 skyColorAndFog;
+  float4 cameraPosAndFogScale;
+  float4 ringPos0;
+  float4 ringColor0;
+  float4 ringPos1;
+  float4 ringColor1;
+  float4 netHomeColor1;
+  float4 netHomeColor2;
+  float4 netAwayColor1;
+  float4 netAwayColor2;
+};
+Texture2D<float4> map_albedo : register(t0);
+SamplerState smp_albedo : register(s0);
+struct PSIn {
+  float3 v_worldPos : TEXCOORD0;
+  float3 v_worldNormal : TEXCOORD1;
+  float2 v_texcoord : TEXCOORD2;
+};
+float4 main(PSIn inp) : SV_Target0 {
+  float4 base = map_albedo.Sample(smp_albedo, inp.v_texcoord);
+  if (base.a < 0.12) discard;
+
+  if (ringColor1.w > 0.5) {
+    return float4(base.rgb, 1.0);
+  }
+
+  float3 N = normalize(inp.v_worldNormal);
+  float3 L = normalize(lightDirAndNight.xyz);
+  float3 V = normalize(cameraPosAndFogScale.xyz - inp.v_worldPos);
+  float nightFactor = lightDirAndNight.w;
+  float pitchWetness = lightColorAndWet.w;
+
+  float3 albedo = base.rgb;
+  if (ringPos0.w > 0.5) {
+    float2 netProj = (abs(N.x) > 0.6)
+                         ? inp.v_worldPos.yz
+                         : ((abs(N.y) > 0.6) ? inp.v_worldPos.xz : inp.v_worldPos.xy);
+    float2 netUv = netProj * 7.8;
+    float d1 = abs(frac(netUv.x + netUv.y) - 0.5);
+    float d2 = abs(frac(netUv.x - netUv.y) - 0.5);
+    float cordDist = min(d1, d2);
+    if (cordDist > 0.135) discard;
+    float cordShade = smoothstep(0.145, 0.03, cordDist);
+    float stripePat = step(0.5, frac((inp.v_worldPos.y + inp.v_worldPos.z) * 1.15));
+    float3 nc = (inp.v_worldPos.x < 0.0)
+                    ? lerp(netHomeColor1.rgb, netHomeColor2.rgb, stripePat)
+                    : lerp(netAwayColor1.rgb, netAwayColor2.rgb, stripePat);
+    albedo = clamp(nc * (0.72 + 0.48 * cordShade), 0.0, 1.0);
+  }
+  bool isTurf = (inp.v_worldPos.z < 0.08 && N.z > 0.92 &&
+                 albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);
+  if (isTurf) {
+    float stripe = sin(inp.v_worldPos.x * 0.57);
+    float grain = frac(sin(dot(floor(inp.v_worldPos.xy * 18.0), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    albedo *= float3(0.76, 0.86, 0.78);
+    albedo *= 1.0 + stripe * 0.065 + grain * 0.028;
+    albedo *= lerp(1.0, 0.80, pitchWetness);
+  }
+
+  float hemi = N.z * 0.5 + 0.5;
+  float3 ambient = lerp(groundAmbientAndSpec.xyz, skyAmbientAndInt.xyz, hemi) * skyAmbientAndInt.w;
+  float nDotL = max(dot(N, L), 0.0);
+  float wrap = pow(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1.7);
+  float diffTerm = nDotL * 0.65 + wrap * 0.35;
+
+  float shininess = clamp(materialParams.x, 0.02, 0.98);
+  float specAmt = groundAmbientAndSpec.w;
+  if (isTurf && pitchWetness > 0.01) {
+    specAmt = max(specAmt, 0.22 * pitchWetness);
+    shininess = max(shininess, 0.52 * pitchWetness);
+  }
+  float3 H = normalize(L + V);
+  float specPow = lerp(12.0, 96.0, shininess);
+  float spec = pow(max(dot(N, H), 0.0), specPow) * specAmt * nDotL * 0.45;
+
+  float3 sunContrib = lightColorAndWet.xyz * lerp(1.20, 1.08, nightFactor) * diffTerm;
+  if (nightFactor > 0.01) {
+    float3 floodTint = float3(0.84, 0.90, 1.05);
+    float fSum = 0.0;
+    fSum += max(dot(N, normalize(float3( 62.0,  46.0, 38.0) - inp.v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(float3(-62.0,  46.0, 38.0) - inp.v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(float3( 62.0, -46.0, 38.0) - inp.v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(float3(-62.0, -46.0, 38.0) - inp.v_worldPos)), 0.0);
+    sunContrib += floodTint * ((fSum * 0.25) * 0.42 * nightFactor);
+  }
+
+  float3 lit = albedo * (ambient + sunContrib + materialParams.y * 0.4) + float3(spec, spec, spec) * lightColorAndWet.xyz;
+
+  if (inp.v_worldPos.z < 0.08 && N.z > 0.92) {
+    if (ringPos0.z > 0.5) {
+      float d = length(inp.v_worldPos.xy - ringPos0.xy);
+      float outerBand = smoothstep(0.62, 0.72, d) * (1.0 - smoothstep(0.88, 0.98, d));
+      float coreLine = smoothstep(0.69, 0.74, d) * (1.0 - smoothstep(0.82, 0.87, d));
+      float innerDisc = (1.0 - smoothstep(0.50, 0.75, d)) * 0.14;
+      float alpha = clamp(outerBand * 0.55 + coreLine * 0.95 + innerDisc, 0.0, 0.96);
+      lit = lerp(lit, ringColor0.xyz * (1.25 + coreLine * 0.35), alpha);
+    }
+    if (ringPos1.z > 0.5) {
+      float d = length(inp.v_worldPos.xy - ringPos1.xy);
+      float outerBand = smoothstep(0.62, 0.72, d) * (1.0 - smoothstep(0.88, 0.98, d));
+      float coreLine = smoothstep(0.69, 0.74, d) * (1.0 - smoothstep(0.82, 0.87, d));
+      float innerDisc = (1.0 - smoothstep(0.50, 0.75, d)) * 0.14;
+      float alpha = clamp(outerBand * 0.55 + coreLine * 0.95 + innerDisc, 0.0, 0.96);
+      lit = lerp(lit, ringColor1.xyz * (1.25 + coreLine * 0.35), alpha);
+    }
+  }
+
+  float dist = length(cameraPosAndFogScale.xyz - inp.v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * skyColorAndFog.w * cameraPosAndFogScale.w * 0.0085, 1.35)), 0.0, 0.55);
+  lit = lerp(lit, skyColorAndFog.xyz, fogAmt);
+
+  lit *= materialParams.z;
+  float3 graded = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
+  float lum = dot(graded, float3(0.2126, 0.7152, 0.0722));
+  graded = lerp(float3(lum, lum, lum), graded, materialParams.w);
+
+  return float4(clamp(graded, 0.0, 1.0), 1.0);
+}
+)";
+
+constexpr const char* kCrowdVsHlsl = R"(
+cbuffer vs_crowd_params : register(b0) {
+  row_major float4x4 viewMatrix;
+  row_major float4x4 projectionMatrix;
+  float timeSec;
+  float3 _pad;
+  float4 homeColor1;
+  float4 homeColor2;
+};
+struct VSIn {
+  float3 position : TEXCOORD0;
+  float3 normal : TEXCOORD1;
+  float partId : TEXCOORD2;
+  float4 instancePosScale : TEXCOORD3;
+  float4 instanceColorPhase : TEXCOORD4;
+};
+struct VSOut {
+  float3 v_color : TEXCOORD0;
+  float3 v_normal : TEXCOORD1;
+  float3 v_worldPos : TEXCOORD2;
+  float4 pos : SV_Position;
+};
+VSOut main(VSIn inp) {
+  VSOut o;
+  float scale = inp.instancePosScale.w;
+  float phase = inp.instanceColorPhase.w;
+  float choreo = clamp(homeColor1.w, 0.0, 1.0);
+  float2 toCenter = normalize(-inp.instancePosScale.xy + float2(1e-4, 0.0));
+  float2 right = float2(-toCenter.y, toCenter.x);
+
+  float3 localPos = inp.position * scale;
+  float waveAmp = lerp(0.055, 0.15, choreo);
+  float wave = sin(timeSec * lerp(4.2, 6.8, choreo) + phase) * waveAmp +
+               sin(timeSec * 1.9 + phase * 0.7) * 0.025;
+  localPos.z += max(0.0, wave);
+
+  float3 worldPos = inp.instancePosScale.xyz;
+  worldPos.xy += right * localPos.x + toCenter * localPos.y;
+  worldPos.z += localPos.z;
+
+  float3 worldNormal;
+  worldNormal.xy = right * inp.normal.x + toCenter * inp.normal.y;
+  worldNormal.z = inp.normal.z;
+
+  if (inp.partId < 0.5) {
+    float cardBand = step(0.5, frac((inp.instancePosScale.x + inp.instancePosScale.y) * 0.12 + timeSec * 0.35));
+    float3 choreoCard = lerp(homeColor1.rgb, homeColor2.rgb, cardBand);
+    o.v_color = lerp(inp.instanceColorPhase.rgb, choreoCard, choreo * 0.88);
+  } else if (inp.partId < 1.5) {
+    o.v_color = float3(0.84, 0.67, 0.54);
+  } else {
+    o.v_color = float3(0.14, 0.12, 0.11);
+  }
+  o.v_normal = normalize(worldNormal);
+  o.v_worldPos = worldPos;
+  float4 p = mul(mul(float4(worldPos, 1.0), viewMatrix), projectionMatrix);
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kCrowdFsHlsl = R"(
+cbuffer fs_crowd_params : register(b0) {
+  float4 lightColorAndExp;
+  float4 skyAmbientAndNight;
+  float4 skyColorAndFog;
+  float4 cameraPosAndSat;
+};
+struct PSIn {
+  float3 v_color : TEXCOORD0;
+  float3 v_normal : TEXCOORD1;
+  float3 v_worldPos : TEXCOORD2;
+};
+float4 main(PSIn inp) : SV_Target0 {
+  float3 N = normalize(inp.v_normal);
+  float hemi = N.z * 0.5 + 0.5;
+  float3 col = inp.v_color * (skyAmbientAndNight.xyz * lerp(0.45, 0.25, skyAmbientAndNight.w) +
+                              lightColorAndExp.xyz * (0.45 + 0.55 * hemi));
+  float dist = length(cameraPosAndSat.xyz - inp.v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * skyColorAndFog.w * 0.0085, 1.35)), 0.0, 0.55);
+  col = lerp(col, skyColorAndFog.xyz, fogAmt) * lightColorAndExp.w;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  return float4(clamp(col, 0.0, 1.0), 1.0);
+}
+)";
+#elif defined(__APPLE__)
+constexpr const char* kOverlayVsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct vs_overlay_params {
+  float4x4 mvp;
+};
+struct VSIn {
+  float4 vertex [[attribute(0)]];
+};
+struct VSOut {
+  float4 pos [[position]];
+  float2 TexCoords;
+};
+vertex VSOut vs_main(VSIn inp [[stage_in]], constant vs_overlay_params& u [[buffer(0)]]) {
+  VSOut o;
+  o.TexCoords = inp.vertex.xy;
+  float4 p = u.mvp * inp.vertex;
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kOverlayFsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct FSIn {
+  float2 TexCoords;
+};
+fragment float4 fs_main(FSIn inp [[stage_in]],
+                        texture2d<float> ourTexture [[texture(0)]],
+                        sampler ourSampler [[sampler(0)]]) {
+  return ourTexture.sample(ourSampler, inp.TexCoords);
+}
+)";
+
+constexpr const char* kScene3DStaticVsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct vs_scene_params {
+  float4x4 modelMatrix;
+  float4x4 viewMatrix;
+  float4x4 projectionMatrix;
+  float useSkinning;
+  float3 _pad;
+};
+struct VSIn {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float3 texcoord [[attribute(2)]];
+  float3 tangent [[attribute(3)]];
+  float3 bitangent [[attribute(4)]];
+};
+struct VSOut {
+  float4 pos [[position]];
+  float3 v_worldPos;
+  float3 v_worldNormal;
+  float2 v_texcoord;
+};
+static float3 safeNorm(float3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : float3(0.0, 0.0, 1.0);
+}
+vertex VSOut vs_main(VSIn inp [[stage_in]], constant vs_scene_params& u [[buffer(0)]]) {
+  VSOut o;
+  float4 wp = u.modelMatrix * float4(inp.position, 1.0);
+  o.v_worldPos = wp.xyz;
+  o.v_worldNormal = safeNorm((u.modelMatrix * float4(inp.normal, 0.0)).xyz);
+  o.v_texcoord = inp.texcoord.xy;
+  float4 p = u.projectionMatrix * (u.viewMatrix * wp);
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kScene3DSkinnedVsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct vs_scene_params {
+  float4x4 modelMatrix;
+  float4x4 viewMatrix;
+  float4x4 projectionMatrix;
+  float useSkinning;
+  float3 _pad;
+};
+struct vs_skin_params {
+  float4x4 jointMatrices[32];
+};
+struct VSIn {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float3 texcoord [[attribute(2)]];
+  float3 tangent [[attribute(3)]];
+  float3 bitangent [[attribute(4)]];
+  float4 joints_0 [[attribute(5)]];
+  float4 weights_0 [[attribute(6)]];
+};
+struct VSOut {
+  float4 pos [[position]];
+  float3 v_worldPos;
+  float3 v_worldNormal;
+  float2 v_texcoord;
+};
+static float3 safeNorm(float3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : float3(0.0, 0.0, 1.0);
+}
+vertex VSOut vs_main(VSIn inp [[stage_in]],
+                     constant vs_scene_params& u [[buffer(0)]],
+                     constant vs_skin_params& sk [[buffer(1)]]) {
+  VSOut o;
+  float4 localPos = float4(inp.position, 1.0);
+  float4 localNorm = float4(inp.normal, 0.0);
+  if (u.useSkinning > 0.5) {
+    int j0 = clamp(int(inp.joints_0.x + 0.5), 0, 31);
+    int j1 = clamp(int(inp.joints_0.y + 0.5), 0, 31);
+    int j2 = clamp(int(inp.joints_0.z + 0.5), 0, 31);
+    int j3 = clamp(int(inp.joints_0.w + 0.5), 0, 31);
+    float4x4 skinMat =
+        inp.weights_0.x * sk.jointMatrices[j0] +
+        inp.weights_0.y * sk.jointMatrices[j1] +
+        inp.weights_0.z * sk.jointMatrices[j2] +
+        inp.weights_0.w * sk.jointMatrices[j3];
+    localPos = skinMat * localPos;
+    localNorm = float4(safeNorm((skinMat * localNorm).xyz), 0.0);
+  }
+  float4 wp = u.modelMatrix * localPos;
+  o.v_worldPos = wp.xyz;
+  o.v_worldNormal = safeNorm((u.modelMatrix * localNorm).xyz);
+  o.v_texcoord = inp.texcoord.xy;
+  float4 p = u.projectionMatrix * (u.viewMatrix * wp);
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kScene3DFsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct fs_scene_params {
+  float4 lightDirAndNight;
+  float4 lightColorAndWet;
+  float4 skyAmbientAndInt;
+  float4 groundAmbientAndSpec;
+  float4 materialParams;
+  float4 skyColorAndFog;
+  float4 cameraPosAndFogScale;
+  float4 ringPos0;
+  float4 ringColor0;
+  float4 ringPos1;
+  float4 ringColor1;
+  float4 netHomeColor1;
+  float4 netHomeColor2;
+  float4 netAwayColor1;
+  float4 netAwayColor2;
+};
+struct FSIn {
+  float3 v_worldPos;
+  float3 v_worldNormal;
+  float2 v_texcoord;
+};
+fragment float4 fs_main(FSIn inp [[stage_in]],
+                        constant fs_scene_params& u [[buffer(0)]],
+                        texture2d<float> map_albedo [[texture(0)]],
+                        sampler smp_albedo [[sampler(0)]]) {
+  float4 base = map_albedo.sample(smp_albedo, inp.v_texcoord);
+  if (base.a < 0.12) discard_fragment();
+
+  if (u.ringColor1.w > 0.5) {
+    return float4(base.rgb, 1.0);
+  }
+
+  float3 N = normalize(inp.v_worldNormal);
+  float3 L = normalize(u.lightDirAndNight.xyz);
+  float3 V = normalize(u.cameraPosAndFogScale.xyz - inp.v_worldPos);
+  float nightFactor = u.lightDirAndNight.w;
+  float pitchWetness = u.lightColorAndWet.w;
+
+  float3 albedo = base.rgb;
+  if (u.ringPos0.w > 0.5) {
+    float2 netProj = (abs(N.x) > 0.6)
+                         ? inp.v_worldPos.yz
+                         : ((abs(N.y) > 0.6) ? inp.v_worldPos.xz : inp.v_worldPos.xy);
+    float2 netUv = netProj * 7.8;
+    float d1 = abs(fract(netUv.x + netUv.y) - 0.5);
+    float d2 = abs(fract(netUv.x - netUv.y) - 0.5);
+    float cordDist = min(d1, d2);
+    if (cordDist > 0.135) discard_fragment();
+    float cordShade = smoothstep(0.145, 0.03, cordDist);
+    float stripePat = step(0.5, fract((inp.v_worldPos.y + inp.v_worldPos.z) * 1.15));
+    float3 nc = (inp.v_worldPos.x < 0.0)
+                    ? mix(u.netHomeColor1.rgb, u.netHomeColor2.rgb, stripePat)
+                    : mix(u.netAwayColor1.rgb, u.netAwayColor2.rgb, stripePat);
+    albedo = clamp(nc * (0.72 + 0.48 * cordShade), 0.0, 1.0);
+  }
+  bool isTurf = (inp.v_worldPos.z < 0.08 && N.z > 0.92 &&
+                 albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);
+  if (isTurf) {
+    float stripe = sin(inp.v_worldPos.x * 0.57);
+    float grain = fract(sin(dot(floor(inp.v_worldPos.xy * 18.0), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    albedo *= float3(0.76, 0.86, 0.78);
+    albedo *= 1.0 + stripe * 0.065 + grain * 0.028;
+    albedo *= mix(1.0, 0.80, pitchWetness);
+  }
+
+  float hemi = N.z * 0.5 + 0.5;
+  float3 ambient = mix(u.groundAmbientAndSpec.xyz, u.skyAmbientAndInt.xyz, hemi) * u.skyAmbientAndInt.w;
+  float nDotL = max(dot(N, L), 0.0);
+  float wrap = pow(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1.7);
+  float diffTerm = nDotL * 0.65 + wrap * 0.35;
+
+  float shininess = clamp(u.materialParams.x, 0.02, 0.98);
+  float specAmt = u.groundAmbientAndSpec.w;
+  if (isTurf && pitchWetness > 0.01) {
+    specAmt = max(specAmt, 0.22 * pitchWetness);
+    shininess = max(shininess, 0.52 * pitchWetness);
+  }
+  float3 H = normalize(L + V);
+  float specPow = mix(12.0, 96.0, shininess);
+  float spec = pow(max(dot(N, H), 0.0), specPow) * specAmt * nDotL * 0.45;
+
+  float3 sunContrib = u.lightColorAndWet.xyz * mix(1.20, 1.08, nightFactor) * diffTerm;
+  if (nightFactor > 0.01) {
+    float3 floodTint = float3(0.84, 0.90, 1.05);
+    float fSum = 0.0;
+    fSum += max(dot(N, normalize(float3( 62.0,  46.0, 38.0) - inp.v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(float3(-62.0,  46.0, 38.0) - inp.v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(float3( 62.0, -46.0, 38.0) - inp.v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(float3(-62.0, -46.0, 38.0) - inp.v_worldPos)), 0.0);
+    sunContrib += floodTint * ((fSum * 0.25) * 0.42 * nightFactor);
+  }
+
+  float3 lit = albedo * (ambient + sunContrib + u.materialParams.y * 0.4) + float3(spec) * u.lightColorAndWet.xyz;
+
+  if (inp.v_worldPos.z < 0.08 && N.z > 0.92) {
+    if (u.ringPos0.z > 0.5) {
+      float d = length(inp.v_worldPos.xy - u.ringPos0.xy);
+      float outerBand = smoothstep(0.62, 0.72, d) * (1.0 - smoothstep(0.88, 0.98, d));
+      float coreLine = smoothstep(0.69, 0.74, d) * (1.0 - smoothstep(0.82, 0.87, d));
+      float innerDisc = (1.0 - smoothstep(0.50, 0.75, d)) * 0.14;
+      float alpha = clamp(outerBand * 0.55 + coreLine * 0.95 + innerDisc, 0.0, 0.96);
+      lit = mix(lit, u.ringColor0.xyz * (1.25 + coreLine * 0.35), alpha);
+    }
+    if (u.ringPos1.z > 0.5) {
+      float d = length(inp.v_worldPos.xy - u.ringPos1.xy);
+      float outerBand = smoothstep(0.62, 0.72, d) * (1.0 - smoothstep(0.88, 0.98, d));
+      float coreLine = smoothstep(0.69, 0.74, d) * (1.0 - smoothstep(0.82, 0.87, d));
+      float innerDisc = (1.0 - smoothstep(0.50, 0.75, d)) * 0.14;
+      float alpha = clamp(outerBand * 0.55 + coreLine * 0.95 + innerDisc, 0.0, 0.96);
+      lit = mix(lit, u.ringColor1.xyz * (1.25 + coreLine * 0.35), alpha);
+    }
+  }
+
+  float dist = length(u.cameraPosAndFogScale.xyz - inp.v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * u.skyColorAndFog.w * u.cameraPosAndFogScale.w * 0.0085, 1.35)), 0.0, 0.55);
+  lit = mix(lit, u.skyColorAndFog.xyz, fogAmt);
+
+  lit *= u.materialParams.z;
+  float3 graded = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
+  float lum = dot(graded, float3(0.2126, 0.7152, 0.0722));
+  graded = mix(float3(lum), graded, u.materialParams.w);
+
+  return float4(clamp(graded, 0.0, 1.0), 1.0);
+}
+)";
+
+constexpr const char* kCrowdVsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct vs_crowd_params {
+  float4x4 viewMatrix;
+  float4x4 projectionMatrix;
+  float timeSec;
+  float3 _pad;
+  float4 homeColor1;
+  float4 homeColor2;
+};
+struct VSIn {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float partId [[attribute(2)]];
+  float4 instancePosScale [[attribute(3)]];
+  float4 instanceColorPhase [[attribute(4)]];
+};
+struct VSOut {
+  float4 pos [[position]];
+  float3 v_color;
+  float3 v_normal;
+  float3 v_worldPos;
+};
+vertex VSOut vs_main(VSIn inp [[stage_in]], constant vs_crowd_params& u [[buffer(0)]]) {
+  VSOut o;
+  float scale = inp.instancePosScale.w;
+  float phase = inp.instanceColorPhase.w;
+  float choreo = clamp(u.homeColor1.w, 0.0, 1.0);
+  float2 toCenter = normalize(-inp.instancePosScale.xy + float2(1e-4, 0.0));
+  float2 right = float2(-toCenter.y, toCenter.x);
+
+  float3 localPos = inp.position * scale;
+  float waveAmp = mix(0.055, 0.15, choreo);
+  float wave = sin(u.timeSec * mix(4.2, 6.8, choreo) + phase) * waveAmp +
+               sin(u.timeSec * 1.9 + phase * 0.7) * 0.025;
+  localPos.z += max(0.0, wave);
+
+  float3 worldPos = inp.instancePosScale.xyz;
+  worldPos.xy += right * localPos.x + toCenter * localPos.y;
+  worldPos.z += localPos.z;
+
+  float3 worldNormal;
+  worldNormal.xy = right * inp.normal.x + toCenter * inp.normal.y;
+  worldNormal.z = inp.normal.z;
+
+  if (inp.partId < 0.5) {
+    float cardBand = step(0.5, fract((inp.instancePosScale.x + inp.instancePosScale.y) * 0.12 + u.timeSec * 0.35));
+    float3 choreoCard = mix(u.homeColor1.rgb, u.homeColor2.rgb, cardBand);
+    o.v_color = mix(inp.instanceColorPhase.rgb, choreoCard, choreo * 0.88);
+  } else if (inp.partId < 1.5) {
+    o.v_color = float3(0.84, 0.67, 0.54);
+  } else {
+    o.v_color = float3(0.14, 0.12, 0.11);
+  }
+  o.v_normal = normalize(worldNormal);
+  o.v_worldPos = worldPos;
+  float4 p = u.projectionMatrix * (u.viewMatrix * float4(worldPos, 1.0));
+  p.z = (p.z + p.w) * 0.5;
+  o.pos = p;
+  return o;
+}
+)";
+
+constexpr const char* kCrowdFsMsl = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct fs_crowd_params {
+  float4 lightColorAndExp;
+  float4 skyAmbientAndNight;
+  float4 skyColorAndFog;
+  float4 cameraPosAndSat;
+};
+struct FSIn {
+  float3 v_color;
+  float3 v_normal;
+  float3 v_worldPos;
+};
+fragment float4 fs_main(FSIn inp [[stage_in]], constant fs_crowd_params& u [[buffer(0)]]) {
+  float3 N = normalize(inp.v_normal);
+  float hemi = N.z * 0.5 + 0.5;
+  float3 col = inp.v_color * (u.skyAmbientAndNight.xyz * mix(0.45, 0.25, u.skyAmbientAndNight.w) +
+                              u.lightColorAndExp.xyz * (0.45 + 0.55 * hemi));
+  float dist = length(u.cameraPosAndSat.xyz - inp.v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * u.skyColorAndFog.w * 0.0085, 1.35)), 0.0, 0.55);
+  col = mix(col, u.skyColorAndFog.xyz, fogAmt) * u.lightColorAndExp.w;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  return float4(clamp(col, 0.0, 1.0), 1.0);
+}
+)";
+#else
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 #define GF_GLSL_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #else
@@ -194,7 +919,38 @@ void main() {
 }
 )";
 
-constexpr const char* kScene3DVsSrc = GF_GLSL_HEADER R"(
+constexpr const char* kScene3DStaticVsSrc = GF_GLSL_HEADER R"(
+uniform mat4 modelMatrix;
+uniform mat4 viewMatrix;
+uniform mat4 projectionMatrix;
+uniform float useSkinning;
+
+in vec3 position;
+in vec3 normal;
+in vec3 texcoord;
+in vec3 tangent;
+in vec3 bitangent;
+
+out vec3 v_worldPos;
+out vec3 v_worldNormal;
+out vec2 v_texcoord;
+
+vec3 safeNorm(vec3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : vec3(0.0, 0.0, 1.0);
+}
+
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  v_worldPos = wp.xyz;
+  mat3 normMat = transpose(inverse(mat3(modelMatrix)));
+  v_worldNormal = safeNorm(normMat * normal);
+  v_texcoord = texcoord.xy;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+)";
+
+constexpr const char* kScene3DSkinnedVsSrc = GF_GLSL_HEADER R"(
 uniform mat4 modelMatrix;
 uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
@@ -283,11 +1039,20 @@ void main() {
 
   vec3 albedo = base.rgb;
   if (ringPos0.w > 0.5) {
+    vec2 netProj = (abs(N.x) > 0.6)
+                       ? v_worldPos.yz
+                       : ((abs(N.y) > 0.6) ? v_worldPos.xz : v_worldPos.xy);
+    vec2 netUv = netProj * 7.8;
+    float d1 = abs(fract(netUv.x + netUv.y) - 0.5);
+    float d2 = abs(fract(netUv.x - netUv.y) - 0.5);
+    float cordDist = min(d1, d2);
+    if (cordDist > 0.135) discard;
+    float cordShade = smoothstep(0.145, 0.03, cordDist);
     float stripePat = step(0.5, fract((v_worldPos.y + v_worldPos.z) * 1.15));
     vec3 nc = (v_worldPos.x < 0.0)
                   ? mix(netHomeColor1.rgb, netHomeColor2.rgb, stripePat)
                   : mix(netAwayColor1.rgb, netAwayColor2.rgb, stripePat);
-    albedo = clamp(max(albedo, vec3(0.65)) * nc * 1.15, 0.0, 1.0);
+    albedo = clamp(nc * (0.72 + 0.48 * cordShade), 0.0, 1.0);
   }
   bool isTurf = (v_worldPos.z < 0.08 && N.z > 0.92 &&
                  albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);
@@ -438,6 +1203,7 @@ void main() {
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 )";
+#endif
 
 struct SokolTexEntry {
   sg_image img{SG_INVALID_ID};
@@ -460,14 +1226,101 @@ struct SokolVbEntry {
   bool hasSkinning = false;
 };
 
+#ifdef _WIN32
+static void SafeReleaseCom(IUnknown* p) {
+  if (p)
+    p->Release();
+}
+
+static bool CreateD3D11Targets(SokolD3D11State* st, int w, int h);
+static void DestroyD3D11Targets(SokolD3D11State* st);
+#endif
+
 }  // namespace
+
+#ifdef _WIN32
+struct SokolD3D11State {
+  ID3D11Device* device = nullptr;
+  ID3D11DeviceContext* context = nullptr;
+  IDXGISwapChain* swapChain = nullptr;
+  ID3D11RenderTargetView* rtv = nullptr;
+  ID3D11Texture2D* depthTex = nullptr;
+  ID3D11DepthStencilView* dsv = nullptr;
+  int width = 1;
+  int height = 1;
+};
+
+namespace {
+static void DestroyD3D11Targets(SokolD3D11State* st) {
+  if (!st)
+    return;
+  if (st->context)
+    st->context->OMSetRenderTargets(0, nullptr, nullptr);
+  SafeReleaseCom(st->dsv);
+  st->dsv = nullptr;
+  SafeReleaseCom(st->depthTex);
+  st->depthTex = nullptr;
+  SafeReleaseCom(st->rtv);
+  st->rtv = nullptr;
+}
+
+static bool CreateD3D11Targets(SokolD3D11State* st, int w, int h) {
+  if (!st || !st->device || !st->swapChain)
+    return false;
+  const int tw = std::max(1, w);
+  const int th = std::max(1, h);
+
+  ID3D11Texture2D* backBuffer = nullptr;
+  HRESULT hr = st->swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D),
+                                        reinterpret_cast<void**>(&backBuffer));
+  if (FAILED(hr) || !backBuffer)
+    return false;
+  hr = st->device->CreateRenderTargetView(backBuffer, nullptr, &st->rtv);
+  backBuffer->Release();
+  if (FAILED(hr) || !st->rtv)
+    return false;
+
+  D3D11_TEXTURE2D_DESC dsd{};
+  dsd.Width = static_cast<UINT>(tw);
+  dsd.Height = static_cast<UINT>(th);
+  dsd.MipLevels = 1;
+  dsd.ArraySize = 1;
+  dsd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+  dsd.SampleDesc.Count = 1;
+  dsd.Usage = D3D11_USAGE_DEFAULT;
+  dsd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+  hr = st->device->CreateTexture2D(&dsd, nullptr, &st->depthTex);
+  if (FAILED(hr) || !st->depthTex)
+    return false;
+
+  hr = st->device->CreateDepthStencilView(st->depthTex, nullptr, &st->dsv);
+  if (FAILED(hr) || !st->dsv)
+    return false;
+
+  st->width = tw;
+  st->height = th;
+  return true;
+}
+
+static const void* D3D11RtvCb(void* userData) {
+  auto* st = static_cast<SokolD3D11State*>(userData);
+  return st ? static_cast<const void*>(st->rtv) : nullptr;
+}
+
+static const void* D3D11DsvCb(void* userData) {
+  auto* st = static_cast<SokolD3D11State*>(userData);
+  return st ? static_cast<const void*>(st->dsv) : nullptr;
+}
+}  // namespace
+#endif
 
 struct SokolBackendState {
   sg_shader shdOverlay{SG_INVALID_ID};
   sg_pipeline pipOverlay{SG_INVALID_ID};
   sg_buffer overlayVb{SG_INVALID_ID};
 
-  sg_shader shdScene{SG_INVALID_ID};
+  sg_shader shdSceneStatic{SG_INVALID_ID};
+  sg_shader shdSceneSkinned{SG_INVALID_ID};
   sg_pipeline pipSceneStaticCull{SG_INVALID_ID};
   sg_pipeline pipSceneStaticNoCull{SG_INVALID_ID};
   sg_pipeline pipSceneSkinnedCull{SG_INVALID_ID};
@@ -518,6 +1371,28 @@ void SokolRenderer3D::RefreshDrawableSize() {
   if (dw > 0 && dh > 0) {
     drawable_width = dw;
     drawable_height = dh;
+    SDL_Rect safeRect{0, 0, dw, dh};
+    int winW = dw;
+    int winH = dh;
+    SDL_GetWindowSize(window, &winW, &winH);
+    if (!SDL_GetWindowSafeArea(window, &safeRect)) {
+      safeRect = {0, 0, std::max(1, winW), std::max(1, winH)};
+    }
+    UserEventManager::GetInstance().UpdateWindowMetrics(
+        std::max(1, winW), std::max(1, winH), safeRect.x, safeRect.y, safeRect.w, safeRect.h);
+#ifdef _WIN32
+    if (d3d11State && d3d11State->swapChain &&
+        (d3d11State->width != dw || d3d11State->height != dh)) {
+      DestroyD3D11Targets(d3d11State);
+      d3d11State->swapChain->ResizeBuffers(0, static_cast<UINT>(dw), static_cast<UINT>(dh),
+                                           DXGI_FORMAT_UNKNOWN, 0);
+      CreateD3D11Targets(d3d11State, dw, dh);
+    }
+#elif defined(__APPLE__)
+    if (metalState) {
+      SokolMetalResize(metalState, dw, dh);
+    }
+#endif
   }
 }
 
@@ -546,7 +1421,7 @@ void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
 }
 
 void SokolRenderer3D::SwapBuffers() {
-  if (!window || !context) {
+  if (!window || !sg_isvalid()) {
     return;
   }
 #ifdef __EMSCRIPTEN__
@@ -582,7 +1457,19 @@ void SokolRenderer3D::SwapBuffers() {
   sg_commit();
   framePassOpen = false;
   FlushDeferredDestroys();
-  SDL_GL_SwapWindow(window);
+#ifdef _WIN32
+  if (d3d11State && d3d11State->swapChain) {
+    d3d11State->swapChain->Present(vsyncEnabled ? 1 : 0, 0);
+  }
+#elif defined(__APPLE__)
+  if (metalState) {
+    SokolMetalPresent(metalState);
+  }
+#else
+  if (context) {
+    SDL_GL_SwapWindow(window);
+  }
+#endif
 #ifdef __EMSCRIPTEN__
   emscriptenHasPresentedFirstFrame_ = true;
 #endif
@@ -798,7 +1685,7 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
         if (isGoalNet && !skyboxPass) {
           sg_apply_pipeline(sgState->pipSceneStaticNoCull);
           sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
-        } else if (isGoalNet == false && !skyboxPass && !useSkin) {
+        } else if (!isGoalNet && !skyboxPass && !useSkin) {
           sg_apply_pipeline(sgState->pipSceneStaticCull);
           sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
         }
@@ -973,11 +1860,27 @@ void SokolRenderer3D::InitializePipelines() {
   // Overlay 2D shader & pipeline
   sg_shader_desc ovShd{};
   ovShd.attrs[0].name = "vertex";
+  ovShd.attrs[0].sem_name = "TEXCOORD";
+  ovShd.attrs[0].sem_index = 0;
+#if defined(_WIN32)
+  ovShd.vs.source = kOverlayVsHlsl;
+  ovShd.vs.entry = "main";
+  ovShd.vs.d3d11_target = "vs_4_0";
+  ovShd.fs.source = kOverlayFsHlsl;
+  ovShd.fs.entry = "main";
+  ovShd.fs.d3d11_target = "ps_4_0";
+#elif defined(__APPLE__)
+  ovShd.vs.source = kOverlayVsMsl;
+  ovShd.vs.entry = "vs_main";
+  ovShd.fs.source = kOverlayFsMsl;
+  ovShd.fs.entry = "fs_main";
+#else
   ovShd.vs.source = kOverlayVsSrc;
+  ovShd.fs.source = kOverlayFsSrc;
+#endif
   ovShd.vs.uniform_blocks[0].size = sizeof(OverlayVsUniforms);
   ovShd.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
   ovShd.vs.uniform_blocks[0].uniforms[0] = {"mvp", SG_UNIFORMTYPE_MAT4, 1};
-  ovShd.fs.source = kOverlayFsSrc;
   ovShd.fs.images[0] = {true, false, SG_IMAGETYPE_2D, SG_IMAGESAMPLETYPE_FLOAT};
   ovShd.fs.samplers[0] = {true, SG_SAMPLERTYPE_SAMPLE};
   ovShd.fs.image_sampler_pairs[0] = {true, 0, 0, "ourTexture"};
@@ -1007,54 +1910,76 @@ void SokolRenderer3D::InitializePipelines() {
   ovBuf.label = "overlay2d_vb";
   sgState->overlayVb = sg_make_buffer(&ovBuf);
 
-  // 3D Forward PBR shader
-  sg_shader_desc s3d{};
-  s3d.attrs[0].name = "position";
-  s3d.attrs[1].name = "normal";
-  s3d.attrs[2].name = "texcoord";
-  s3d.attrs[3].name = "tangent";
-  s3d.attrs[4].name = "bitangent";
-  s3d.attrs[5].name = "joints_0";
-  s3d.attrs[6].name = "weights_0";
-  s3d.vs.source = kScene3DVsSrc;
-  s3d.vs.uniform_blocks[0].size = sizeof(Scene3DVsUniforms);
-  s3d.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
-  s3d.vs.uniform_blocks[0].uniforms[0] = {"modelMatrix", SG_UNIFORMTYPE_MAT4, 1};
-  s3d.vs.uniform_blocks[0].uniforms[1] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
-  s3d.vs.uniform_blocks[0].uniforms[2] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
-  s3d.vs.uniform_blocks[0].uniforms[3] = {"useSkinning", SG_UNIFORMTYPE_FLOAT, 1};
-  s3d.vs.uniform_blocks[1].size = sizeof(Scene3DSkinningUniforms);
-  s3d.vs.uniform_blocks[1].layout = SG_UNIFORMLAYOUT_NATIVE;
-  s3d.vs.uniform_blocks[1].uniforms[0] = {"jointMatrices", SG_UNIFORMTYPE_MAT4, 32};
+  // 3D Forward PBR shaders (split static vs skinned for clean D3D11/Metal vertex descriptors)
+  auto buildSceneShaderDesc = [&](bool skinned, const char* label) {
+    sg_shader_desc sd{};
+    sd.attrs[0] = {"position", "TEXCOORD", 0};
+    sd.attrs[1] = {"normal", "TEXCOORD", 1};
+    sd.attrs[2] = {"texcoord", "TEXCOORD", 2};
+    sd.attrs[3] = {"tangent", "TEXCOORD", 3};
+    sd.attrs[4] = {"bitangent", "TEXCOORD", 4};
+    if (skinned) {
+      sd.attrs[5] = {"joints_0", "TEXCOORD", 5};
+      sd.attrs[6] = {"weights_0", "TEXCOORD", 6};
+    }
+#if defined(_WIN32)
+    sd.vs.source = skinned ? kScene3DSkinnedVsHlsl : kScene3DStaticVsHlsl;
+    sd.vs.entry = "main";
+    sd.vs.d3d11_target = "vs_4_0";
+    sd.fs.source = kScene3DFsHlsl;
+    sd.fs.entry = "main";
+    sd.fs.d3d11_target = "ps_4_0";
+#elif defined(__APPLE__)
+    sd.vs.source = skinned ? kScene3DSkinnedVsMsl : kScene3DStaticVsMsl;
+    sd.vs.entry = "vs_main";
+    sd.fs.source = kScene3DFsMsl;
+    sd.fs.entry = "fs_main";
+#else
+    sd.vs.source = skinned ? kScene3DSkinnedVsSrc : kScene3DStaticVsSrc;
+    sd.fs.source = kScene3DFsSrc;
+#endif
+    sd.vs.uniform_blocks[0].size = sizeof(Scene3DVsUniforms);
+    sd.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+    sd.vs.uniform_blocks[0].uniforms[0] = {"modelMatrix", SG_UNIFORMTYPE_MAT4, 1};
+    sd.vs.uniform_blocks[0].uniforms[1] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
+    sd.vs.uniform_blocks[0].uniforms[2] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
+    sd.vs.uniform_blocks[0].uniforms[3] = {"useSkinning", SG_UNIFORMTYPE_FLOAT, 1};
+    if (skinned) {
+      sd.vs.uniform_blocks[1].size = sizeof(Scene3DSkinningUniforms);
+      sd.vs.uniform_blocks[1].layout = SG_UNIFORMLAYOUT_NATIVE;
+      sd.vs.uniform_blocks[1].uniforms[0] = {"jointMatrices", SG_UNIFORMTYPE_MAT4, 32};
+    }
 
-  s3d.fs.source = kScene3DFsSrc;
-  s3d.fs.uniform_blocks[0].size = sizeof(Scene3DFsUniforms);
-  s3d.fs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
-  s3d.fs.uniform_blocks[0].uniforms[0] = {"lightDirAndNight", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[1] = {"lightColorAndWet", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[2] = {"skyAmbientAndInt", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[3] = {"groundAmbientAndSpec", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[4] = {"materialParams", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[5] = {"skyColorAndFog", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[6] = {"cameraPosAndFogScale", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[7] = {"ringPos0", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[8] = {"ringColor0", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[9] = {"ringPos1", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[10] = {"ringColor1", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[11] = {"netHomeColor1", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[12] = {"netHomeColor2", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[13] = {"netAwayColor1", SG_UNIFORMTYPE_FLOAT4, 1};
-  s3d.fs.uniform_blocks[0].uniforms[14] = {"netAwayColor2", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].size = sizeof(Scene3DFsUniforms);
+    sd.fs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+    sd.fs.uniform_blocks[0].uniforms[0] = {"lightDirAndNight", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[1] = {"lightColorAndWet", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[2] = {"skyAmbientAndInt", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[3] = {"groundAmbientAndSpec", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[4] = {"materialParams", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[5] = {"skyColorAndFog", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[6] = {"cameraPosAndFogScale", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[7] = {"ringPos0", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[8] = {"ringColor0", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[9] = {"ringPos1", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[10] = {"ringColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[11] = {"netHomeColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[12] = {"netHomeColor2", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[13] = {"netAwayColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+    sd.fs.uniform_blocks[0].uniforms[14] = {"netAwayColor2", SG_UNIFORMTYPE_FLOAT4, 1};
 
-  s3d.fs.images[0] = {true, false, SG_IMAGETYPE_2D, SG_IMAGESAMPLETYPE_FLOAT};
-  s3d.fs.samplers[0] = {true, SG_SAMPLERTYPE_SAMPLE};
-  s3d.fs.image_sampler_pairs[0] = {true, 0, 0, "map_albedo"};
-  s3d.label = "scene3d_shd";
-  sgState->shdScene = sg_make_shader(&s3d);
+    sd.fs.images[0] = {true, false, SG_IMAGETYPE_2D, SG_IMAGESAMPLETYPE_FLOAT};
+    sd.fs.samplers[0] = {true, SG_SAMPLERTYPE_SAMPLE};
+    sd.fs.image_sampler_pairs[0] = {true, 0, 0, "map_albedo"};
+    sd.label = label;
+    return sg_make_shader(&sd);
+  };
+  sgState->shdSceneStatic = buildSceneShaderDesc(false, "scene3d_static_shd");
+  sgState->shdSceneSkinned = buildSceneShaderDesc(true, "scene3d_skinned_shd");
 
   auto makeScenePip = [&](bool skinned, bool cullBack, bool depthOn, const char* label) {
     sg_pipeline_desc pd{};
-    pd.shader = sgState->shdScene;
+    pd.shader = skinned ? sgState->shdSceneSkinned : sgState->shdSceneStatic;
     pd.index_type = SG_INDEXTYPE_UINT32;
     pd.face_winding = SG_FACEWINDING_CCW;
     pd.cull_mode = cullBack ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
@@ -1087,12 +2012,27 @@ void SokolRenderer3D::InitializePipelines() {
 
   // Instanced Crowd shader & pipeline
   sg_shader_desc cShd{};
-  cShd.attrs[0].name = "position";
-  cShd.attrs[1].name = "normal";
-  cShd.attrs[2].name = "partId";
-  cShd.attrs[3].name = "instancePosScale";
-  cShd.attrs[4].name = "instanceColorPhase";
+  cShd.attrs[0] = {"position", "TEXCOORD", 0};
+  cShd.attrs[1] = {"normal", "TEXCOORD", 1};
+  cShd.attrs[2] = {"partId", "TEXCOORD", 2};
+  cShd.attrs[3] = {"instancePosScale", "TEXCOORD", 3};
+  cShd.attrs[4] = {"instanceColorPhase", "TEXCOORD", 4};
+#if defined(_WIN32)
+  cShd.vs.source = kCrowdVsHlsl;
+  cShd.vs.entry = "main";
+  cShd.vs.d3d11_target = "vs_4_0";
+  cShd.fs.source = kCrowdFsHlsl;
+  cShd.fs.entry = "main";
+  cShd.fs.d3d11_target = "ps_4_0";
+#elif defined(__APPLE__)
+  cShd.vs.source = kCrowdVsMsl;
+  cShd.vs.entry = "vs_main";
+  cShd.fs.source = kCrowdFsMsl;
+  cShd.fs.entry = "fs_main";
+#else
   cShd.vs.source = kCrowdVsSrc;
+  cShd.fs.source = kCrowdFsSrc;
+#endif
   cShd.vs.uniform_blocks[0].size = sizeof(CrowdVsUniforms);
   cShd.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
   cShd.vs.uniform_blocks[0].uniforms[0] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
@@ -1100,7 +2040,6 @@ void SokolRenderer3D::InitializePipelines() {
   cShd.vs.uniform_blocks[0].uniforms[2] = {"timeSec", SG_UNIFORMTYPE_FLOAT, 1};
   cShd.vs.uniform_blocks[0].uniforms[3] = {"homeColor1", SG_UNIFORMTYPE_FLOAT4, 1};
   cShd.vs.uniform_blocks[0].uniforms[4] = {"homeColor2", SG_UNIFORMTYPE_FLOAT4, 1};
-  cShd.fs.source = kCrowdFsSrc;
   cShd.fs.uniform_blocks[0].size = sizeof(CrowdFsUniforms);
   cShd.fs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
   cShd.fs.uniform_blocks[0].uniforms[0] = {"lightColorAndExp", SG_UNIFORMTYPE_FLOAT4, 1};
@@ -1234,6 +2173,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   context_width = width;
   context_height = height;
   context_bpp = bpp;
+  vsyncEnabled = vsync;
   textureFilteringMode = std::clamp(textureFiltering, 0, 2);
   configuredAnisotropy = std::clamp(maxAnisotropy, 1.0f, 16.0f);
 
@@ -1247,6 +2187,136 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
 #endif
 
+#if defined(_WIN32)
+  SDL_WindowFlags winFlags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen) {
+    winFlags |= SDL_WINDOW_FULLSCREEN;
+  }
+  window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+  if (!window) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext",
+        "Failed to create SDL window (D3D11): " + std::string(SDL_GetError()));
+    return false;
+  }
+  HWND hwnd = static_cast<HWND>(
+      SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+  if (!hwnd) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext", "Could not acquire HWND for D3D11");
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    return false;
+  }
+
+  int drawableW = width;
+  int drawableH = height;
+  SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
+  context_width = std::max(1, drawableW);
+  context_height = std::max(1, drawableH);
+  drawable_width = context_width;
+  drawable_height = context_height;
+
+  d3d11State = new SokolD3D11State();
+  DXGI_SWAP_CHAIN_DESC scd{};
+  scd.BufferDesc.Width = static_cast<UINT>(drawable_width);
+  scd.BufferDesc.Height = static_cast<UINT>(drawable_height);
+  scd.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  scd.SampleDesc.Count = 1;
+  scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  scd.BufferCount = 2;
+  scd.OutputWindow = hwnd;
+  scd.Windowed = TRUE;
+  scd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+  const D3D_FEATURE_LEVEL featLevels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
+                                          D3D_FEATURE_LEVEL_10_0};
+  D3D_FEATURE_LEVEL outFeat = D3D_FEATURE_LEVEL_11_0;
+  HRESULT hr = D3D11CreateDeviceAndSwapChain(
+      nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, featLevels, 3, D3D11_SDK_VERSION, &scd,
+      &d3d11State->swapChain, &d3d11State->device, &outFeat, &d3d11State->context);
+  if (FAILED(hr)) {
+    Log(e_Warning, "SokolRenderer3D", "CreateContext",
+        "Hardware D3D11 unavailable, retrying with WARP software adapter...");
+    hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, featLevels, 3,
+                                       D3D11_SDK_VERSION, &scd, &d3d11State->swapChain,
+                                       &d3d11State->device, &outFeat, &d3d11State->context);
+  }
+  if (FAILED(hr) || !d3d11State->device || !d3d11State->context || !d3d11State->swapChain ||
+      !CreateD3D11Targets(d3d11State, drawable_width, drawable_height)) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext", "Failed to initialize D3D11 device/swapchain");
+    DestroyD3D11Targets(d3d11State);
+    SafeReleaseCom(d3d11State->swapChain);
+    SafeReleaseCom(d3d11State->context);
+    SafeReleaseCom(d3d11State->device);
+    delete d3d11State;
+    d3d11State = nullptr;
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    return false;
+  }
+
+  SDL_RaiseWindow(window);
+  SDL_SetWindowTitle(window, "League Soccer");
+  SDL_StartTextInput(window);
+
+  sg_desc sgDesc{};
+  sgDesc.buffer_pool_size = 2048;
+  sgDesc.image_pool_size = 2048;
+  sgDesc.sampler_pool_size = 64;
+  sgDesc.shader_pool_size = 32;
+  sgDesc.pipeline_pool_size = 64;
+  sgDesc.logger.func = SokolLogCallback;
+  sgDesc.context.color_format = SG_PIXELFORMAT_BGRA8;
+  sgDesc.context.depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+  sgDesc.context.sample_count = 1;
+  sgDesc.context.d3d11.device = d3d11State->device;
+  sgDesc.context.d3d11.device_context = d3d11State->context;
+  sgDesc.context.d3d11.render_target_view_userdata_cb = D3D11RtvCb;
+  sgDesc.context.d3d11.depth_stencil_view_userdata_cb = D3D11DsvCb;
+  sgDesc.context.d3d11.user_data = d3d11State;
+  sg_setup(&sgDesc);
+
+#elif defined(__APPLE__)
+  SDL_WindowFlags winFlags = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen) {
+    winFlags |= SDL_WINDOW_FULLSCREEN;
+  }
+  window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+  if (!window) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext",
+        "Failed to create SDL window (Metal): " + std::string(SDL_GetError()));
+    return false;
+  }
+
+  int drawableW = width;
+  int drawableH = height;
+  SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
+  context_width = std::max(1, drawableW);
+  context_height = std::max(1, drawableH);
+  drawable_width = context_width;
+  drawable_height = context_height;
+
+  sg_desc sgDesc{};
+  sgDesc.buffer_pool_size = 2048;
+  sgDesc.image_pool_size = 2048;
+  sgDesc.sampler_pool_size = 64;
+  sgDesc.shader_pool_size = 32;
+  sgDesc.pipeline_pool_size = 64;
+  sgDesc.logger.func = SokolLogCallback;
+
+  metalState = SokolMetalCreate(window, drawable_width, drawable_height, vsync, sgDesc.context);
+  if (!metalState) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext", "Failed to initialize Metal layer/device");
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    return false;
+  }
+
+  SDL_RaiseWindow(window);
+  SDL_SetWindowTitle(window, "League Soccer");
+  SDL_StartTextInput(window);
+  sg_setup(&sgDesc);
+
+#else
   SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef __EMSCRIPTEN__
   winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
@@ -1362,8 +2432,6 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   int drawableH = height;
   SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
 #ifdef __EMSCRIPTEN__
-  // Keep logical 2D HUD layout coordinates fixed at the initial virtual resolution (1280x720)
-  // while tracking the actual browser canvas pixel size in drawable_width / drawable_height.
   context_width = std::max(1, width);
   context_height = std::max(1, height);
   drawable_width = std::max(1, drawableW);
@@ -1395,6 +2463,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   sgDesc.pipeline_pool_size = 64;
   sgDesc.logger.func = SokolLogCallback;
   sg_setup(&sgDesc);
+#endif
 
   if (!sg_isvalid()) {
     Log(e_FatalError, "SokolRenderer3D", "CreateContext", "sg_setup failed");
@@ -1403,6 +2472,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 
   InitializePipelines();
   InitializeCrowdBuffers();
+  RefreshDrawableSize();
 
   Log(e_Notice, "SokolRenderer3D", "CreateContext",
       "Initialized sokol_gfx backend=" + std::to_string(static_cast<int>(sg_query_backend())) +
@@ -1458,8 +2528,10 @@ void SokolRenderer3D::Exit() {
       sg_destroy_pipeline(sgState->pipSceneStaticNoCull);
     if (sgState->pipSceneStaticCull.id != SG_INVALID_ID)
       sg_destroy_pipeline(sgState->pipSceneStaticCull);
-    if (sgState->shdScene.id != SG_INVALID_ID)
-      sg_destroy_shader(sgState->shdScene);
+    if (sgState->shdSceneSkinned.id != SG_INVALID_ID)
+      sg_destroy_shader(sgState->shdSceneSkinned);
+    if (sgState->shdSceneStatic.id != SG_INVALID_ID)
+      sg_destroy_shader(sgState->shdSceneStatic);
     if (sgState->pipOverlay.id != SG_INVALID_ID)
       sg_destroy_pipeline(sgState->pipOverlay);
     if (sgState->shdOverlay.id != SG_INVALID_ID)
@@ -1468,6 +2540,21 @@ void SokolRenderer3D::Exit() {
     sg_shutdown();
   }
 
+#ifdef _WIN32
+  if (d3d11State) {
+    DestroyD3D11Targets(d3d11State);
+    SafeReleaseCom(d3d11State->swapChain);
+    SafeReleaseCom(d3d11State->context);
+    SafeReleaseCom(d3d11State->device);
+    delete d3d11State;
+    d3d11State = nullptr;
+  }
+#elif defined(__APPLE__)
+  if (metalState) {
+    SokolMetalDestroy(metalState);
+    metalState = nullptr;
+  }
+#endif
   if (context) {
     SDL_GL_DestroyContext(context);
     context = nullptr;

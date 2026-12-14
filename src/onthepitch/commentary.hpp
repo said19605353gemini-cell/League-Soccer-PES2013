@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "scene/objects/sound.hpp"
@@ -96,10 +98,18 @@ private:
 
   void LoadClips(CommentaryEvent event, const std::vector<std::string>& names);
   void LoadPlayerClips(TeamData* team);
+  void ReloadLazyWebClips();
   bool LoadSingleFile(const std::string& relPath, const std::string& objName, Clip& outClip);
 
   std::shared_ptr<Scene3D> scene3D;
   std::string activeLang = "off";
+  TeamData* cachedHomeTeam = nullptr;
+  TeamData* cachedAwayTeam = nullptr;
+  std::vector<std::pair<CommentaryEvent, std::string>> queuedEventClips;
+  std::unordered_set<int> loadedPlayerNameIds;
+  std::unordered_set<int> loadedPlayerGoalIds;
+  unsigned long lastWebAudioGen = 0;
+  unsigned long lastLazyPoll_ms = 0;
   std::array<std::vector<Clip>, static_cast<size_t>(CommentaryEvent::Count)> clips;
   std::array<unsigned long, static_cast<size_t>(CommentaryEvent::Count)> lastPlayed_ms{};
   std::unordered_map<int, Clip> playerNameClips;
