@@ -76,6 +76,7 @@ private:
   void MoveSelection(int dx, int dy);
   void ActivateSelectedTarget();
   void AppendCharToFocused(char ch);
+  void AppendUtf8ToFocused(const std::string& utf8);
   void BackspaceFocused();
   void ClearFocused();
   void CycleFocus();
@@ -98,6 +99,8 @@ private:
   std::string lastViewKey;
   bool hoveredMusicPill = false;
   bool prevMouseDown = false;
+  float prevMouseX = -1.0f;
+  float prevMouseY = -1.0f;
   SDL_Rect musicPillHitPx{0, 0, 0, 0};
 
   FocusField focusedField = kFieldAuthUser;

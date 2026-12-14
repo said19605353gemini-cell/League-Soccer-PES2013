@@ -45,6 +45,7 @@ rules_version = '2';
 //   - hostEndpoint: string (0..64)
 //   - hostEosPuid: string (0..128)
 //   - eosLobbyId: string (0..128)
+//   - hostSdpOffer: string (0..16384)
 //   - guestUid: string (0..128)
 //   - guestName: string (0..32)
 //   - guestTeamId: int (0..100000)
@@ -57,6 +58,7 @@ rules_version = '2';
 //   - guestMatchReady: bool
 //   - guestEndpoint: string (0..64)
 //   - guestEosPuid: string (0..128)
+//   - guestSdpAnswer: string (0..16384)
 //   - status: string ("waiting" | "side_select" | "team_select" | "match_options" | "in_match" | "closed")
 //   - createdAt: int (epoch ms) [immutable]
 //   - updatedAt: int (epoch ms)
@@ -121,10 +123,10 @@ service cloud.firestore {
                'hasPassword', 'passwordHash',
                'hostUid', 'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
                'hostControllers', 'hostLoungeReady', 'hostSideReady', 'hostTeamReady',
-               'hostMatchReady', 'hostEndpoint', 'hostEosPuid', 'eosLobbyId',
+               'hostMatchReady', 'hostEndpoint', 'hostEosPuid', 'eosLobbyId', 'hostSdpOffer',
                'guestUid', 'guestName', 'guestTeamId', 'guestSide', 'guestDeviceType',
                'guestControllers', 'guestLoungeReady', 'guestSideReady', 'guestTeamReady',
-               'guestMatchReady', 'guestEndpoint', 'guestEosPuid',
+               'guestMatchReady', 'guestEndpoint', 'guestEosPuid', 'guestSdpAnswer',
                'status', 'createdAt', 'updatedAt'
              ]) &&
              isValidString(d.roomId, 1, 64) &&
@@ -146,6 +148,7 @@ service cloud.firestore {
              isValidString(d.hostEndpoint, 0, 64) &&
              isValidString(d.hostEosPuid, 0, 128) &&
              isValidString(d.eosLobbyId, 0, 128) &&
+             isValidString(d.hostSdpOffer, 0, 16384) &&
              isValidString(d.guestUid, 0, 128) &&
              isValidString(d.guestName, 0, 32) &&
              d.guestTeamId is int && d.guestTeamId >= 0 && d.guestTeamId <= 100000 &&
@@ -158,6 +161,7 @@ service cloud.firestore {
              d.guestMatchReady is bool &&
              isValidString(d.guestEndpoint, 0, 64) &&
              isValidString(d.guestEosPuid, 0, 128) &&
+             isValidString(d.guestSdpAnswer, 0, 16384) &&
              (d.status in ['waiting', 'side_select', 'team_select', 'match_options', 'in_match', 'closed']) &&
              d.createdAt is int && d.createdAt >= 0 &&
              d.updatedAt is int && d.updatedAt >= 0;
@@ -220,7 +224,7 @@ service cloud.firestore {
                              'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
                              'hostControllers', 'hostLoungeReady', 'hostSideReady',
                              'hostTeamReady', 'hostMatchReady', 'hostEndpoint',
-                             'hostEosPuid', 'eosLobbyId', 'status'
+                             'hostEosPuid', 'eosLobbyId', 'hostSdpOffer', 'status'
                            ])
                          ) ||
                          (
@@ -230,7 +234,7 @@ service cloud.firestore {
                              'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
                              'hostControllers', 'hostLoungeReady', 'hostSideReady',
                              'hostTeamReady', 'hostMatchReady', 'hostEndpoint',
-                             'hostEosPuid', 'eosLobbyId'
+                             'hostEosPuid', 'eosLobbyId', 'hostSdpOffer'
                            ]) &&
                            isValidGuestStatusTransition(resource.data, request.resource.data)
                          )

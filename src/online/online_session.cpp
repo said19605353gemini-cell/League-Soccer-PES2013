@@ -82,6 +82,9 @@ void OnlineSession::Shutdown() {
   inOnlineMatch_ = false;
   pendingMatchLaunch_ = false;
   currentRoom_ = OnlineRoom{};
+  appliedRemoteAnswer_.clear();
+  appliedRemoteOffer_.clear();
+  webrtc_.Close();
   eos_.Shutdown();
   udp_.Shutdown();
   initialized_ = false;
@@ -259,9 +262,12 @@ void OnlineSession::SignOut() {
   user_ = OnlineUser{};
   rooms_.clear();
   currentRoom_ = OnlineRoom{};
+  appliedRemoteAnswer_.clear();
+  appliedRemoteOffer_.clear();
   remoteControllers_ = {{0, 1}};
   statusMessage_.clear();
   errorMessage_.clear();
+  webrtc_.Close();
   udp_.ClearRemoteEndpoint();
   inOnlineMatch_ = false;
   pendingMatchLaunch_ = false;
@@ -311,12 +317,19 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
     }
     eos_.CreateLobby(roomName, 2);
 
+    std::string offerSdp;
+    std::string rtcErr;
+    webrtc_.CreateOffer(offerSdp, rtcErr);
+
     FirebaseClient fb(cfg);
     OnlineRoom created;
     std::string err;
-    if (fb.CreateRoom(u, roomName, password, hostTeamId, endpoint, puid, lobbyId, created, err)) {
+    if (fb.CreateRoom(u, roomName, password, hostTeamId, endpoint, puid, lobbyId, created, err,
+                      offerSdp)) {
       std::lock_guard<std::mutex> lock(mutex_);
       currentRoom_ = std::move(created);
+      appliedRemoteAnswer_.clear();
+      appliedRemoteOffer_.clear();
       lastPeerRxMs_ = 0;
       udp_.ClearRemoteEndpoint();
       localSideSelection_ = -1;
@@ -350,11 +363,26 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
       puid = eos_.GetLocalPuidString();
     }
     FirebaseClient fb(cfg);
+    std::string answerSdp;
+    if (!room.hostSdpOffer.empty() && room.hostUid != u.uid) {
+      std::string rtcErr;
+      webrtc_.AcceptOfferAndCreateAnswer(room.hostSdpOffer, answerSdp, rtcErr);
+    }
     OnlineRoom joined;
     std::string err;
-    if (fb.JoinRoom(u, room, password, guestTeamId, endpoint, puid, joined, err)) {
+    if (fb.JoinRoom(u, room, password, guestTeamId, endpoint, puid, joined, err, answerSdp)) {
       if (!joined.eosLobbyId.empty()) {
         eos_.JoinLobbyById(joined.eosLobbyId);
+      }
+      if (!joined.hostSdpOffer.empty() && joined.hostUid != u.uid && answerSdp.empty()) {
+        std::string rtcErr;
+        if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
+            !answerSdp.empty()) {
+          joined.guestSdpAnswer = answerSdp;
+          joined.updatedAtMs = CurrentEpochMs();
+          std::string updErr;
+          fb.UpdateRoom(u, joined, updErr);
+        }
       }
       {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -416,11 +444,23 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
       puid = eos_.GetLocalPuidString();
     }
     FirebaseClient fb(cfg);
+    std::string answerSdp;
     OnlineRoom joined;
     std::string err;
-    if (fb.JoinRoomByKey(u, roomKey, password, guestTeamId, endpoint, puid, joined, err)) {
+    if (fb.JoinRoomByKey(u, roomKey, password, guestTeamId, endpoint, puid, joined, err,
+                         answerSdp)) {
       if (!joined.eosLobbyId.empty()) {
         eos_.JoinLobbyById(joined.eosLobbyId);
+      }
+      if (!joined.hostSdpOffer.empty() && joined.hostUid != u.uid) {
+        std::string rtcErr;
+        if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
+            !answerSdp.empty()) {
+          joined.guestSdpAnswer = answerSdp;
+          joined.updatedAtMs = CurrentEpochMs();
+          std::string updErr;
+          fb.UpdateRoom(u, joined, updErr);
+        }
       }
       {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -535,11 +575,35 @@ void OnlineSession::PollCurrentRoomAsync() {
         }
 
         if (latest.status == "closed") {
+          webrtc_.Close();
           std::lock_guard<std::mutex> lock(mutex_);
           currentRoom_ = OnlineRoom{};
+          appliedRemoteAnswer_.clear();
+          appliedRemoteOffer_.clear();
           udp_.ClearRemoteEndpoint();
           errorMessage_ = "Oda kurucu tarafindan kapatildi.";
           return;
+        }
+
+        // Complete WebRTC SDP handshake asynchronously via Firestore signaling
+        if (iAmHost) {
+          if (!latest.guestSdpAnswer.empty() && latest.guestSdpAnswer != appliedRemoteAnswer_) {
+            std::string rtcErr;
+            if (webrtc_.SetRemoteAnswer(latest.guestSdpAnswer, rtcErr)) {
+              appliedRemoteAnswer_ = latest.guestSdpAnswer;
+            }
+          } else if (latest.guestUid.empty() && !appliedRemoteAnswer_.empty()) {
+            appliedRemoteAnswer_.clear();
+            std::string freshOffer;
+            std::string rtcErr;
+            if (webrtc_.CreateOffer(freshOffer, rtcErr) && !freshOffer.empty()) {
+              latest.hostSdpOffer = freshOffer;
+              latest.guestSdpAnswer.clear();
+              latest.updatedAtMs = CurrentEpochMs();
+              std::string updErr;
+              fb.UpdateRoom(userCopy, latest, updErr);
+            }
+          }
         }
 
         {
@@ -998,10 +1062,13 @@ void OnlineSession::LeaveRoomAsync() {
       u = user_;
       r = currentRoom_;
       currentRoom_ = OnlineRoom{};
+      appliedRemoteAnswer_.clear();
+      appliedRemoteOffer_.clear();
       udp_.ClearRemoteEndpoint();
       inOnlineMatch_ = false;
       pendingMatchLaunch_ = false;
     }
+    webrtc_.Close();
     eos_.LeaveLobby();
 
     if (u.signedIn && !r.roomId.empty()) {
@@ -1021,6 +1088,7 @@ void OnlineSession::LeaveRoomAsync() {
         r.guestMatchReady = false;
         r.guestEndpoint.clear();
         r.guestEosPuid.clear();
+        r.guestSdpAnswer.clear();
         r.updatedAtMs = CurrentEpochMs();
         fb.UpdateRoom(u, r, err);
       }
@@ -1064,6 +1132,7 @@ void OnlineSession::SendP2PControlPacket(uint8_t packetType, int32_t teamId) {
   if (!peerPuid.empty() && eos_.IsLoggedIn()) {
     eos_.SendP2PPacket(peerPuid, bytes.data(), bytes.size(), true);
   }
+  webrtc_.Send(bytes.data(), bytes.size());
   udp_.Send(bytes.data(), bytes.size());
 }
 
@@ -1075,12 +1144,15 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
 
   const int64_t now = CurrentEpochMs();
 
-  // Receive packets from EOS P2P and UDP fallback
+  // Receive packets from WebRTC DataChannel, legacy EOS P2P, and UDP LAN fallback
   uint8_t rxBuf[256];
   for (int iter = 0; iter < 16; ++iter) {
     std::string sender;
-    int rxLen = eos_.ReceiveP2PPacket(rxBuf, sizeof(rxBuf), sender);
+    int rxLen = webrtc_.Receive(rxBuf, sizeof(rxBuf));
     bool fromUdp = false;
+    if (rxLen <= 0) {
+      rxLen = eos_.ReceiveP2PPacket(rxBuf, sizeof(rxBuf), sender);
+    }
     if (rxLen <= 0) {
       rxLen = udp_.Receive(rxBuf, sizeof(rxBuf), sender);
       fromUdp = (rxLen > 0);
@@ -1117,6 +1189,7 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       if (!peerPuid.empty() && eos_.IsLoggedIn()) {
         eos_.SendP2PPacket(peerPuid, bytes.data(), bytes.size(), false);
       }
+      webrtc_.Send(bytes.data(), bytes.size());
       udp_.Send(bytes.data(), bytes.size());
     } else if (pkt.type == OnlineInputPacket::kTypePong) {
       const uint32_t nowLow = static_cast<uint32_t>(now & 0xFFFFFFFFu);
@@ -1217,6 +1290,7 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       if (!peerPuid.empty() && eos_.IsLoggedIn()) {
         eos_.SendP2PPacket(peerPuid, bytes.data(), bytes.size(), false);
       }
+      webrtc_.Send(bytes.data(), bytes.size());
       udp_.Send(bytes.data(), bytes.size());
     }
     if (lastPeerRxMs_ > 0 && (now - lastPeerRxMs_ > 3000)) {
@@ -1260,6 +1334,7 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
     if (!peerPuid.empty() && eos_.IsLoggedIn()) {
       eos_.SendP2PPacket(peerPuid, bytes.data(), bytes.size(), false);
     }
+    webrtc_.Send(bytes.data(), bytes.size());
     udp_.Send(bytes.data(), bytes.size());
     }
   }
@@ -1372,6 +1447,9 @@ std::string OnlineSession::GetErrorMessage() const {
 }
 
 std::string OnlineSession::GetEosStatusText() const {
+  if (webrtc_.IsAvailable()) {
+    return webrtc_.GetStatusText();
+  }
   return eos_.GetStatusText();
 }
 

@@ -176,6 +176,14 @@ size_t OnlinePage::MaxLenForField(FocusField f) const {
 void OnlinePage::AppendCharToFocused(char ch) {
   if (ch == 0)
     return;
+  if (focusedField == kFieldNone) {
+    auto& sess = online::OnlineSession::GetInstance();
+    if (!sess.IsSignedIn()) {
+      focusedField = (authTab == 2) ? kFieldGuestName : kFieldAuthUser;
+    } else if (!sess.IsInRoom()) {
+      focusedField = showPasswordPrompt ? kFieldPromptPass : kFieldCreateName;
+    }
+  }
   std::string* buf = ActiveBuffer(focusedField);
   if (!buf || buf->size() >= MaxLenForField(focusedField))
     return;
@@ -184,6 +192,53 @@ void OnlinePage::AppendCharToFocused(char ch) {
   }
   buf->push_back(ch);
   needsRedraw = true;
+}
+
+void OnlinePage::AppendUtf8ToFocused(const std::string& utf8) {
+  const auto* p = reinterpret_cast<const unsigned char*>(utf8.data());
+  const size_t n = utf8.size();
+  size_t i = 0;
+  while (i < n) {
+    uint32_t cp = 0;
+    const unsigned char b0 = p[i];
+    if (b0 < 0x80) {
+      cp = b0;
+      ++i;
+    } else if ((b0 & 0xE0) == 0xC0 && i + 1 < n) {
+      cp = ((b0 & 0x1Fu) << 6) | (p[i + 1] & 0x3Fu);
+      i += 2;
+    } else if ((b0 & 0xF0) == 0xE0 && i + 2 < n) {
+      cp = ((b0 & 0x0Fu) << 12) | ((p[i + 1] & 0x3Fu) << 6) | (p[i + 2] & 0x3Fu);
+      i += 3;
+    } else if ((b0 & 0xF8) == 0xF0 && i + 3 < n) {
+      cp = ((b0 & 0x07u) << 18) | ((p[i + 1] & 0x3Fu) << 12) | ((p[i + 2] & 0x3Fu) << 6) |
+           (p[i + 3] & 0x3Fu);
+      i += 4;
+    } else {
+      ++i;
+      continue;
+    }
+
+    if (cp >= 0x20 && cp < 0x7F) {
+      AppendCharToFocused(static_cast<char>(cp));
+    } else {
+      switch (cp) {
+        case 0x0131: AppendCharToFocused('i'); break;  // ı
+        case 0x0130: AppendCharToFocused('I'); break;  // İ
+        case 0x015F: AppendCharToFocused('s'); break;  // ş
+        case 0x015E: AppendCharToFocused('S'); break;  // Ş
+        case 0x011F: AppendCharToFocused('g'); break;  // ğ
+        case 0x011E: AppendCharToFocused('G'); break;  // Ğ
+        case 0x00FC: AppendCharToFocused('u'); break;  // ü
+        case 0x00DC: AppendCharToFocused('U'); break;  // Ü
+        case 0x00F6: AppendCharToFocused('o'); break;  // ö
+        case 0x00D6: AppendCharToFocused('O'); break;  // Ö
+        case 0x00E7: AppendCharToFocused('c'); break;  // ç
+        case 0x00C7: AppendCharToFocused('C'); break;  // Ç
+        default: break;
+      }
+    }
+  }
 }
 
 void OnlinePage::BackspaceFocused() {
@@ -953,8 +1008,15 @@ void OnlinePage::Process() {
   }
 
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool mouseMoved =
+      (prevMouseX >= 0.0f) &&
+      (std::fabs(mouse.x - prevMouseX) > 0.15f || std::fabs(mouse.y - prevMouseY) > 0.15f);
+  if (mouse.inBounds) {
+    prevMouseX = mouse.x;
+    prevMouseY = mouse.y;
+  }
   const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
-  if (nowHoverMusic != hoveredMusicPill) {
+  if ((mouseMoved || mouse.clicked) && nowHoverMusic != hoveredMusicPill) {
     hoveredMusicPill = nowHoverMusic;
     needsRedraw = true;
     if (nowHoverMusic)
@@ -978,7 +1040,7 @@ void OnlinePage::Process() {
       }
     }
   }
-  if (nowHover != hoveredTargetIdx) {
+  if ((mouseMoved || mouse.clicked) && nowHover != hoveredTargetIdx) {
     hoveredTargetIdx = nowHover;
     if (nowHover >= 0) {
       selectedTargetIdx = nowHover;
@@ -1131,20 +1193,19 @@ void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   const bool shift = (mod & SDL_KMOD_SHIFT) != 0;
   const bool caps = (mod & SDL_KMOD_CAPS) != 0;
   const bool ctrl = (mod & SDL_KMOD_CTRL) != 0;
+  const bool altGr = ((mod & SDL_KMOD_RALT) != 0) || ((mod & SDL_KMOD_ALT) && ctrl);
 
   bool handled = false;
+  const std::string& textInput = event->GetTextInput();
+
   for (SDL_Keycode key : event->GetKeyRepeated()) {
     if (!event->GetKeyRepeated(key))
       continue;
 
-    if (ctrl && key == SDLK_V) {
+    if (ctrl && !altGr && key == SDLK_V) {
       char* clip = SDL_GetClipboardText();
       if (clip) {
-        for (const char* p = clip; *p; ++p) {
-          if (static_cast<unsigned char>(*p) >= 0x20 && static_cast<unsigned char>(*p) < 0x7F) {
-            AppendCharToFocused(*p);
-          }
-        }
+        AppendUtf8ToFocused(clip);
         SDL_free(clip);
       }
       handled = true;
@@ -1160,13 +1221,18 @@ void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
     } else if (key == SDLK_KP_ENTER) {
       ActivateSelectedTarget();
       handled = true;
-    } else {
+    } else if (textInput.empty() && (!ctrl || altGr)) {
       const char ch = TranslateKeyToAscii(key, shift, caps);
       if (ch != 0) {
         AppendCharToFocused(ch);
         handled = true;
       }
     }
+  }
+
+  if (!textInput.empty() && (!ctrl || altGr)) {
+    AppendUtf8ToFocused(textInput);
+    handled = true;
   }
 
   if (handled) {

@@ -76,7 +76,18 @@ void Gui2Task::ProcessEvents() {
   bool needsKeyboardEvent = false;
 
   auto currentKeyState = UserEventManager::GetInstance().GetKeyboardState();
+  const std::string queuedText = UserEventManager::GetInstance().ConsumeTextInput();
+  const std::vector<SDL_Keycode> queuedKeyDowns =
+      UserEventManager::GetInstance().ConsumePendingKeyDowns();
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+
+  if (!queuedText.empty()) {
+    event->SetTextInput(queuedText);
+    needsKeyboardEvent = true;
+  }
+
+  std::set<SDL_Keycode> firedOnce;
+  std::set<SDL_Keycode> firedRepeated;
 
   for (auto keyState : currentKeyState) {
     auto pressedKey = keyState.first;
@@ -90,6 +101,7 @@ void Gui2Task::ProcessEvents() {
     // only when pressed first time
     if (prevKeyState.count(pressedKey) == 0) {
       event->SetKeyOnce(pressedKey);
+      firedOnce.insert(pressedKey);
 
       if (keyboard) {
         if (pressedKey == SDLK_RETURN) {
@@ -113,6 +125,7 @@ void Gui2Task::ProcessEvents() {
     // when pressed first time, then at a steady rate while held
     if (keyRepeat[pressedKey].Update(true, now_ms)) {
       event->SetKeyRepeated(pressedKey);
+      firedRepeated.insert(pressedKey);
 
       if (keyboard) {
         if (pressedKey == SDLK_UP) {
@@ -125,6 +138,52 @@ void Gui2Task::ProcessEvents() {
           wEvent->SetDirection(Vector3(0, 1, 0));
           needsWindowingEvent = true;
         } else if (pressedKey == SDLK_LEFT) {
+          wEvent->SetDirection(Vector3(-1, 0, 0));
+          needsWindowingEvent = true;
+        }
+      }
+    }
+  }
+
+  // Ensure fast key taps that released before this frame's poll are never lost
+  for (SDL_Keycode qk : queuedKeyDowns) {
+    if (firedOnce.count(qk) == 0) {
+      event->SetKeyOnce(qk);
+      firedOnce.insert(qk);
+      needsKeyboardEvent = true;
+      if (keyboard) {
+        if (qk == SDLK_RETURN) {
+          wEvent->SetActivate();
+          needsWindowingEvent = true;
+        } else if (qk == SDLK_ESCAPE) {
+          wEvent->SetEscape();
+          needsWindowingEvent = true;
+        } else if (qk == SDLK_TAB) {
+          const SDL_Keymod mods = SDL_GetModState();
+          if (mods & SDL_KMOD_SHIFT) {
+            wEvent->SetTabPrev();
+          } else {
+            wEvent->SetTabNext();
+          }
+          needsWindowingEvent = true;
+        }
+      }
+    }
+    if (firedRepeated.count(qk) == 0) {
+      event->SetKeyRepeated(qk);
+      firedRepeated.insert(qk);
+      needsKeyboardEvent = true;
+      if (keyboard) {
+        if (qk == SDLK_UP) {
+          wEvent->SetDirection(Vector3(0, -1, 0));
+          needsWindowingEvent = true;
+        } else if (qk == SDLK_RIGHT) {
+          wEvent->SetDirection(Vector3(1, 0, 0));
+          needsWindowingEvent = true;
+        } else if (qk == SDLK_DOWN) {
+          wEvent->SetDirection(Vector3(0, 1, 0));
+          needsWindowingEvent = true;
+        } else if (qk == SDLK_LEFT) {
           wEvent->SetDirection(Vector3(-1, 0, 0));
           needsWindowingEvent = true;
         }

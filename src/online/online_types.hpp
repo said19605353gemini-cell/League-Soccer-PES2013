@@ -7,7 +7,7 @@
 
 namespace online {
 
-inline constexpr const char* kOnlineGameVersion = "0.4.0";
+inline constexpr const char* kOnlineGameVersion = "0.6.0";
 
 struct OnlineConfig {
   std::string gameVersion = kOnlineGameVersion;
@@ -77,6 +77,7 @@ struct OnlineRoom {
   std::string hostEndpoint;
   std::string hostEosPuid;
   std::string eosLobbyId;
+  std::string hostSdpOffer;
   std::string guestUid;
   std::string guestName;
   int guestTeamId = 202;  // Galatasaray / Away default
@@ -89,6 +90,7 @@ struct OnlineRoom {
   bool guestMatchReady = false;
   std::string guestEndpoint;
   std::string guestEosPuid;
+  std::string guestSdpAnswer;
   std::string status = "waiting";  // "waiting", "side_select", "team_select", "match_options", "in_match", "closed"
   bool allowLateJoin = true;
   int64_t createdAtMs = 0;

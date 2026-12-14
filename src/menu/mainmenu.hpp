@@ -113,6 +113,8 @@ protected:
   int hoveredIndex = -1;
   bool hoveredMusicPill = false;
   bool prevMouseDown = false;
+  float prevMouseX = -1.0f;
+  float prevMouseY = -1.0f;
   SDL_Rect musicPillHitPx{0, 0, 0, 0};
   int lastDrawnVideoFrame = -1;
   unsigned long lastCanvasRedraw_ms = 0;

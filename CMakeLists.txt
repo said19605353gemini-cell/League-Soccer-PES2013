@@ -6,7 +6,7 @@ endif()
 set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
-set(VERSION_MINOR 5)
+set(VERSION_MINOR 6)
 set(VERSION_PATCH 0)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
@@ -17,6 +17,10 @@ include(CTest)
 option(GAMEPLAYFOOTBALL_BUILD_GAME "Build the SDL/OpenGL game executable and runtime libraries." ON)
 option(GAMEPLAYFOOTBALL_BUILD_DOCS "Generate API documentation with Doxygen (requires doxygen)." OFF)
 option(GAMEPLAYFOOTBALL_STATIC_CRT "Use static MSVC runtime (/MT, /MTd) on Windows." OFF)
+option(GAMEPLAYFOOTBALL_USE_SOKOL_GFX "Enable cross-platform sokol_gfx renderer backend." ON)
+option(GAMEPLAYFOOTBALL_USE_WEBRTC "Enable cross-platform WebRTC DataChannel P2P (libdatachannel)." ON)
+option(GAMEPLAYFOOTBALL_USE_CURL "Enable cross-platform libcurl HTTPS client for Firebase." ON)
+option(GAMEPLAYFOOTBALL_USE_EOS_SDK "Enable legacy Windows-only Epic Online Services SDK." OFF)
 if(MSVC AND (GAMEPLAYFOOTBALL_STATIC_CRT OR VCPKG_TARGET_TRIPLET MATCHES "static"))
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   set(GAMEPLAYFOOTBALL_STATIC_CRT ON CACHE BOOL "Use static MSVC runtime (/MT, /MTd) on Windows." FORCE)
@@ -87,10 +91,26 @@ set(SDL3_INCLUDE_DIR "")
 set(STB_INCLUDE_DIR "")
 set(MINIAUDIO_INCLUDE_DIR "")
 set(GLAD_INCLUDE_DIR "")
+set(SOKOL_INCLUDE_DIR "")
+
+# Cross-platform online transport (libcurl + WebRTC via libdatachannel)
+set(GF_CURL_TARGET "")
+if(GAMEPLAYFOOTBALL_USE_CURL)
+  find_package(CURL REQUIRED)
+  gf_pick_target(GF_CURL_TARGET CURL::libcurl CURL::libcurl_static CURL::libcurl_shared)
+endif()
+
+set(GF_WEBRTC_TARGET "")
+if(GAMEPLAYFOOTBALL_USE_WEBRTC)
+  find_package(LibDataChannel CONFIG REQUIRED)
+  gf_pick_target(GF_WEBRTC_TARGET LibDataChannel::LibDataChannelStatic LibDataChannel::LibDataChannel)
+endif()
 
 # Find required modern libraries
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  find_package(OpenGL REQUIRED)
+  if(NOT ANDROID)
+    find_package(OpenGL REQUIRED)
+  endif()
   find_package(SDL3 CONFIG REQUIRED)
   find_package(glad CONFIG REQUIRED)
   find_package(ZLIB REQUIRED)
@@ -98,7 +118,11 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
 
   gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
   gf_pick_target(GF_GLAD_TARGET glad::glad)
-  gf_pick_target(GF_OPENGL_TARGET OpenGL::GL)
+  if(TARGET OpenGL::GL)
+    gf_pick_target(GF_OPENGL_TARGET OpenGL::GL)
+  elseif(ANDROID)
+    set(GF_OPENGL_TARGET GLESv3)
+  endif()
 
   if(NOT STB_INCLUDE_DIR)
     unset(STB_INCLUDE_DIR CACHE)
@@ -129,6 +153,19 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(NOT MINIAUDIO_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/miniaudio.h")
     set(MINIAUDIO_INCLUDE_DIR "${STB_INCLUDE_DIR}")
   endif()
+  if(GAMEPLAYFOOTBALL_USE_SOKOL_GFX)
+    if(NOT SOKOL_INCLUDE_DIR)
+      unset(SOKOL_INCLUDE_DIR CACHE)
+    endif()
+    find_path(SOKOL_INCLUDE_DIR NAMES sokol_gfx.h)
+    if(NOT SOKOL_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/sokol_gfx.h")
+      set(SOKOL_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+    endif()
+    if(NOT SOKOL_INCLUDE_DIR)
+      message(FATAL_ERROR "Could not locate sokol_gfx.h.")
+    endif()
+    add_compile_definitions(GF_USE_SOKOL_GFX=1)
+  endif()
   if(NOT SDL3_INCLUDE_DIR)
     message(FATAL_ERROR "Could not locate SDL3/SDL.h.")
   endif()
@@ -155,6 +192,7 @@ function(gf_target_includes tgt)
     ${SDL3_INCLUDE_DIR}
     ${STB_INCLUDE_DIR}
     ${MINIAUDIO_INCLUDE_DIR}
+    ${SOKOL_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
     ${ZLIB_INCLUDE_DIRS}
   )
@@ -179,7 +217,8 @@ target_include_directories(gf_ballphysicslib PUBLIC
 set(EOS_SDK_ROOT "C:/Users/SaidNurs/.gemini/antigravity/scratch/EOS-SDK-61032899-Release-v1.20.1.2/SDK"
   CACHE PATH "Path to Epic Online Services SDK directory")
 set(GF_HAS_EOS_SDK FALSE)
-if(WIN32 AND
+if(GAMEPLAYFOOTBALL_USE_EOS_SDK AND
+   WIN32 AND
    CMAKE_SIZEOF_VOID_P EQUAL 8 AND
    EXISTS "${EOS_SDK_ROOT}/Include/eos_sdk.h" AND
    EXISTS "${EOS_SDK_ROOT}/Lib/EOSSDK-Win64-Shipping.lib" AND
@@ -187,7 +226,7 @@ if(WIN32 AND
   set(GF_HAS_EOS_SDK TRUE)
   message(STATUS "Epic Online Services SDK found at ${EOS_SDK_ROOT}")
 else()
-  message(STATUS "Epic Online Services SDK not active for this architecture; building with UDP P2P fallback")
+  message(STATUS "Online backend: Cross-platform WebRTC (libdatachannel) + Firebase REST (libcurl)")
 endif()
 
 set(GF_EOS_REDIST_DLLS "")
@@ -215,8 +254,22 @@ target_include_directories(onlinelib PUBLIC
   ${PROJECT_SOURCE_DIR}/src
 )
 target_link_libraries(onlinelib PUBLIC gf_mathlib)
+if(GF_CURL_TARGET)
+  target_compile_definitions(onlinelib PUBLIC GF_USE_CURL=1)
+  target_link_libraries(onlinelib PUBLIC ${GF_CURL_TARGET})
+endif()
+if(GF_WEBRTC_TARGET)
+  target_compile_definitions(onlinelib PUBLIC GF_USE_WEBRTC=1)
+  target_link_libraries(onlinelib PUBLIC ${GF_WEBRTC_TARGET})
+endif()
 if(WIN32)
-  target_link_libraries(onlinelib PUBLIC winhttp ws2_32)
+  target_link_libraries(onlinelib PUBLIC ws2_32 crypt32 bcrypt iphlpapi normaliz)
+  if(NOT GF_CURL_TARGET)
+    target_link_libraries(onlinelib PUBLIC winhttp)
+  endif()
+endif()
+if(UNIX AND NOT APPLE)
+  target_link_libraries(onlinelib PUBLIC pthread)
 endif()
 if(GF_HAS_EOS_SDK)
   target_compile_definitions(onlinelib PUBLIC GF_USE_EOS_SDK=1)
@@ -333,6 +386,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     ${SDL3_INCLUDE_DIR}
     ${STB_INCLUDE_DIR}
     ${MINIAUDIO_INCLUDE_DIR}
+    ${SOKOL_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
     ${ZLIB_INCLUDE_DIRS}
   )

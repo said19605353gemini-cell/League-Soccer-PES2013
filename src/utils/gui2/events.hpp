@@ -13,6 +13,7 @@
 #define _HPP_GUI2_EVENTS
 
 #include <set>
+#include <string>
 
 #include <SDL3/SDL.h>
 
@@ -90,10 +91,15 @@ public:
   std::set<SDL_Keycode>& GetKeysymContinuous() { return keyContinuous; }
   std::set<SDL_Keycode>& GetKeysymRepeated() { return keyRepeated; }
 
+  void SetTextInput(const std::string& text) { textInput = text; }
+  void AppendTextInput(const std::string& text) { textInput.append(text); }
+  const std::string& GetTextInput() const { return textInput; }
+
 protected:
   std::set<SDL_Keycode> keyOnce;
   std::set<SDL_Keycode> keyContinuous;
   std::set<SDL_Keycode> keyRepeated;
+  std::string textInput;
 };
 
 class JoystickEvent : public Gui2Event {

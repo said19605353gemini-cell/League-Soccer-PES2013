@@ -14,6 +14,7 @@
 #include "online_hid.hpp"
 #include "online_types.hpp"
 #include "udp_p2p_transport.hpp"
+#include "webrtc_transport.hpp"
 
 class IHIDevice;
 
@@ -112,11 +113,14 @@ private:
   OnlineConfig config_;
   EosManager eos_;
   UdpP2PTransport udp_;
+  WebRtcTransport webrtc_;
   NetworkHIDevice* remoteHid_ = nullptr;
 
   OnlineUser user_;
   std::vector<OnlineRoom> rooms_;
   OnlineRoom currentRoom_;
+  std::string appliedRemoteAnswer_;
+  std::string appliedRemoteOffer_;
   std::vector<SyncedController> localControllers_{{0, -1}};
   std::vector<SyncedController> remoteControllers_{{0, 1}};
   std::string statusMessage_;

@@ -1,0 +1,1800 @@
+#include "sokol_renderer3d.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <vector>
+
+#if defined(__ANDROID__)
+#define SOKOL_GLES3
+#include <GLES3/gl3.h>
+#else
+#define SOKOL_GLCORE33
+#include <glad/glad.h>
+#endif
+#define SOKOL_EXTERNAL_GL_LOADER
+#define SOKOL_IMPL
+#include <sokol_gfx.h>
+
+#include "base/geometry/trianglemeshutils.hpp"
+#include "base/log.hpp"
+#include "base/utils.hpp"
+#include "managers/environmentmanager.hpp"
+#include "managers/usereventmanager.hpp"
+#include "r3d_messages.hpp"
+
+namespace blunted {
+
+namespace {
+
+void SokolLogCallback(const char* tag, uint32_t logLevel, uint32_t logItemId,
+                      const char* messageOrNull, uint32_t lineNr, const char* filenameOrNull,
+                      void* userData) {
+  (void)userData;
+  const std::string msg =
+      std::string(tag ? tag : "sg") + " [" + std::to_string(logItemId) + " line " +
+      std::to_string(lineNr) + (filenameOrNull ? std::string(" ") + filenameOrNull : "") + "]: " +
+      (messageOrNull ? messageOrNull : "");
+  if (logLevel <= 1) {
+    Log(e_Error, "SokolRenderer3D", "sg_logger", msg);
+  } else if (logLevel == 2) {
+    Log(e_Warning, "SokolRenderer3D", "sg_logger", msg);
+  }
+}
+
+void PackMatrix4ColumnMajor(const Matrix4& m, float dst[16]) {
+  for (int r = 0; r < 4; ++r) {
+    for (int c = 0; c < 4; ++c) {
+      dst[c * 4 + r] = static_cast<float>(m.elements[r * 4 + c]);
+    }
+  }
+}
+
+bool SurfaceToRgba8(SDL_Surface* src, std::vector<unsigned char>& outRgba, int& outW, int& outH) {
+  if (!src || src->w <= 0 || src->h <= 0) {
+    return false;
+  }
+  outW = src->w;
+  outH = src->h;
+  SDL_Surface* rgba = src;
+  bool owned = false;
+  if (src->format != SDL_PIXELFORMAT_RGBA32) {
+    rgba = SDL_ConvertSurface(src, SDL_PIXELFORMAT_RGBA32);
+    if (!rgba) {
+      return false;
+    }
+    owned = true;
+  }
+  outRgba.resize(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 4u);
+  SDL_LockSurface(rgba);
+  const auto* pixels = static_cast<const unsigned char*>(rgba->pixels);
+  const size_t rowBytes = static_cast<size_t>(outW) * 4u;
+  for (int y = 0; y < outH; ++y) {
+    std::memcpy(outRgba.data() + static_cast<size_t>(y) * rowBytes, pixels + y * rgba->pitch,
+                rowBytes);
+  }
+  SDL_UnlockSurface(rgba);
+  if (owned) {
+    SDL_DestroySurface(rgba);
+  }
+  return true;
+}
+
+void BuildCpuMipChainRgba8(int baseW, int baseH, const unsigned char* basePixels,
+                           std::vector<std::vector<unsigned char>>& outMips,
+                           std::vector<std::pair<int, int>>& outSizes) {
+  outMips.clear();
+  outSizes.clear();
+  int w = baseW;
+  int h = baseH;
+  const unsigned char* prev = basePixels;
+  while ((w > 1 || h > 1) && static_cast<int>(outMips.size()) < SG_MAX_MIPMAPS - 1) {
+    const int nw = std::max(1, w / 2);
+    const int nh = std::max(1, h / 2);
+    std::vector<unsigned char> next(static_cast<size_t>(nw) * static_cast<size_t>(nh) * 4u);
+    for (int y = 0; y < nh; ++y) {
+      const int y0 = std::min(h - 1, y * 2);
+      const int y1 = std::min(h - 1, y0 + 1);
+      for (int x = 0; x < nw; ++x) {
+        const int x0 = std::min(w - 1, x * 2);
+        const int x1 = std::min(w - 1, x0 + 1);
+        const unsigned char* p00 = prev + (static_cast<size_t>(y0) * w + x0) * 4u;
+        const unsigned char* p10 = prev + (static_cast<size_t>(y0) * w + x1) * 4u;
+        const unsigned char* p01 = prev + (static_cast<size_t>(y1) * w + x0) * 4u;
+        const unsigned char* p11 = prev + (static_cast<size_t>(y1) * w + x1) * 4u;
+        unsigned char* dst = next.data() + (static_cast<size_t>(y) * nw + x) * 4u;
+        for (int c = 0; c < 4; ++c) {
+          dst[c] = static_cast<unsigned char>((static_cast<unsigned>(p00[c]) + p10[c] + p01[c] +
+                                               p11[c] + 2u) >>
+                                              2u);
+        }
+      }
+    }
+    outSizes.emplace_back(nw, nh);
+    outMips.push_back(std::move(next));
+    prev = outMips.back().data();
+    w = nw;
+    h = nh;
+  }
+}
+
+struct OverlayVsUniforms {
+  float mvp[16];
+};
+
+struct Scene3DVsUniforms {
+  float modelMatrix[16];
+  float viewMatrix[16];
+  float projectionMatrix[16];
+  float useSkinning;
+};
+
+struct Scene3DSkinningUniforms {
+  float jointMatrices[32 * 16];
+};
+
+struct Scene3DFsUniforms {
+  float lightDirAndNight[4];      // xyz = light dir, w = nightFactor
+  float lightColorAndWet[4];      // xyz = light color, w = pitchWetness
+  float skyAmbientAndInt[4];      // xyz = sky ambient, w = ambientIntensity
+  float groundAmbientAndSpec[4];  // xyz = ground ambient, w = specAmount
+  float materialParams[4];        // x = shininess, y = selfIllum, z = exposure, w = saturationBoost
+  float skyColorAndFog[4];        // xyz = sky color, w = fogDensity
+  float cameraPosAndFogScale[4];  // xyz = cam pos, w = fogScale
+  float ringPos0[4];              // xy, active, 0
+  float ringColor0[4];            // rgb, 0
+  float ringPos1[4];              // xy, active, 0
+  float ringColor1[4];            // rgb, unlitFlag (1.0 = skybox)
+};
+
+struct CrowdVsUniforms {
+  float viewMatrix[16];
+  float projectionMatrix[16];
+  float timeSec;
+};
+
+struct CrowdFsUniforms {
+  float lightColorAndExp[4];  // rgb, exposure
+  float skyAmbientAndNight[4];
+  float skyColorAndFog[4];
+  float cameraPosAndSat[4];
+};
+
+#if defined(__ANDROID__)
+#define GF_GLSL_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#else
+#define GF_GLSL_HEADER "#version 330\n"
+#endif
+
+constexpr const char* kOverlayVsSrc = GF_GLSL_HEADER R"(
+uniform mat4 mvp;
+in vec4 vertex;
+out vec2 TexCoords;
+void main() {
+  TexCoords = vertex.xy;
+  gl_Position = mvp * vertex;
+}
+)";
+
+constexpr const char* kOverlayFsSrc = GF_GLSL_HEADER R"(
+uniform sampler2D ourTexture;
+in vec2 TexCoords;
+out vec4 fragColor;
+void main() {
+  fragColor = texture(ourTexture, TexCoords);
+}
+)";
+
+constexpr const char* kScene3DVsSrc = GF_GLSL_HEADER R"(
+uniform mat4 modelMatrix;
+uniform mat4 viewMatrix;
+uniform mat4 projectionMatrix;
+uniform float useSkinning;
+uniform mat4 jointMatrices[32];
+
+in vec3 position;
+in vec3 normal;
+in vec3 texcoord;
+in vec3 tangent;
+in vec3 bitangent;
+in vec4 joints_0;
+in vec4 weights_0;
+
+out vec3 v_worldPos;
+out vec3 v_worldNormal;
+out vec2 v_texcoord;
+
+vec3 safeNorm(vec3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : vec3(0.0, 0.0, 1.0);
+}
+
+void main() {
+  vec4 localPos = vec4(position, 1.0);
+  vec3 localNorm = normal;
+
+  if (useSkinning > 0.5) {
+    mat4 skinMat =
+        weights_0.x * jointMatrices[clamp(int(joints_0.x + 0.5), 0, 31)] +
+        weights_0.y * jointMatrices[clamp(int(joints_0.y + 0.5), 0, 31)] +
+        weights_0.z * jointMatrices[clamp(int(joints_0.z + 0.5), 0, 31)] +
+        weights_0.w * jointMatrices[clamp(int(joints_0.w + 0.5), 0, 31)];
+    localPos = skinMat * localPos;
+    localNorm = safeNorm(mat3(skinMat) * localNorm);
+  }
+
+  vec4 wp = modelMatrix * localPos;
+  v_worldPos = wp.xyz;
+  mat3 normMat = transpose(inverse(mat3(modelMatrix)));
+  v_worldNormal = safeNorm(normMat * localNorm);
+  v_texcoord = texcoord.xy;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+)";
+
+constexpr const char* kScene3DFsSrc = GF_GLSL_HEADER R"(
+uniform sampler2D map_albedo;
+
+uniform vec4 lightDirAndNight;
+uniform vec4 lightColorAndWet;
+uniform vec4 skyAmbientAndInt;
+uniform vec4 groundAmbientAndSpec;
+uniform vec4 materialParams;
+uniform vec4 skyColorAndFog;
+uniform vec4 cameraPosAndFogScale;
+uniform vec4 ringPos0;
+uniform vec4 ringColor0;
+uniform vec4 ringPos1;
+uniform vec4 ringColor1;
+
+in vec3 v_worldPos;
+in vec3 v_worldNormal;
+in vec2 v_texcoord;
+
+out vec4 fragColor;
+
+void main() {
+  vec4 base = texture(map_albedo, v_texcoord);
+  if (base.a < 0.12) discard;
+
+  if (ringColor1.w > 0.5) {
+    fragColor = vec4(base.rgb, 1.0);
+    return;
+  }
+
+  vec3 N = normalize(v_worldNormal);
+  vec3 L = normalize(lightDirAndNight.xyz);
+  vec3 V = normalize(cameraPosAndFogScale.xyz - v_worldPos);
+  float nightFactor = lightDirAndNight.w;
+  float pitchWetness = lightColorAndWet.w;
+
+  vec3 albedo = base.rgb;
+  bool isTurf = (v_worldPos.z < 0.08 && N.z > 0.92 &&
+                 albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);
+  if (isTurf) {
+    float stripe = sin(v_worldPos.x * 0.57);
+    float grain = fract(sin(dot(floor(v_worldPos.xy * 18.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    albedo *= vec3(0.76, 0.86, 0.78);
+    albedo *= 1.0 + stripe * 0.065 + grain * 0.028;
+    albedo *= mix(1.0, 0.80, pitchWetness);
+  }
+
+  float hemi = N.z * 0.5 + 0.5;
+  vec3 ambient = mix(groundAmbientAndSpec.xyz, skyAmbientAndInt.xyz, hemi) * skyAmbientAndInt.w;
+  float nDotL = max(dot(N, L), 0.0);
+  float wrap = pow(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1.7);
+  float diffTerm = nDotL * 0.65 + wrap * 0.35;
+
+  float shininess = clamp(materialParams.x, 0.02, 0.98);
+  float specAmt = groundAmbientAndSpec.w;
+  if (isTurf && pitchWetness > 0.01) {
+    specAmt = max(specAmt, 0.22 * pitchWetness);
+    shininess = max(shininess, 0.52 * pitchWetness);
+  }
+  vec3 H = normalize(L + V);
+  float specPow = mix(12.0, 96.0, shininess);
+  float spec = pow(max(dot(N, H), 0.0), specPow) * specAmt * nDotL * 0.45;
+
+  vec3 sunContrib = lightColorAndWet.xyz * mix(1.20, 1.08, nightFactor) * diffTerm;
+  if (nightFactor > 0.01) {
+    vec3 floodTint = vec3(0.84, 0.90, 1.05);
+    float fSum = 0.0;
+    fSum += max(dot(N, normalize(vec3( 62.0,  46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(vec3(-62.0,  46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(vec3( 62.0, -46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, normalize(vec3(-62.0, -46.0, 38.0) - v_worldPos)), 0.0);
+    sunContrib += floodTint * ((fSum * 0.25) * 0.42 * nightFactor);
+  }
+
+  vec3 lit = albedo * (ambient + sunContrib + materialParams.y * 0.4) + vec3(spec) * lightColorAndWet.xyz;
+
+  // Player ground selection rings on pitch turf
+  if (v_worldPos.z < 0.08 && N.z > 0.92) {
+    if (ringPos0.z > 0.5) {
+      float d = length(v_worldPos.xy - ringPos0.xy);
+      float outerBand = smoothstep(0.62, 0.72, d) * (1.0 - smoothstep(0.88, 0.98, d));
+      float coreLine = smoothstep(0.69, 0.74, d) * (1.0 - smoothstep(0.82, 0.87, d));
+      float innerDisc = (1.0 - smoothstep(0.50, 0.75, d)) * 0.14;
+      float alpha = clamp(outerBand * 0.55 + coreLine * 0.95 + innerDisc, 0.0, 0.96);
+      lit = mix(lit, ringColor0.xyz * (1.25 + coreLine * 0.35), alpha);
+    }
+    if (ringPos1.z > 0.5) {
+      float d = length(v_worldPos.xy - ringPos1.xy);
+      float outerBand = smoothstep(0.62, 0.72, d) * (1.0 - smoothstep(0.88, 0.98, d));
+      float coreLine = smoothstep(0.69, 0.74, d) * (1.0 - smoothstep(0.82, 0.87, d));
+      float innerDisc = (1.0 - smoothstep(0.50, 0.75, d)) * 0.14;
+      float alpha = clamp(outerBand * 0.55 + coreLine * 0.95 + innerDisc, 0.0, 0.96);
+      lit = mix(lit, ringColor1.xyz * (1.25 + coreLine * 0.35), alpha);
+    }
+  }
+
+  float dist = length(cameraPosAndFogScale.xyz - v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * skyColorAndFog.w * cameraPosAndFogScale.w * 0.0085, 1.35)), 0.0, 0.55);
+  lit = mix(lit, skyColorAndFog.xyz, fogAmt);
+
+  // Filmic tone-mapping & saturation balance
+  lit *= materialParams.z;
+  vec3 graded = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
+  float lum = dot(graded, vec3(0.2126, 0.7152, 0.0722));
+  graded = mix(vec3(lum), graded, materialParams.w);
+
+  fragColor = vec4(clamp(graded, 0.0, 1.0), 1.0);
+}
+)";
+
+constexpr const char* kCrowdVsSrc = GF_GLSL_HEADER R"(
+uniform mat4 viewMatrix;
+uniform mat4 projectionMatrix;
+uniform float timeSec;
+
+in vec3 position;
+in vec3 normal;
+in float partId;
+in vec4 instancePosScale;
+in vec4 instanceColorPhase;
+
+out vec3 v_color;
+out vec3 v_normal;
+out vec3 v_worldPos;
+
+void main() {
+  float scale = instancePosScale.w;
+  float phase = instanceColorPhase.w;
+  vec2 toCenter = normalize(-instancePosScale.xy + vec2(1e-4, 0.0));
+  vec2 right = vec2(-toCenter.y, toCenter.x);
+
+  vec3 localPos = position * scale;
+  float wave = sin(timeSec * 4.2 + phase) * 0.055 + sin(timeSec * 1.9 + phase * 0.7) * 0.025;
+  localPos.z += max(0.0, wave);
+
+  vec3 worldPos = instancePosScale.xyz;
+  worldPos.xy += right * localPos.x + toCenter * localPos.y;
+  worldPos.z += localPos.z;
+
+  vec3 worldNormal;
+  worldNormal.xy = right * normal.x + toCenter * normal.y;
+  worldNormal.z = normal.z;
+
+  if (partId < 0.5) {
+    v_color = instanceColorPhase.rgb;
+  } else if (partId < 1.5) {
+    v_color = vec3(0.84, 0.67, 0.54);
+  } else {
+    v_color = vec3(0.14, 0.12, 0.11);
+  }
+  v_normal = normalize(worldNormal);
+  v_worldPos = worldPos;
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+}
+)";
+
+constexpr const char* kCrowdFsSrc = GF_GLSL_HEADER R"(
+uniform vec4 lightColorAndExp;
+uniform vec4 skyAmbientAndNight;
+uniform vec4 skyColorAndFog;
+uniform vec4 cameraPosAndSat;
+
+in vec3 v_color;
+in vec3 v_normal;
+in vec3 v_worldPos;
+out vec4 fragColor;
+
+void main() {
+  vec3 N = normalize(v_normal);
+  float hemi = N.z * 0.5 + 0.5;
+  vec3 col = v_color * (skyAmbientAndNight.xyz * mix(0.45, 0.25, skyAmbientAndNight.w) +
+                        lightColorAndExp.xyz * (0.45 + 0.55 * hemi));
+  float dist = length(cameraPosAndSat.xyz - v_worldPos);
+  float fogAmt = clamp(1.0 - exp(-pow(dist * skyColorAndFog.w * 0.0085, 1.35)), 0.0, 0.55);
+  col = mix(col, skyColorAndFog.xyz, fogAmt) * lightColorAndExp.w;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+)";
+
+struct SokolTexEntry {
+  sg_image img{SG_INVALID_ID};
+  int width = 1;
+  int height = 1;
+  bool repeat = true;
+  bool mipmaps = false;
+  bool filter = true;
+  bool hasMipData = false;
+};
+
+struct SokolVbEntry {
+  sg_buffer vb{SG_INVALID_ID};
+  sg_buffer ib{SG_INVALID_ID};
+  sg_buffer skinVb{SG_INVALID_ID};
+  int vertexCount = 0;
+  int indexCount = 0;
+  int planeBytes = 0;
+  int skinWeightsOffsetBytes = 0;
+  bool hasSkinning = false;
+};
+
+}  // namespace
+
+struct SokolBackendState {
+  sg_shader shdOverlay{SG_INVALID_ID};
+  sg_pipeline pipOverlay{SG_INVALID_ID};
+  sg_buffer overlayVb{SG_INVALID_ID};
+
+  sg_shader shdScene{SG_INVALID_ID};
+  sg_pipeline pipSceneStaticCull{SG_INVALID_ID};
+  sg_pipeline pipSceneStaticNoCull{SG_INVALID_ID};
+  sg_pipeline pipSceneSkinnedCull{SG_INVALID_ID};
+  sg_pipeline pipSkybox{SG_INVALID_ID};
+
+  sg_shader shdCrowd{SG_INVALID_ID};
+  sg_pipeline pipCrowd{SG_INVALID_ID};
+  sg_buffer crowdMeshVb{SG_INVALID_ID};
+  sg_buffer crowdInstVb{SG_INVALID_ID};
+
+  sg_image whiteImg{SG_INVALID_ID};
+  // Samplers keyed by (filter << 2) | (repeat << 1) | hasMips
+  sg_sampler samplers[8]{};
+
+  std::map<int, SokolTexEntry> textures;
+  std::map<int, SokolVbEntry> vertexBuffers;
+  std::vector<sg_image> deferredDestroyImages;
+  std::vector<sg_buffer> deferredDestroyBuffers;
+};
+
+SokolRenderer3D::SokolRenderer3D() : sgState(std::make_unique<SokolBackendState>()) {}
+
+SokolRenderer3D::~SokolRenderer3D() {}
+
+void SokolRenderer3D::FlushDeferredDestroys() {
+  for (sg_image img : sgState->deferredDestroyImages) {
+    if (img.id != SG_INVALID_ID) {
+      sg_destroy_image(img);
+    }
+  }
+  sgState->deferredDestroyImages.clear();
+
+  for (sg_buffer buf : sgState->deferredDestroyBuffers) {
+    if (buf.id != SG_INVALID_ID) {
+      sg_destroy_buffer(buf);
+    }
+  }
+  sgState->deferredDestroyBuffers.clear();
+}
+
+void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
+  if (framePassOpen) {
+    return;
+  }
+  sg_pass_action action{};
+  action.colors[0].load_action = SG_LOADACTION_CLEAR;
+  action.colors[0].store_action = SG_STOREACTION_STORE;
+  action.colors[0].clear_value = {clearRgba[0], clearRgba[1], clearRgba[2], clearRgba[3]};
+  action.depth.load_action = SG_LOADACTION_CLEAR;
+  action.depth.store_action = SG_STOREACTION_DONTCARE;
+  action.depth.clear_value = 1.0f;
+  sg_begin_default_pass(&action, context_width, context_height);
+  framePassOpen = true;
+}
+
+void SokolRenderer3D::SwapBuffers() {
+  if (!window || !context) {
+    return;
+  }
+  if (!framePassOpen) {
+    const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
+    EnsureFramePassOpen(bg);
+  }
+  sg_end_pass();
+  sg_commit();
+  framePassOpen = false;
+  FlushDeferredDestroys();
+  SDL_GL_SwapWindow(window);
+}
+
+bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
+  if (viewID < 0 || viewID >= static_cast<int>(views.size())) {
+    return true;
+  }
+  const View& view = views[viewID];
+  const AtmosphereParams atmo = GetAtmosphereParams();
+
+  const float clearColor[4] = {
+      static_cast<float>(atmo.skyColor.coords[0]),
+      static_cast<float>(atmo.skyColor.coords[1]),
+      static_cast<float>(atmo.skyColor.coords[2]),
+      1.0f,
+  };
+  EnsureFramePassOpen(clearColor);
+  sg_apply_viewport(view.x, view.y, std::max(1, view.width), std::max(1, view.height), true);
+
+  const float aspect = (view.height > 0) ? (static_cast<float>(view.width) / view.height) : 1.777f;
+  FOV = buffer.cameraFOV;
+  const Matrix4 projMat =
+      CreatePerspectiveMatrix(aspect, buffer.cameraNearCap, buffer.cameraFarCap);
+  const Matrix4& viewMat = buffer.cameraMatrix;
+  const Vector3 camPos = viewMat.GetInverse().GetTranslation();
+
+  // Compute main directional light from scene lights (or sensible sunlight fallback)
+  Vector3 lightDir(0.45f, 0.35f, 0.82f);
+  Vector3 lightColor(1.05f, 1.02f, 0.96f);
+  if (!buffer.visibleLights.empty()) {
+    const LightQueueEntry& l0 = buffer.visibleLights.front();
+    Vector3 p = l0.position;
+    if (p.GetLength() > 0.001f) {
+      lightDir = p.GetNormalized();
+    }
+    lightColor = l0.color;
+  }
+
+  Scene3DFsUniforms fsU{};
+  fsU.lightDirAndNight[0] = lightDir.coords[0];
+  fsU.lightDirAndNight[1] = lightDir.coords[1];
+  fsU.lightDirAndNight[2] = lightDir.coords[2];
+  fsU.lightDirAndNight[3] = atmo.nightFactor;
+
+  fsU.lightColorAndWet[0] = lightColor.coords[0];
+  fsU.lightColorAndWet[1] = lightColor.coords[1];
+  fsU.lightColorAndWet[2] = lightColor.coords[2];
+  fsU.lightColorAndWet[3] = atmo.pitchWetness;
+
+  fsU.skyAmbientAndInt[0] = atmo.skyAmbient.coords[0];
+  fsU.skyAmbientAndInt[1] = atmo.skyAmbient.coords[1];
+  fsU.skyAmbientAndInt[2] = atmo.skyAmbient.coords[2];
+  fsU.skyAmbientAndInt[3] = std::max(0.28f, atmo.ambientIntensity * 2.2f);
+
+  fsU.groundAmbientAndSpec[0] = atmo.groundAmbient.coords[0];
+  fsU.groundAmbientAndSpec[1] = atmo.groundAmbient.coords[1];
+  fsU.groundAmbientAndSpec[2] = atmo.groundAmbient.coords[2];
+  fsU.groundAmbientAndSpec[3] = 0.15f;
+
+  fsU.materialParams[0] = 0.25f;
+  fsU.materialParams[1] = 0.0f;
+  fsU.materialParams[2] = std::max(0.55f, atmo.exposure * 1.15f);
+  fsU.materialParams[3] = atmo.saturationBoost;
+
+  fsU.skyColorAndFog[0] = atmo.skyColor.coords[0];
+  fsU.skyColorAndFog[1] = atmo.skyColor.coords[1];
+  fsU.skyColorAndFog[2] = atmo.skyColor.coords[2];
+  fsU.skyColorAndFog[3] = atmo.fogDensity;
+
+  fsU.cameraPosAndFogScale[0] = camPos.coords[0];
+  fsU.cameraPosAndFogScale[1] = camPos.coords[1];
+  fsU.cameraPosAndFogScale[2] = camPos.coords[2];
+  fsU.cameraPosAndFogScale[3] = 0.8f - NormalizedClamp(buffer.cameraFOV, 20.0f, 100.0f) * 0.6f;
+
+  fsU.ringPos0[0] = atmo.ringPos[0].coords[0];
+  fsU.ringPos0[1] = atmo.ringPos[0].coords[1];
+  fsU.ringPos0[2] = atmo.ringActive[0];
+  fsU.ringColor0[0] = atmo.ringColor[0].coords[0];
+  fsU.ringColor0[1] = atmo.ringColor[0].coords[1];
+  fsU.ringColor0[2] = atmo.ringColor[0].coords[2];
+
+  fsU.ringPos1[0] = atmo.ringPos[1].coords[0];
+  fsU.ringPos1[1] = atmo.ringPos[1].coords[1];
+  fsU.ringPos1[2] = atmo.ringActive[1];
+  fsU.ringColor1[0] = atmo.ringColor[1].coords[0];
+  fsU.ringColor1[1] = atmo.ringColor[1].coords[1];
+  fsU.ringColor1[2] = atmo.ringColor[1].coords[2];
+  fsU.ringColor1[3] = 0.0f;
+
+  auto bindTextureForSlot = [&](int texId, sg_bindings& bind) {
+    auto it = sgState->textures.find(texId);
+    if (it != sgState->textures.end() && it->second.img.id != SG_INVALID_ID) {
+      const int smpKey = (it->second.filter ? 4 : 0) | (it->second.repeat ? 2 : 0) |
+                         (it->second.hasMipData ? 1 : 0);
+      bind.fs.images[0] = it->second.img;
+      bind.fs.samplers[0] = sgState->samplers[smpKey];
+    } else {
+      bind.fs.images[0] = sgState->whiteImg;
+      bind.fs.samplers[0] = sgState->samplers[4];  // linear clamp, no mips
+    }
+  };
+
+  auto drawQueue = [&](const std::deque<VertexBufferQueueEntry>& queue, bool skyboxPass) {
+    Scene3DVsUniforms vsU{};
+    PackMatrix4ColumnMajor(viewMat, vsU.viewMatrix);
+    PackMatrix4ColumnMajor(projMat, vsU.projectionMatrix);
+    if (skyboxPass) {
+      Matrix4 skyView = viewMat;
+      skyView.SetTranslation(Vector3(0, 0, 0));
+      PackMatrix4ColumnMajor(skyView, vsU.viewMatrix);
+    }
+
+    for (const auto& entry : queue) {
+      if (!entry.vertexBuffer) {
+        continue;
+      }
+      VertexBuffer* vbRes = entry.vertexBuffer->GetResource();
+      if (!vbRes) {
+        continue;
+      }
+      const int vbId = vbRes->GetVaoID();
+      auto vbIt = sgState->vertexBuffers.find(vbId);
+      if (vbIt == sgState->vertexBuffers.end()) {
+        continue;
+      }
+      const SokolVbEntry& vbEntry = vbIt->second;
+      if (vbEntry.vb.id == SG_INVALID_ID || vbEntry.ib.id == SG_INVALID_ID ||
+          vbEntry.indexCount <= 0) {
+        continue;
+      }
+
+      const bool useSkin = !skyboxPass && !entry.skinMatrices.empty() && vbEntry.hasSkinning &&
+                           vbEntry.skinVb.id != SG_INVALID_ID;
+      sg_pipeline pip = skyboxPass
+                            ? sgState->pipSkybox
+                            : (useSkin ? sgState->pipSceneSkinnedCull : sgState->pipSceneStaticCull);
+      sg_apply_pipeline(pip);
+
+      Matrix4 modelMat;
+      modelMat.Construct(entry.position, Vector3(1, 1, 1), entry.rotation);
+      PackMatrix4ColumnMajor(modelMat, vsU.modelMatrix);
+      vsU.useSkinning = useSkin ? 1.0f : 0.0f;
+      sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
+
+      if (useSkin) {
+        Scene3DSkinningUniforms skinU{};
+        const size_t cnt = std::min<size_t>(entry.skinMatrices.size(), 32u);
+        for (size_t i = 0; i < cnt; ++i) {
+          PackMatrix4ColumnMajor(entry.skinMatrices[i], &skinU.jointMatrices[i * 16]);
+        }
+        sg_apply_uniforms(SG_SHADERSTAGE_VS, 1, SG_RANGE(skinU));
+      }
+
+      sg_bindings bind{};
+      for (int a = 0; a < 5; ++a) {
+        bind.vertex_buffers[a] = vbEntry.vb;
+        bind.vertex_buffer_offsets[a] = vbEntry.planeBytes * a;
+      }
+      if (useSkin) {
+        bind.vertex_buffers[5] = vbEntry.skinVb;
+        bind.vertex_buffer_offsets[5] = 0;
+        bind.vertex_buffers[6] = vbEntry.skinVb;
+        bind.vertex_buffer_offsets[6] = vbEntry.skinWeightsOffsetBytes;
+      }
+      bind.index_buffer = vbEntry.ib;
+
+      for (const auto& idxChunk : entry.vertexBufferIndices) {
+        if (idxChunk.size <= 0) {
+          continue;
+        }
+        int texId = 0;
+        if (idxChunk.material.diffuseTexture) {
+          texId = idxChunk.material.diffuseTexture->GetResource()->GetID();
+        }
+        bindTextureForSlot(texId, bind);
+        sg_apply_bindings(&bind);
+
+        fsU.groundAmbientAndSpec[3] = idxChunk.material.specular_amount;
+        fsU.materialParams[0] = idxChunk.material.shininess;
+        fsU.materialParams[1] = static_cast<float>(idxChunk.material.self_illumination.coords[0]);
+        fsU.ringColor1[3] = skyboxPass ? 1.0f : 0.0f;
+        sg_apply_uniforms(SG_SHADERSTAGE_FS, 0, SG_RANGE(fsU));
+
+        sg_draw(idxChunk.startIndex, idxChunk.size, 1);
+      }
+    }
+  };
+
+  if (!buffer.skyboxes.empty()) {
+    drawQueue(buffer.skyboxes, true);
+  }
+  if (!buffer.visibleGeometry.empty()) {
+    drawQueue(buffer.visibleGeometry, false);
+  }
+
+  RenderInstancedCrowd(
+      projMat, viewMat,
+      static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
+
+  return true;
+}
+
+void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
+                                           const Matrix4& viewMatrix, float timeSec) {
+  if (!framePassOpen || crowdInstanceCount <= 0 || crowdVertexCount <= 0 ||
+      sgState->pipCrowd.id == SG_INVALID_ID) {
+    return;
+  }
+  const AtmosphereParams atmo = GetAtmosphereParams();
+  const Vector3 camPos = viewMatrix.GetInverse().GetTranslation();
+
+  sg_apply_pipeline(sgState->pipCrowd);
+  CrowdVsUniforms vsU{};
+  PackMatrix4ColumnMajor(viewMatrix, vsU.viewMatrix);
+  PackMatrix4ColumnMajor(projectionMatrix, vsU.projectionMatrix);
+  vsU.timeSec = timeSec;
+  sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
+
+  CrowdFsUniforms fsU{};
+  fsU.lightColorAndExp[0] = 1.05f;
+  fsU.lightColorAndExp[1] = 1.02f;
+  fsU.lightColorAndExp[2] = 0.96f;
+  fsU.lightColorAndExp[3] = std::max(0.55f, atmo.exposure * 1.15f);
+  fsU.skyAmbientAndNight[0] = atmo.skyAmbient.coords[0];
+  fsU.skyAmbientAndNight[1] = atmo.skyAmbient.coords[1];
+  fsU.skyAmbientAndNight[2] = atmo.skyAmbient.coords[2];
+  fsU.skyAmbientAndNight[3] = atmo.nightFactor;
+  fsU.skyColorAndFog[0] = atmo.skyColor.coords[0];
+  fsU.skyColorAndFog[1] = atmo.skyColor.coords[1];
+  fsU.skyColorAndFog[2] = atmo.skyColor.coords[2];
+  fsU.skyColorAndFog[3] = atmo.fogDensity;
+  fsU.cameraPosAndSat[0] = camPos.coords[0];
+  fsU.cameraPosAndSat[1] = camPos.coords[1];
+  fsU.cameraPosAndSat[2] = camPos.coords[2];
+  fsU.cameraPosAndSat[3] = atmo.saturationBoost;
+  sg_apply_uniforms(SG_SHADERSTAGE_FS, 0, SG_RANGE(fsU));
+
+  sg_bindings bind{};
+  bind.vertex_buffers[0] = sgState->crowdMeshVb;
+  bind.vertex_buffers[1] = sgState->crowdInstVb;
+  sg_apply_bindings(&bind);
+  sg_draw(0, crowdVertexCount, crowdInstanceCount);
+}
+
+void SokolRenderer3D::RenderOverlay2D(const std::vector<Overlay2DQueueEntry>& overlay2DQueue) {
+  if (overlay2DQueue.empty() || sgState->pipOverlay.id == SG_INVALID_ID) {
+    return;
+  }
+
+  const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
+  EnsureFramePassOpen(bg);
+  sg_apply_viewport(0, 0, context_width, context_height, true);
+  sg_apply_pipeline(sgState->pipOverlay);
+
+  const Matrix4 ortho = CreateOrthoMatrix(0.0f, static_cast<real>(context_width),
+                                          static_cast<real>(context_height), 0.0f, 0.1f, 10.0f);
+
+  for (const auto& entry : overlay2DQueue) {
+    if (!entry.texture) {
+      continue;
+    }
+    const int texId = entry.texture->GetResource()->GetID();
+    auto it = sgState->textures.find(texId);
+    if (it == sgState->textures.end() || it->second.img.id == SG_INVALID_ID) {
+      continue;
+    }
+
+    Matrix4 model(MATRIX4_IDENTITY);
+    model.SetTranslation(
+        Vector3(static_cast<real>(entry.position[0]), static_cast<real>(entry.position[1]), -1.0f));
+    model.SetScale(
+        Vector3(static_cast<real>(entry.size[0]), static_cast<real>(entry.size[1]), 1.0f));
+    const Matrix4 mvp = ortho * model;
+
+    OverlayVsUniforms vsU{};
+    PackMatrix4ColumnMajor(mvp, vsU.mvp);
+    sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
+
+    sg_bindings bind{};
+    bind.vertex_buffers[0] = sgState->overlayVb;
+    bind.fs.images[0] = it->second.img;
+    // Overlay 2D canvases use linear clamp, no mipmap sampling
+    bind.fs.samplers[0] = sgState->samplers[4];
+    sg_apply_bindings(&bind);
+    sg_draw(0, 6, 1);
+  }
+}
+
+void SokolRenderer3D::RenderOverlay2D() {}
+
+void SokolRenderer3D::RenderLights(std::deque<LightQueueEntry>& lightQueue,
+                                   const Matrix4& projectionMatrix, const Matrix4& viewMatrix) {
+  (void)lightQueue;
+  (void)projectionMatrix;
+  (void)viewMatrix;
+}
+
+void SokolRenderer3D::InitializePipelines() {
+  static const unsigned char kWhitePixel[4] = {255, 255, 255, 255};
+  sg_image_desc whiteDesc{};
+  whiteDesc.width = 1;
+  whiteDesc.height = 1;
+  whiteDesc.pixel_format = SG_PIXELFORMAT_RGBA8;
+  whiteDesc.data.subimage[0][0] = {kWhitePixel, sizeof(kWhitePixel)};
+  whiteDesc.label = "white_1x1";
+  sgState->whiteImg = sg_make_image(&whiteDesc);
+
+  for (int i = 0; i < 8; ++i) {
+    const bool filter = (i & 4) != 0;
+    const bool repeat = (i & 2) != 0;
+    const bool hasMips = (i & 1) != 0;
+    sg_sampler_desc sd{};
+    sd.min_filter = filter ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
+    sd.mag_filter = filter ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
+    sd.mipmap_filter = !hasMips ? SG_FILTER_NONE
+                                : ((filter && textureFilteringMode >= 2) ? SG_FILTER_LINEAR
+                                                                         : SG_FILTER_NEAREST);
+    sd.wrap_u = repeat ? SG_WRAP_REPEAT : SG_WRAP_CLAMP_TO_EDGE;
+    sd.wrap_v = repeat ? SG_WRAP_REPEAT : SG_WRAP_CLAMP_TO_EDGE;
+    sd.max_anisotropy =
+        (filter && hasMips)
+            ? static_cast<uint32_t>(std::clamp(configuredAnisotropy, 1.0f, 16.0f))
+            : 1u;
+    sgState->samplers[i] = sg_make_sampler(&sd);
+  }
+
+  // Overlay 2D shader & pipeline
+  sg_shader_desc ovShd{};
+  ovShd.attrs[0].name = "vertex";
+  ovShd.vs.source = kOverlayVsSrc;
+  ovShd.vs.uniform_blocks[0].size = sizeof(OverlayVsUniforms);
+  ovShd.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+  ovShd.vs.uniform_blocks[0].uniforms[0] = {"mvp", SG_UNIFORMTYPE_MAT4, 1};
+  ovShd.fs.source = kOverlayFsSrc;
+  ovShd.fs.images[0] = {true, false, SG_IMAGETYPE_2D, SG_IMAGESAMPLETYPE_FLOAT};
+  ovShd.fs.samplers[0] = {true, SG_SAMPLERTYPE_SAMPLE};
+  ovShd.fs.image_sampler_pairs[0] = {true, 0, 0, "ourTexture"};
+  ovShd.label = "overlay2d_shd";
+  sgState->shdOverlay = sg_make_shader(&ovShd);
+
+  sg_pipeline_desc ovPip{};
+  ovPip.shader = sgState->shdOverlay;
+  ovPip.layout.attrs[0].format = SG_VERTEXFORMAT_FLOAT4;
+  ovPip.depth.compare = SG_COMPAREFUNC_ALWAYS;
+  ovPip.depth.write_enabled = false;
+  ovPip.cull_mode = SG_CULLMODE_NONE;
+  ovPip.colors[0].blend.enabled = true;
+  ovPip.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+  ovPip.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  ovPip.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+  ovPip.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  ovPip.label = "overlay2d_pip";
+  sgState->pipOverlay = sg_make_pipeline(&ovPip);
+
+  static const float kOverlayQuad[24] = {
+      0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+      0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+  };
+  sg_buffer_desc ovBuf{};
+  ovBuf.data = SG_RANGE(kOverlayQuad);
+  ovBuf.label = "overlay2d_vb";
+  sgState->overlayVb = sg_make_buffer(&ovBuf);
+
+  // 3D Forward PBR shader
+  sg_shader_desc s3d{};
+  s3d.attrs[0].name = "position";
+  s3d.attrs[1].name = "normal";
+  s3d.attrs[2].name = "texcoord";
+  s3d.attrs[3].name = "tangent";
+  s3d.attrs[4].name = "bitangent";
+  s3d.attrs[5].name = "joints_0";
+  s3d.attrs[6].name = "weights_0";
+  s3d.vs.source = kScene3DVsSrc;
+  s3d.vs.uniform_blocks[0].size = sizeof(Scene3DVsUniforms);
+  s3d.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+  s3d.vs.uniform_blocks[0].uniforms[0] = {"modelMatrix", SG_UNIFORMTYPE_MAT4, 1};
+  s3d.vs.uniform_blocks[0].uniforms[1] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
+  s3d.vs.uniform_blocks[0].uniforms[2] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
+  s3d.vs.uniform_blocks[0].uniforms[3] = {"useSkinning", SG_UNIFORMTYPE_FLOAT, 1};
+  s3d.vs.uniform_blocks[1].size = sizeof(Scene3DSkinningUniforms);
+  s3d.vs.uniform_blocks[1].layout = SG_UNIFORMLAYOUT_NATIVE;
+  s3d.vs.uniform_blocks[1].uniforms[0] = {"jointMatrices", SG_UNIFORMTYPE_MAT4, 32};
+
+  s3d.fs.source = kScene3DFsSrc;
+  s3d.fs.uniform_blocks[0].size = sizeof(Scene3DFsUniforms);
+  s3d.fs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+  s3d.fs.uniform_blocks[0].uniforms[0] = {"lightDirAndNight", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[1] = {"lightColorAndWet", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[2] = {"skyAmbientAndInt", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[3] = {"groundAmbientAndSpec", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[4] = {"materialParams", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[5] = {"skyColorAndFog", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[6] = {"cameraPosAndFogScale", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[7] = {"ringPos0", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[8] = {"ringColor0", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[9] = {"ringPos1", SG_UNIFORMTYPE_FLOAT4, 1};
+  s3d.fs.uniform_blocks[0].uniforms[10] = {"ringColor1", SG_UNIFORMTYPE_FLOAT4, 1};
+
+  s3d.fs.images[0] = {true, false, SG_IMAGETYPE_2D, SG_IMAGESAMPLETYPE_FLOAT};
+  s3d.fs.samplers[0] = {true, SG_SAMPLERTYPE_SAMPLE};
+  s3d.fs.image_sampler_pairs[0] = {true, 0, 0, "map_albedo"};
+  s3d.label = "scene3d_shd";
+  sgState->shdScene = sg_make_shader(&s3d);
+
+  auto makeScenePip = [&](bool skinned, bool cullBack, bool depthOn, const char* label) {
+    sg_pipeline_desc pd{};
+    pd.shader = sgState->shdScene;
+    pd.index_type = SG_INDEXTYPE_UINT32;
+    pd.face_winding = SG_FACEWINDING_CCW;
+    pd.cull_mode = cullBack ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
+    pd.depth.compare = depthOn ? SG_COMPAREFUNC_LESS : SG_COMPAREFUNC_ALWAYS;
+    pd.depth.write_enabled = depthOn;
+    for (int i = 0; i < 5; ++i) {
+      pd.layout.buffers[i].stride = 12;
+      pd.layout.attrs[i].buffer_index = i;
+      pd.layout.attrs[i].offset = 0;
+      pd.layout.attrs[i].format = SG_VERTEXFORMAT_FLOAT3;
+    }
+    if (skinned) {
+      pd.layout.buffers[5].stride = 16;
+      pd.layout.attrs[5].buffer_index = 5;
+      pd.layout.attrs[5].offset = 0;
+      pd.layout.attrs[5].format = SG_VERTEXFORMAT_FLOAT4;
+      pd.layout.buffers[6].stride = 16;
+      pd.layout.attrs[6].buffer_index = 6;
+      pd.layout.attrs[6].offset = 0;
+      pd.layout.attrs[6].format = SG_VERTEXFORMAT_FLOAT4;
+    }
+    pd.label = label;
+    return sg_make_pipeline(&pd);
+  };
+
+  sgState->pipSceneStaticCull = makeScenePip(false, true, true, "scene3d_static_cull");
+  sgState->pipSceneStaticNoCull = makeScenePip(false, false, true, "scene3d_static_nocull");
+  sgState->pipSceneSkinnedCull = makeScenePip(true, true, true, "scene3d_skinned_cull");
+  sgState->pipSkybox = makeScenePip(false, true, false, "scene3d_skybox");
+
+  // Instanced Crowd shader & pipeline
+  sg_shader_desc cShd{};
+  cShd.attrs[0].name = "position";
+  cShd.attrs[1].name = "normal";
+  cShd.attrs[2].name = "partId";
+  cShd.attrs[3].name = "instancePosScale";
+  cShd.attrs[4].name = "instanceColorPhase";
+  cShd.vs.source = kCrowdVsSrc;
+  cShd.vs.uniform_blocks[0].size = sizeof(CrowdVsUniforms);
+  cShd.vs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+  cShd.vs.uniform_blocks[0].uniforms[0] = {"viewMatrix", SG_UNIFORMTYPE_MAT4, 1};
+  cShd.vs.uniform_blocks[0].uniforms[1] = {"projectionMatrix", SG_UNIFORMTYPE_MAT4, 1};
+  cShd.vs.uniform_blocks[0].uniforms[2] = {"timeSec", SG_UNIFORMTYPE_FLOAT, 1};
+  cShd.fs.source = kCrowdFsSrc;
+  cShd.fs.uniform_blocks[0].size = sizeof(CrowdFsUniforms);
+  cShd.fs.uniform_blocks[0].layout = SG_UNIFORMLAYOUT_NATIVE;
+  cShd.fs.uniform_blocks[0].uniforms[0] = {"lightColorAndExp", SG_UNIFORMTYPE_FLOAT4, 1};
+  cShd.fs.uniform_blocks[0].uniforms[1] = {"skyAmbientAndNight", SG_UNIFORMTYPE_FLOAT4, 1};
+  cShd.fs.uniform_blocks[0].uniforms[2] = {"skyColorAndFog", SG_UNIFORMTYPE_FLOAT4, 1};
+  cShd.fs.uniform_blocks[0].uniforms[3] = {"cameraPosAndSat", SG_UNIFORMTYPE_FLOAT4, 1};
+  cShd.label = "crowd_shd";
+  sgState->shdCrowd = sg_make_shader(&cShd);
+
+  sg_pipeline_desc cPip{};
+  cPip.shader = sgState->shdCrowd;
+  cPip.face_winding = SG_FACEWINDING_CCW;
+  cPip.cull_mode = SG_CULLMODE_BACK;
+  cPip.depth.compare = SG_COMPAREFUNC_LESS;
+  cPip.depth.write_enabled = true;
+  cPip.layout.buffers[0].stride = 7 * sizeof(float);
+  cPip.layout.buffers[0].step_func = SG_VERTEXSTEP_PER_VERTEX;
+  cPip.layout.buffers[1].stride = 8 * sizeof(float);
+  cPip.layout.buffers[1].step_func = SG_VERTEXSTEP_PER_INSTANCE;
+  cPip.layout.attrs[0] = {0, 0, SG_VERTEXFORMAT_FLOAT3};
+  cPip.layout.attrs[1] = {0, 3 * static_cast<int>(sizeof(float)), SG_VERTEXFORMAT_FLOAT3};
+  cPip.layout.attrs[2] = {0, 6 * static_cast<int>(sizeof(float)), SG_VERTEXFORMAT_FLOAT};
+  cPip.layout.attrs[3] = {1, 0, SG_VERTEXFORMAT_FLOAT4};
+  cPip.layout.attrs[4] = {1, 4 * static_cast<int>(sizeof(float)), SG_VERTEXFORMAT_FLOAT4};
+  cPip.label = "crowd_pip";
+  sgState->pipCrowd = sg_make_pipeline(&cPip);
+}
+
+void SokolRenderer3D::InitializeCrowdBuffers() {
+  std::vector<float> meshVerts;
+  meshVerts.reserve(108 * 7);
+  auto pushTri = [&](float x0, float y0, float z0, float x1, float y1, float z1, float x2,
+                     float y2, float z2, float nx, float ny, float nz, float part) {
+    const float v[3][3] = {{x0, y0, z0}, {x1, y1, z1}, {x2, y2, z2}};
+    for (int i = 0; i < 3; ++i) {
+      meshVerts.push_back(v[i][0]);
+      meshVerts.push_back(v[i][1]);
+      meshVerts.push_back(v[i][2]);
+      meshVerts.push_back(nx);
+      meshVerts.push_back(ny);
+      meshVerts.push_back(nz);
+      meshVerts.push_back(part);
+    }
+  };
+  auto pushBox = [&](float x0, float y0, float z0, float x1, float y1, float z1, float part) {
+    pushTri(x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, part);
+    pushTri(x1, y0, z0, x1, y1, z1, x1, y0, z1, 1, 0, 0, part);
+    pushTri(x0, y1, z0, x0, y0, z0, x0, y0, z1, -1, 0, 0, part);
+    pushTri(x0, y1, z0, x0, y0, z1, x0, y1, z1, -1, 0, 0, part);
+    pushTri(x1, y1, z0, x0, y1, z0, x0, y1, z1, 0, 1, 0, part);
+    pushTri(x1, y1, z0, x0, y1, z1, x1, y1, z1, 0, 1, 0, part);
+    pushTri(x0, y0, z0, x1, y0, z0, x1, y0, z1, 0, -1, 0, part);
+    pushTri(x0, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, part);
+    pushTri(x0, y0, z1, x1, y0, z1, x1, y1, z1, 0, 0, 1, part);
+    pushTri(x0, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, part);
+    pushTri(x0, y1, z0, x1, y1, z0, x1, y0, z0, 0, 0, -1, part);
+    pushTri(x0, y1, z0, x1, y0, z0, x0, y0, z0, 0, 0, -1, part);
+  };
+
+  pushBox(-0.18f, -0.10f, 0.0f, 0.18f, 0.10f, 0.46f, 0.0f);
+  pushBox(-0.085f, -0.085f, 0.47f, 0.085f, 0.085f, 0.65f, 1.0f);
+  pushBox(-0.09f, -0.09f, 0.63f, 0.09f, 0.09f, 0.70f, 2.0f);
+  crowdVertexCount = static_cast<int>(meshVerts.size() / 7);
+
+  static const float kPalette[6][3] = {
+      {0.08f, 0.20f, 0.52f}, {0.82f, 0.68f, 0.10f}, {0.72f, 0.12f, 0.14f},
+      {0.90f, 0.90f, 0.92f}, {0.14f, 0.16f, 0.22f}, {0.10f, 0.42f, 0.24f}};
+
+  std::vector<float> instData;
+  instData.reserve(1812 * 8);
+  int seed = 1337;
+  auto nextRand = [&]() -> float {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return static_cast<float>(seed % 10000) / 10000.0f;
+  };
+  auto pushSeat = [&](float x, float y, float z) {
+    float jx = (nextRand() - 0.5f) * 0.22f;
+    float jy = (nextRand() - 0.5f) * 0.18f;
+    float scale = 0.80f + nextRand() * 0.20f;
+    const float* col = kPalette[static_cast<int>(nextRand() * 6.0f) % 6];
+    float shade = 0.78f + nextRand() * 0.34f;
+    float phase = nextRand() * 6.2831853f;
+    instData.push_back(x + jx);
+    instData.push_back(y + jy);
+    instData.push_back(z);
+    instData.push_back(scale);
+    instData.push_back(col[0] * shade);
+    instData.push_back(col[1] * shade);
+    instData.push_back(col[2] * shade);
+    instData.push_back(phase);
+  };
+
+  for (int row = 0; row < 14; ++row) {
+    float y = 44.6f + row * 0.95f;
+    float z = 1.0f + row * 0.36f;
+    for (int c = 0; c < 76; ++c) {
+      pushSeat(-56.0f + (112.0f * c) / 75.0f, y, z);
+    }
+  }
+  for (int row = 0; row < 6; ++row) {
+    float y = 60.2f + row * 1.10f;
+    float z = 10.6f + row * 0.45f;
+    for (int c = 0; c < 66; ++c) {
+      pushSeat(-56.0f + (112.0f * c) / 65.0f, y, z);
+    }
+  }
+  for (int side = -1; side <= 1; side += 2) {
+    for (int row = 0; row < 8; ++row) {
+      float x = static_cast<float>(side) * (64.6f + row * 1.05f);
+      float z = 1.0f + row * 0.38f;
+      for (int c = 0; c < 22; ++c) {
+        pushSeat(x, -16.0f + (52.0f * c) / 21.0f, z);
+      }
+    }
+  }
+  crowdInstanceCount = static_cast<int>(instData.size() / 8);
+
+  sg_buffer_desc mb{};
+  mb.data = {meshVerts.data(), meshVerts.size() * sizeof(float)};
+  mb.label = "crowd_mesh_vb";
+  sgState->crowdMeshVb = sg_make_buffer(&mb);
+
+  sg_buffer_desc ib{};
+  ib.data = {instData.data(), instData.size() * sizeof(float)};
+  ib.label = "crowd_inst_vb";
+  sgState->crowdInstVb = sg_make_buffer(&ib);
+}
+
+bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscreen, bool vsync,
+                                    int textureFiltering, float maxAnisotropy) {
+  context_width = width;
+  context_height = height;
+  context_bpp = bpp;
+  textureFilteringMode = std::clamp(textureFiltering, 0, 2);
+  configuredAnisotropy = std::clamp(maxAnisotropy, 1.0f, 16.0f);
+
+#ifdef __APPLE__
+  SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
+#endif
+#ifdef _WIN32
+  SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+#endif
+  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
+
+  SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
+#if defined(__ANDROID__)
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
+
+  SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen) {
+    winFlags |= SDL_WINDOW_FULLSCREEN;
+  }
+  window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+  if (!window) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext",
+        "Failed to create SDL window: " + std::string(SDL_GetError()));
+    return false;
+  }
+  SDL_RaiseWindow(window);
+  SDL_SetWindowTitle(window, "League Soccer");
+  SDL_StartTextInput(window);
+
+  context = SDL_GL_CreateContext(window);
+  if (!context) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext",
+        "Failed to create GL context: " + std::string(SDL_GetError()));
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    return false;
+  }
+  SDL_GL_MakeCurrent(window, context);
+
+#if !defined(__ANDROID__)
+  if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext", "Failed to initialize GLAD");
+    SDL_GL_DestroyContext(context);
+    context = nullptr;
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    return false;
+  }
+#endif
+
+  int drawableW = width;
+  int drawableH = height;
+  SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
+  context_width = std::max(1, drawableW);
+  context_height = std::max(1, drawableH);
+
+  if (vsync) {
+    if (!SDL_GL_SetSwapInterval(-1)) {
+      SDL_GL_SetSwapInterval(1);
+    }
+  } else {
+    SDL_GL_SetSwapInterval(0);
+  }
+
+  sg_desc sgDesc{};
+  sgDesc.buffer_pool_size = 2048;
+  sgDesc.image_pool_size = 2048;
+  sgDesc.sampler_pool_size = 64;
+  sgDesc.shader_pool_size = 32;
+  sgDesc.pipeline_pool_size = 64;
+  sgDesc.logger.func = SokolLogCallback;
+  sg_setup(&sgDesc);
+
+  if (!sg_isvalid()) {
+    Log(e_FatalError, "SokolRenderer3D", "CreateContext", "sg_setup failed");
+    return false;
+  }
+
+  InitializePipelines();
+  InitializeCrowdBuffers();
+
+  Log(e_Notice, "SokolRenderer3D", "CreateContext",
+      "Initialized sokol_gfx backend=" + std::to_string(static_cast<int>(sg_query_backend())) +
+          " size=" + int_to_str(context_width) + "x" + int_to_str(context_height));
+  return true;
+}
+
+void SokolRenderer3D::Exit() {
+  if (sg_isvalid()) {
+    if (framePassOpen) {
+      sg_end_pass();
+      sg_commit();
+      framePassOpen = false;
+    }
+    FlushDeferredDestroys();
+    for (auto& kv : sgState->textures) {
+      if (kv.second.img.id != SG_INVALID_ID) {
+        sg_destroy_image(kv.second.img);
+      }
+    }
+    sgState->textures.clear();
+    for (auto& kv : sgState->vertexBuffers) {
+      if (kv.second.vb.id != SG_INVALID_ID)
+        sg_destroy_buffer(kv.second.vb);
+      if (kv.second.ib.id != SG_INVALID_ID)
+        sg_destroy_buffer(kv.second.ib);
+      if (kv.second.skinVb.id != SG_INVALID_ID)
+        sg_destroy_buffer(kv.second.skinVb);
+    }
+    sgState->vertexBuffers.clear();
+
+    if (sgState->crowdInstVb.id != SG_INVALID_ID)
+      sg_destroy_buffer(sgState->crowdInstVb);
+    if (sgState->crowdMeshVb.id != SG_INVALID_ID)
+      sg_destroy_buffer(sgState->crowdMeshVb);
+    if (sgState->overlayVb.id != SG_INVALID_ID)
+      sg_destroy_buffer(sgState->overlayVb);
+    for (int i = 0; i < 8; ++i) {
+      if (sgState->samplers[i].id != SG_INVALID_ID)
+        sg_destroy_sampler(sgState->samplers[i]);
+    }
+    if (sgState->whiteImg.id != SG_INVALID_ID)
+      sg_destroy_image(sgState->whiteImg);
+    if (sgState->pipCrowd.id != SG_INVALID_ID)
+      sg_destroy_pipeline(sgState->pipCrowd);
+    if (sgState->shdCrowd.id != SG_INVALID_ID)
+      sg_destroy_shader(sgState->shdCrowd);
+    if (sgState->pipSkybox.id != SG_INVALID_ID)
+      sg_destroy_pipeline(sgState->pipSkybox);
+    if (sgState->pipSceneSkinnedCull.id != SG_INVALID_ID)
+      sg_destroy_pipeline(sgState->pipSceneSkinnedCull);
+    if (sgState->pipSceneStaticNoCull.id != SG_INVALID_ID)
+      sg_destroy_pipeline(sgState->pipSceneStaticNoCull);
+    if (sgState->pipSceneStaticCull.id != SG_INVALID_ID)
+      sg_destroy_pipeline(sgState->pipSceneStaticCull);
+    if (sgState->shdScene.id != SG_INVALID_ID)
+      sg_destroy_shader(sgState->shdScene);
+    if (sgState->pipOverlay.id != SG_INVALID_ID)
+      sg_destroy_pipeline(sgState->pipOverlay);
+    if (sgState->shdOverlay.id != SG_INVALID_ID)
+      sg_destroy_shader(sgState->shdOverlay);
+
+    sg_shutdown();
+  }
+
+  if (context) {
+    SDL_GL_DestroyContext(context);
+    context = nullptr;
+  }
+  if (window) {
+    SDL_StopTextInput(window);
+    SDL_DestroyWindow(window);
+    window = nullptr;
+  }
+}
+
+int SokolRenderer3D::CreateView(float x_percent, float y_percent, float width_percent,
+                                float height_percent) {
+  View view{};
+  view.target = e_ViewRenderTarget_Context;
+  view.x = static_cast<int>(std::floor(x_percent * 0.01f * context_width));
+  view.y = static_cast<int>(std::floor(y_percent * 0.01f * context_height));
+  view.width = static_cast<int>(std::floor(width_percent * 0.01f * context_width));
+  view.height = static_cast<int>(std::floor(height_percent * 0.01f * context_height));
+  views.push_back(view);
+  return static_cast<int>(views.size()) - 1;
+}
+
+View& SokolRenderer3D::GetView(int viewID) {
+  return views.at(viewID);
+}
+
+void SokolRenderer3D::DeleteView(int viewID) {
+  (void)viewID;
+}
+
+void SokolRenderer3D::SetMatrix(const std::string& shaderUniformName, const Matrix4& matrix) {
+  (void)shaderUniformName;
+  (void)matrix;
+}
+void SokolRenderer3D::SetCullingMode(e_CullingMode cullingMode) { (void)cullingMode; }
+void SokolRenderer3D::SetBlendingMode(e_BlendingMode blendingMode) { (void)blendingMode; }
+void SokolRenderer3D::SetDepthFunction(e_DepthFunction depthFunction) { (void)depthFunction; }
+void SokolRenderer3D::SetDepthTesting(bool OnOff) { (void)OnOff; }
+void SokolRenderer3D::SetDepthMask(bool OnOff) { (void)OnOff; }
+void SokolRenderer3D::SetBlendingFunction(e_BlendingFunction f1, e_BlendingFunction f2) {
+  (void)f1;
+  (void)f2;
+}
+void SokolRenderer3D::SetTextureMode(e_TextureMode textureMode) { (void)textureMode; }
+void SokolRenderer3D::SetColor(const Vector3& color, float alpha) {
+  (void)color;
+  (void)alpha;
+}
+void SokolRenderer3D::SetColorMask(bool r, bool g, bool b, bool alpha) {
+  (void)r;
+  (void)g;
+  (void)b;
+  (void)alpha;
+}
+void SokolRenderer3D::ClearBuffer(const Vector3& color, bool clearDepth, bool clearColor) {
+  (void)color;
+  (void)clearDepth;
+  (void)clearColor;
+}
+
+Matrix4 SokolRenderer3D::CreatePerspectiveMatrix(float aspectRatio, float nearCap, float farCap) {
+  const float zNear = (nearCap == -1.0f) ? cameraNear : nearCap;
+  const float zFar = (farCap == -1.0f) ? cameraFar : farCap;
+  Matrix4 projectionMatrix;
+  projectionMatrix.ConstructProjection(FOV, aspectRatio, zNear, zFar);
+  return projectionMatrix;
+}
+
+Matrix4 SokolRenderer3D::CreateOrthoMatrix(float left, float right, float bottom, float top,
+                                           float nearCap, float farCap) {
+  const float zNear = (nearCap == -1.0f) ? cameraNear : nearCap;
+  const float zFar = (farCap == -1.0f) ? cameraFar : farCap;
+  Matrix4 orthoMatrix;
+  orthoMatrix.ConstructOrtho(left, right, bottom, top, zNear, zFar);
+  return orthoMatrix;
+}
+
+VertexBufferID SokolRenderer3D::CreateVertexBuffer(float* vertices, unsigned int verticesDataSize,
+                                                   const std::vector<unsigned int>& indices,
+                                                   e_VertexBufferUsage usage) {
+  (void)usage;
+  VertexBufferID id;
+  if (!vertices || verticesDataSize == 0) {
+    return id;
+  }
+  const int elemCount = GetTriangleMeshElementCount();
+  const int vCount = static_cast<int>(verticesDataSize) / (elemCount * 3);
+  const int planeBytes = static_cast<int>((verticesDataSize / elemCount) * sizeof(float));
+
+  std::vector<unsigned int> effectiveIndices = indices;
+  if (effectiveIndices.empty()) {
+    effectiveIndices.resize(static_cast<size_t>(vCount));
+    for (int i = 0; i < vCount; ++i) {
+      effectiveIndices[i] = static_cast<unsigned int>(i);
+    }
+  }
+
+  SokolVbEntry entry;
+  entry.vertexCount = vCount;
+  entry.indexCount = static_cast<int>(effectiveIndices.size());
+  entry.planeBytes = planeBytes;
+
+  sg_buffer_desc vbd{};
+  vbd.type = SG_BUFFERTYPE_VERTEXBUFFER;
+  vbd.data = {vertices, verticesDataSize * sizeof(float)};
+  entry.vb = sg_make_buffer(&vbd);
+
+  sg_buffer_desc ibd{};
+  ibd.type = SG_BUFFERTYPE_INDEXBUFFER;
+  ibd.data = {effectiveIndices.data(), effectiveIndices.size() * sizeof(unsigned int)};
+  entry.ib = sg_make_buffer(&ibd);
+
+  const int handle = nextVertexBufferId++;
+  sgState->vertexBuffers[handle] = entry;
+  id.bufferID = handle;
+  id.vertexArrayID = handle;
+  id.elementArrayID = handle;
+  return id;
+}
+
+void SokolRenderer3D::UpdateVertexBuffer(VertexBufferID vertexBufferID, float* vertices,
+                                         unsigned int verticesDataSize) {
+  if (!vertices || verticesDataSize == 0) {
+    return;
+  }
+  auto it = sgState->vertexBuffers.find(vertexBufferID.vertexArrayID);
+  if (it == sgState->vertexBuffers.end()) {
+    return;
+  }
+  const int elemCount = GetTriangleMeshElementCount();
+  it->second.vertexCount = static_cast<int>(verticesDataSize) / (elemCount * 3);
+  it->second.planeBytes = static_cast<int>((verticesDataSize / elemCount) * sizeof(float));
+
+  if (it->second.vb.id != SG_INVALID_ID) {
+    if (framePassOpen) {
+      sgState->deferredDestroyBuffers.push_back(it->second.vb);
+    } else {
+      sg_destroy_buffer(it->second.vb);
+    }
+  }
+  sg_buffer_desc vbd{};
+  vbd.type = SG_BUFFERTYPE_VERTEXBUFFER;
+  vbd.data = {vertices, verticesDataSize * sizeof(float)};
+  it->second.vb = sg_make_buffer(&vbd);
+}
+
+void SokolRenderer3D::SetVertexBufferSkinning(VertexBufferID vertexBufferID,
+                                              const std::vector<float>& joints,
+                                              const std::vector<float>& weights) {
+  if (joints.empty() || weights.empty() || joints.size() != weights.size()) {
+    return;
+  }
+  auto it = sgState->vertexBuffers.find(vertexBufferID.vertexArrayID);
+  if (it == sgState->vertexBuffers.end()) {
+    return;
+  }
+  std::vector<float> packed;
+  packed.reserve(joints.size() + weights.size());
+  packed.insert(packed.end(), joints.begin(), joints.end());
+  packed.insert(packed.end(), weights.begin(), weights.end());
+
+  if (it->second.skinVb.id != SG_INVALID_ID) {
+    if (framePassOpen) {
+      sgState->deferredDestroyBuffers.push_back(it->second.skinVb);
+    } else {
+      sg_destroy_buffer(it->second.skinVb);
+    }
+  }
+  sg_buffer_desc sbd{};
+  sbd.type = SG_BUFFERTYPE_VERTEXBUFFER;
+  sbd.data = {packed.data(), packed.size() * sizeof(float)};
+  it->second.skinVb = sg_make_buffer(&sbd);
+  it->second.skinWeightsOffsetBytes = static_cast<int>(joints.size() * sizeof(float));
+  it->second.hasSkinning = true;
+}
+
+void SokolRenderer3D::DeleteVertexBuffer(VertexBufferID vertexBufferID) {
+  auto it = sgState->vertexBuffers.find(vertexBufferID.vertexArrayID);
+  if (it == sgState->vertexBuffers.end()) {
+    return;
+  }
+  auto retire = [&](sg_buffer b) {
+    if (b.id != SG_INVALID_ID) {
+      if (framePassOpen) {
+        sgState->deferredDestroyBuffers.push_back(b);
+      } else {
+        sg_destroy_buffer(b);
+      }
+    }
+  };
+  retire(it->second.vb);
+  retire(it->second.ib);
+  retire(it->second.skinVb);
+  sgState->vertexBuffers.erase(it);
+}
+
+void SokolRenderer3D::RenderVertexBuffer(
+    const std::deque<VertexBufferQueueEntry>& vertexBufferQueue, e_RenderMode renderMode) {
+  (void)vertexBufferQueue;
+  (void)renderMode;
+}
+
+void SokolRenderer3D::RenderAABB(std::list<VertexBufferQueueEntry>& vertexBufferQueue) {
+  (void)vertexBufferQueue;
+}
+void SokolRenderer3D::RenderAABB(std::list<LightQueueEntry>& lightQueue) { (void)lightQueue; }
+
+void SokolRenderer3D::SetLight(const Vector3& position, const Vector3& color, float radius) {
+  (void)position;
+  (void)color;
+  (void)radius;
+}
+
+void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsigned char* rgba,
+                                          const std::vector<Surface::MipLevel>* prebuiltMips,
+                                          bool genMips) {
+  auto it = sgState->textures.find(textureID);
+  if (it == sgState->textures.end() || w <= 0 || h <= 0 || !rgba) {
+    return;
+  }
+  if (it->second.img.id != SG_INVALID_ID) {
+    if (framePassOpen) {
+      sgState->deferredDestroyImages.push_back(it->second.img);
+    } else {
+      sg_destroy_image(it->second.img);
+    }
+    it->second.img.id = SG_INVALID_ID;
+  }
+
+  sg_image_desc desc{};
+  desc.width = w;
+  desc.height = h;
+  desc.pixel_format = SG_PIXELFORMAT_RGBA8;
+  desc.data.subimage[0][0] = {rgba, static_cast<size_t>(w) * static_cast<size_t>(h) * 4u};
+
+  std::vector<std::vector<unsigned char>> tempMips;
+  std::vector<std::pair<int, int>> tempSizes;
+  int mipLevels = 1;
+
+  if (prebuiltMips && !prebuiltMips->empty()) {
+    int expectedW = w;
+    int expectedH = h;
+    for (size_t i = 0; i < prebuiltMips->size() && mipLevels < SG_MAX_MIPMAPS; ++i) {
+      expectedW = std::max(1, expectedW / 2);
+      expectedH = std::max(1, expectedH / 2);
+      const auto& m = (*prebuiltMips)[i];
+      const size_t expectedBytes =
+          static_cast<size_t>(expectedW) * static_cast<size_t>(expectedH) * 4u;
+      if (m.width != expectedW || m.height != expectedH || m.pixels.size() != expectedBytes) {
+        break;
+      }
+      desc.data.subimage[0][mipLevels] = {m.pixels.data(), m.pixels.size()};
+      ++mipLevels;
+    }
+  } else if (genMips && (w > 1 || h > 1)) {
+    BuildCpuMipChainRgba8(w, h, rgba, tempMips, tempSizes);
+    for (size_t i = 0; i < tempMips.size() && mipLevels < SG_MAX_MIPMAPS; ++i) {
+      desc.data.subimage[0][mipLevels] = {tempMips[i].data(), tempMips[i].size()};
+      ++mipLevels;
+    }
+  }
+
+  desc.num_mipmaps = mipLevels;
+  it->second.img = sg_make_image(&desc);
+  it->second.width = w;
+  it->second.height = h;
+  it->second.hasMipData = (mipLevels > 1);
+}
+
+int SokolRenderer3D::CreateTexture(e_InternalPixelFormat internalPixelFormat,
+                                   e_PixelFormat pixelFormat, int width, int height, bool alpha,
+                                   bool repeat, bool mipmaps, bool filter, bool multisample,
+                                   bool compareDepth) {
+  (void)internalPixelFormat;
+  (void)pixelFormat;
+  (void)alpha;
+  (void)multisample;
+  (void)compareDepth;
+
+  const int id = nextTextureId++;
+  SokolTexEntry entry;
+  entry.width = std::max(1, width);
+  entry.height = std::max(1, height);
+  entry.repeat = repeat;
+  entry.mipmaps = mipmaps;
+  entry.filter = filter;
+  sgState->textures[id] = entry;
+  return id;
+}
+
+void SokolRenderer3D::ResizeTexture(int textureID, SDL_Surface* source,
+                                    e_InternalPixelFormat internalPixelFormat,
+                                    e_PixelFormat pixelFormat, bool alpha, bool mipmaps) {
+  (void)internalPixelFormat;
+  (void)pixelFormat;
+  (void)alpha;
+  std::vector<unsigned char> rgba;
+  int w = 0;
+  int h = 0;
+  if (SurfaceToRgba8(source, rgba, w, h)) {
+    auto it = sgState->textures.find(textureID);
+    if (it != sgState->textures.end()) {
+      it->second.mipmaps = mipmaps;
+    }
+    UploadTextureRgba8(textureID, w, h, rgba.data(), nullptr, mipmaps);
+  }
+}
+
+void SokolRenderer3D::UpdateTexture(int textureID, SDL_Surface* source, bool alpha, bool mipmaps) {
+  (void)alpha;
+  std::vector<unsigned char> rgba;
+  int w = 0;
+  int h = 0;
+  if (SurfaceToRgba8(source, rgba, w, h)) {
+    auto it = sgState->textures.find(textureID);
+    if (it != sgState->textures.end()) {
+      it->second.mipmaps = mipmaps;
+    }
+    UploadTextureRgba8(textureID, w, h, rgba.data(), nullptr, mipmaps);
+  }
+}
+
+void SokolRenderer3D::UploadTextureWithMips(int textureID, SDL_Surface* baseImage,
+                                            const std::vector<Surface::MipLevel>& mips,
+                                            e_InternalPixelFormat internalPixelFormat,
+                                            e_PixelFormat pixelFormat, bool alpha) {
+  (void)internalPixelFormat;
+  (void)pixelFormat;
+  (void)alpha;
+  std::vector<unsigned char> rgba;
+  int w = 0;
+  int h = 0;
+  if (!SurfaceToRgba8(baseImage, rgba, w, h)) {
+    return;
+  }
+
+  // Ensure mips match RGBA8 byte count before passing to sokol
+  std::vector<Surface::MipLevel> rgbaMips;
+  bool canUsePrebuilt = !mips.empty();
+  if (canUsePrebuilt) {
+    rgbaMips.reserve(mips.size());
+    for (const auto& m : mips) {
+      const size_t expectedRgba = static_cast<size_t>(m.width) * static_cast<size_t>(m.height) * 4u;
+      if (m.pixels.size() == expectedRgba) {
+        rgbaMips.push_back(m);
+      } else {
+        canUsePrebuilt = false;
+        break;
+      }
+    }
+  }
+  UploadTextureRgba8(textureID, w, h, rgba.data(), canUsePrebuilt ? &rgbaMips : nullptr, true);
+}
+
+void SokolRenderer3D::DeleteTexture(int textureID) {
+  auto it = sgState->textures.find(textureID);
+  if (it == sgState->textures.end()) {
+    return;
+  }
+  if (it->second.img.id != SG_INVALID_ID) {
+    if (framePassOpen) {
+      sgState->deferredDestroyImages.push_back(it->second.img);
+    } else {
+      sg_destroy_image(it->second.img);
+    }
+  }
+  sgState->textures.erase(it);
+}
+
+void SokolRenderer3D::SetTextureFiltering(int textureFiltering, float maxAnisotropy) {
+  textureFilteringMode = (textureFiltering >= 2) ? 2 : 1;
+  configuredAnisotropy = std::clamp(maxAnisotropy, 1.0f, 16.0f);
+}
+
+void SokolRenderer3D::CopyFrameBufferToTexture(int textureID, int width, int height) {
+  (void)textureID;
+  (void)width;
+  (void)height;
+}
+
+void SokolRenderer3D::BindTexture(int textureID) { boundTextureId = textureID; }
+void SokolRenderer3D::SetTextureUnit(int textureUnit) { (void)textureUnit; }
+void SokolRenderer3D::SetClientTextureUnit(int textureUnit) { (void)textureUnit; }
+
+int SokolRenderer3D::CreateFrameBuffer() { return nextFrameBufferId++; }
+void SokolRenderer3D::DeleteFrameBuffer(int fbID) { (void)fbID; }
+void SokolRenderer3D::BindFrameBuffer(int fbID) { (void)fbID; }
+void SokolRenderer3D::SetFrameBufferRenderBuffer(e_TargetAttachment targetAttachment, int rbID) {
+  (void)targetAttachment;
+  (void)rbID;
+}
+void SokolRenderer3D::SetFrameBufferTexture2D(e_TargetAttachment targetAttachment, int texID) {
+  (void)targetAttachment;
+  (void)texID;
+}
+bool SokolRenderer3D::CheckFrameBufferStatus() { return true; }
+void SokolRenderer3D::SetFramebufferGammaCorrection(bool onOff) { (void)onOff; }
+
+int SokolRenderer3D::CreateRenderBuffer() { return nextRenderBufferId++; }
+void SokolRenderer3D::DeleteRenderBuffer(int rbID) { (void)rbID; }
+void SokolRenderer3D::BindRenderBuffer(int rbID) { (void)rbID; }
+void SokolRenderer3D::SetRenderBufferStorage(e_InternalPixelFormat internalPixelFormat, int width,
+                                             int height) {
+  (void)internalPixelFormat;
+  (void)width;
+  (void)height;
+}
+
+void SokolRenderer3D::SetRenderTargets(const std::vector<e_TargetAttachment>& targetAttachments) {
+  (void)targetAttachments;
+}
+
+void SokolRenderer3D::SetFOV(float angle) { FOV = angle; }
+void SokolRenderer3D::PushAttribute(int attr) { (void)attr; }
+void SokolRenderer3D::PopAttribute() {}
+void SokolRenderer3D::SetViewport(int x, int y, int width, int height) {
+  if (framePassOpen) {
+    sg_apply_viewport(x, y, std::max(1, width), std::max(1, height), true);
+  }
+}
+void SokolRenderer3D::GetContextSize(int& width, int& height, int& bpp) {
+  width = context_width;
+  height = context_height;
+  bpp = context_bpp;
+}
+void SokolRenderer3D::SetPolygonOffset(float scale, float bias) {
+  (void)scale;
+  (void)bias;
+}
+
+void SokolRenderer3D::LoadShader(const std::string& name, const std::string& filename) {
+  (void)name;
+  (void)filename;
+}
+void SokolRenderer3D::UseShader(const std::string& name) { (void)name; }
+void SokolRenderer3D::SetUniformInt(const std::string& shaderName, const std::string& varName,
+                                    int value) {
+  (void)shaderName;
+  (void)varName;
+  (void)value;
+}
+void SokolRenderer3D::SetUniformFloat(const std::string& shaderName, const std::string& varName,
+                                      float value) {
+  (void)shaderName;
+  (void)varName;
+  (void)value;
+}
+void SokolRenderer3D::SetUniformFloat2(const std::string& shaderName, const std::string& varName,
+                                       float value1, float value2) {
+  (void)shaderName;
+  (void)varName;
+  (void)value1;
+  (void)value2;
+}
+void SokolRenderer3D::SetUniformFloat3(const std::string& shaderName, const std::string& varName,
+                                       float value1, float value2, float value3) {
+  (void)shaderName;
+  (void)varName;
+  (void)value1;
+  (void)value2;
+  (void)value3;
+}
+void SokolRenderer3D::SetUniformFloat3Array(const std::string& shaderName, const std::string& varName,
+                                            int count, float* values) {
+  (void)shaderName;
+  (void)varName;
+  (void)count;
+  (void)values;
+}
+void SokolRenderer3D::SetUniformMatrix4(const std::string& shaderName, const std::string& varName,
+                                        const Matrix4& mat) {
+  (void)shaderName;
+  (void)varName;
+  (void)mat;
+}
+void SokolRenderer3D::SetUniformMatrix4Array(const std::string& shaderName,
+                                             const std::string& varName,
+                                             const std::vector<Matrix4>& mats) {
+  (void)shaderName;
+  (void)varName;
+  (void)mats;
+}
+
+void SokolRenderer3D::HDRCaptureOverallBrightness() {}
+float SokolRenderer3D::HDRGetOverallBrightness() { return overallBrightness; }
+
+void SokolRenderer3D::operator()() {
+  Log(e_Notice, "SokolRenderer3D", "operator()()", "Starting SokolRenderer3D thread");
+
+  SDL_Init(SDL_INIT_VIDEO);
+
+  if (window) {
+    SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
+  }
+
+  SDL_Event event;
+  bool quit = false;
+  while (!quit) {
+    while (SDL_PollEvent(&event)) {
+      if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        contextIsActive = false;
+        UserEventManager::GetInstance().ReleaseAllInputs();
+      } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        contextIsActive = true;
+      }
+
+      switch (event.type) {
+        case SDL_EVENT_QUIT:
+          EnvironmentManager::GetInstance().SignalQuit();
+          break;
+        case SDL_EVENT_KEY_DOWN:
+          if (event.key.key == SDLK_F12) {
+            EnvironmentManager::GetInstance().SignalQuit();
+          }
+          break;
+        default:
+          break;
+      }
+
+      const bool alwaysForward =
+          event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_JOYSTICK_BUTTON_UP ||
+          event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_JOYSTICK_ADDED ||
+          event.type == SDL_EVENT_JOYSTICK_REMOVED || event.type == SDL_EVENT_KEYMAP_CHANGED;
+      if (contextIsActive || alwaysForward) {
+        UserEventManager::GetInstance().InputSDLEvent(event);
+      }
+    }
+
+    bool isMessage;
+    boost::intrusive_ptr<Command> message = messageQueue.WaitForMessage(isMessage, 1);
+    if (isMessage) {
+      if (!message->Handle(this)) {
+        quit = true;
+      }
+      message.reset();
+    }
+  }
+
+  Exit();
+  SDL_QuitSubSystem(SDL_INIT_VIDEO);
+  Log(e_Notice, "SokolRenderer3D", "operator()()", "Shutting down SokolRenderer3D thread");
+}
+
+}  // namespace blunted

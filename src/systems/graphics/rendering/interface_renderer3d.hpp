@@ -18,6 +18,7 @@ namespace blunted {
 
 class Camera;
 class Geometry;
+struct ViewBuffer;
 
 struct Overlay2DQueueEntry {
   boost::intrusive_ptr<Resource<Texture>> texture;
@@ -177,6 +178,9 @@ public:
   virtual ~Renderer3D(){};
 
   virtual void SwapBuffers() = 0;
+
+  virtual bool RenderViewDirect(int viewID, const ViewBuffer& buffer) { return false; }
+  virtual bool HandlesShadowMapsDirectly() const { return false; }
 
   virtual void SetMatrix(const std::string& shaderUniformName, const Matrix4& matrix) = 0;
 

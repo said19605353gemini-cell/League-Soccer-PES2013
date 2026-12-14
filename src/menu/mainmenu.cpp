@@ -364,8 +364,15 @@ void MainMenuPage::Process() {
 
   // Handle mouse hover and click directly over PES 2013 ribbon and music pill
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool mouseMoved =
+      (prevMouseX >= 0.0f) &&
+      (std::fabs(mouse.x - prevMouseX) > 0.15f || std::fabs(mouse.y - prevMouseY) > 0.15f);
+  if (mouse.inBounds) {
+    prevMouseX = mouse.x;
+    prevMouseY = mouse.y;
+  }
   const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
-  if (nowHoverMusic != hoveredMusicPill) {
+  if ((mouseMoved || mouse.clicked) && nowHoverMusic != hoveredMusicPill) {
     hoveredMusicPill = nowHoverMusic;
     needsRedraw = true;
     if (nowHoverMusic)
@@ -391,7 +398,7 @@ void MainMenuPage::Process() {
         nowHoverIcon = idx;
     }
   }
-  if (nowHoverIcon != hoveredIndex) {
+  if (mouseMoved && nowHoverIcon != hoveredIndex) {
     hoveredIndex = nowHoverIcon;
     if (nowHoverIcon >= 0 && nowHoverIcon != selectedIndex) {
       selectedIndex = nowHoverIcon;

@@ -26,8 +26,15 @@ void GraphicsSystem::Initialize(const Properties& config) {
                                                      vertexBufferResourceManager);
 
   // start thread for renderer
-  if (config.Get("graphics3d_renderer", "opengl") == "opengl")
+  const std::string rendererName = config.Get("graphics3d_renderer", "sokol");
+#ifdef GF_USE_SOKOL_GFX
+  if (rendererName == "sokol") {
+    renderer3DTask = new SokolRenderer3D();
+  } else
+#endif
+  {
     renderer3DTask = new OpenGLRenderer3D();
+  }
   width = config.GetInt("context_x", 1280);
   height = config.GetInt("context_y", 720);
   bpp = config.GetInt("context_bpp", 32);

@@ -772,8 +772,15 @@ void MatchOptionsPage::Process() {
   }
 
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  const bool mouseMoved =
+      (prevMouseX >= 0.0f) &&
+      (std::fabs(mouse.x - prevMouseX) > 0.15f || std::fabs(mouse.y - prevMouseY) > 0.15f);
+  if (mouse.inBounds) {
+    prevMouseX = mouse.x;
+    prevMouseY = mouse.y;
+  }
   const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
-  if (nowHoverMusic != hoveredMusicPill) {
+  if ((mouseMoved || mouse.clicked) && nowHoverMusic != hoveredMusicPill) {
     hoveredMusicPill = nowHoverMusic;
     needsRedraw = true;
     if (nowHoverMusic)
@@ -790,7 +797,7 @@ void MatchOptionsPage::Process() {
   float bx, by, bw, bh;
   GetBackButtonRect(bx, by, bw, bh);
   const bool nowHoverBack = pes13::HitRect(mouse, bx, by, bw, bh);
-  if (nowHoverBack != hoveredBack) {
+  if ((mouseMoved || mouse.clicked) && nowHoverBack != hoveredBack) {
     hoveredBack = nowHoverBack;
     needsRedraw = true;
   }
@@ -806,12 +813,13 @@ void MatchOptionsPage::Process() {
     return;
   }
 
-  // Handle modal clicks if open
+  // Handle modal clicks/hover if open (hover only tracks active pointer movement so keyboard/gamepad never snaps back)
   if (drawer != DrawerMode::None) {
     if (drawer == DrawerMode::Stadium && pes13::HitRect(mouse, 26.5f, 53.0f, 47.0f, 27.5f)) {
       const int r = clamp(static_cast<int>((mouse.y - 53.0f) / 9.2f), 0, 2);
-      if (drawerRow != r) {
+      if ((mouseMoved || mouse.clicked) && drawerRow != r) {
         drawerRow = r;
+        windowManager->PlayHoverSound();
         needsRedraw = true;
       }
       if (mouse.clicked) {
@@ -820,8 +828,9 @@ void MatchOptionsPage::Process() {
       }
     } else if (drawer == DrawerMode::Ball && pes13::HitRect(mouse, 25.5f, 41.5f, 49.0f, 37.0f)) {
       const int r = clamp(static_cast<int>((mouse.y - 41.5f) / 7.4f), 0, 4);
-      if (drawerRow != r) {
+      if ((mouseMoved || mouse.clicked) && drawerRow != r) {
         drawerRow = r;
+        windowManager->PlayHoverSound();
         needsRedraw = true;
       }
       if (mouse.clicked) {
@@ -831,8 +840,9 @@ void MatchOptionsPage::Process() {
     } else if (drawer == DrawerMode::Settings &&
                pes13::HitRect(mouse, 24.8f, 24.5f, 50.4f, 55.0f)) {
       const int r = clamp(static_cast<int>((mouse.y - 24.5f) / 9.1f), 0, 5);
-      if (drawerRow != r) {
+      if ((mouseMoved || mouse.clicked) && drawerRow != r) {
         drawerRow = r;
+        windowManager->PlayHoverSound();
         needsRedraw = true;
       }
       if (mouse.clicked) {
@@ -865,10 +875,12 @@ void MatchOptionsPage::Process() {
       break;
     }
   }
-  if (nowDock != hoveredDock) {
+  if ((mouseMoved || mouse.clicked) && nowDock != hoveredDock) {
     hoveredDock = nowDock;
-    if (hoveredDock >= 0)
+    if (hoveredDock >= 0) {
+      dockIndex = hoveredDock;
       windowManager->PlayHoverSound();
+    }
     needsRedraw = true;
   }
   if (mouse.clicked && nowDock >= 0) {
@@ -884,7 +896,7 @@ void MatchOptionsPage::Process() {
 }
 
 void MatchOptionsPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  if (event->GetKeyOnce(SDLK_TAB) || event->GetKeyOnce(SDLK_M)) {
+  if (event->GetKeyOnce(SDLK_M)) {
     windowManager->PlayClickSound();
     if (GetGameTask() && GetGameTask()->GetMenuScene())
       GetGameTask()->GetMenuScene()->NextTrack();

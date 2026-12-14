@@ -678,6 +678,7 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
   }
   SDL_RaiseWindow(window);
   SDL_SetWindowTitle(window, "League Soccer");
+  SDL_StartTextInput(window);
 
   context = SDL_GL_CreateContext(window);
   if (!context) {

@@ -7,9 +7,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <sstream>
 
-#ifdef _WIN32
+#ifdef GF_USE_CURL
+#include <curl/curl.h>
+#elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -499,6 +502,24 @@ std::string Sha256Hex(const std::string& input) {
   return std::string(hex);
 }
 
+#ifdef GF_USE_CURL
+namespace {
+
+size_t CurlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+  const size_t total = size * nmemb;
+  auto* dst = static_cast<std::string*>(userp);
+  dst->append(static_cast<const char*>(contents), total);
+  return total;
+}
+
+void EnsureCurlGlobalInit() {
+  static std::once_flag once;
+  std::call_once(once, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
+}
+
+}  // namespace
+#endif
+
 bool HttpRequest(const std::string& method, const std::string& url, const std::string& body,
                  const std::string& bearerToken, std::string& outResponse, int& outStatusCode,
                  std::string& outError) {
@@ -506,12 +527,65 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
   outStatusCode = 0;
   outError.clear();
 
-#ifndef _WIN32
+#ifdef GF_USE_CURL
+  EnsureCurlGlobalInit();
+  CURL* curl = curl_easy_init();
+  if (!curl) {
+    outError = "curl_easy_init failed";
+    return false;
+  }
+
+  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, "LeagueSoccer/0.6.0");
+  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 8000L);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &CurlWriteCallback);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &outResponse);
+
+  if (method == "GET") {
+    curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
+  } else if (method == "POST") {
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+  } else {
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+  }
+
+  struct curl_slist* headers = nullptr;
+  headers = curl_slist_append(headers, "Content-Type: application/json");
+  headers = curl_slist_append(headers, "Accept: application/json");
+  if (!bearerToken.empty()) {
+    const std::string authHeader = "Authorization: Bearer " + bearerToken;
+    headers = curl_slist_append(headers, authHeader.c_str());
+  }
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+
+  if (!body.empty() || method == "POST" || method == "PATCH" || method == "PUT") {
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+  }
+
+  const CURLcode res = curl_easy_perform(curl);
+  if (res != CURLE_OK) {
+    outError = std::string("libcurl error: ") + curl_easy_strerror(res);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    return false;
+  }
+
+  long httpCode = 0;
+  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+  outStatusCode = static_cast<int>(httpCode);
+
+  curl_slist_free_all(headers);
+  curl_easy_cleanup(curl);
+  return true;
+#elif !defined(_WIN32)
   (void)method;
   (void)url;
   (void)body;
   (void)bearerToken;
-  outError = "HTTPS requests require Windows WinHTTP";
+  outError = "HTTPS requests require libcurl";
   return false;
 #else
   auto toWide = [](const std::string& s) -> std::wstring {

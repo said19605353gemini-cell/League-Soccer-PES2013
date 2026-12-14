@@ -1,11 +1,14 @@
 {
   "name": "gameplayfootball",
-  "version-string": "0.5.0",
-  "description": "League-Soccer / Gameplay Football dependencies for Windows (vcpkg)",
+  "version-string": "0.6.0",
+  "description": "League-Soccer / Gameplay Football cross-platform dependencies (vcpkg)",
   "dependencies": [
     "sdl3",
     "stb",
     "miniaudio",
+    "sokol",
+    "libdatachannel",
+    "curl",
     {
       "name": "glad",
       "features": [ "gl-api-33", "extensions" ]

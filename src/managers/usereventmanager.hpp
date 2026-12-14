@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
@@ -46,6 +48,8 @@ public:
   bool GetKeyboardState(SDL_Keycode code) const;
   std::map<SDL_Keycode, TimedKeyPress> GetKeyboardState() const;
   void SetKeyboardState(SDL_Keycode key, bool newState);
+  std::string ConsumeTextInput();
+  std::vector<SDL_Keycode> ConsumePendingKeyDowns();
   unsigned long GetLastKeyPressDiff_ms();
   unsigned long GetLastKeyPressDiff_ms(SDL_Keycode key);
 
@@ -92,6 +96,8 @@ protected:
   // structure, and we are going to need that info at some point, and we can't make an array with
   // the max size (probably) since i guess it has a dynamic size.
   std::map<SDL_Keycode, TimedKeyPress> keyPressed;
+  std::string pendingTextInput;
+  std::vector<SDL_Keycode> pendingKeyDowns;
   unsigned long lastKeyTime_ms = 0;
   std::atomic<int> keymapGeneration{0};
 

@@ -159,7 +159,17 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       keyPressed[event.key.key].pressTime_ms =
           EnvironmentManager::GetInstance().GetTime_ms();
       lastKeyTime_ms = keyPressed[event.key.key].pressTime_ms;
+      pendingKeyDowns.push_back(event.key.key);
       keyPressedMutex.unlock();
+      break;
+    case SDL_EVENT_TEXT_INPUT:
+      if (event.text.text && event.text.text[0] != '\0') {
+        keyPressedMutex.lock();
+        if (pendingTextInput.size() < 4096) {
+          pendingTextInput.append(event.text.text);
+        }
+        keyPressedMutex.unlock();
+      }
       break;
     case SDL_EVENT_KEYMAP_CHANGED:
       keymapGeneration++;
@@ -310,6 +320,20 @@ void UserEventManager::SetKeyboardState(SDL_Keycode key, bool newState) {
   }
 }
 
+std::string UserEventManager::ConsumeTextInput() {
+  std::unique_lock<std::mutex> lock(keyPressedMutex);
+  std::string out;
+  out.swap(pendingTextInput);
+  return out;
+}
+
+std::vector<SDL_Keycode> UserEventManager::ConsumePendingKeyDowns() {
+  std::unique_lock<std::mutex> lock(keyPressedMutex);
+  std::vector<SDL_Keycode> out;
+  out.swap(pendingKeyDowns);
+  return out;
+}
+
 unsigned long UserEventManager::GetLastKeyPressDiff_ms() {
   std::unique_lock<std::mutex> lock(keyPressedMutex);
   return EnvironmentManager::GetInstance().GetTime_ms() - lastKeyTime_ms;
@@ -329,6 +353,8 @@ void UserEventManager::ReleaseAllInputs() {
   {
     std::unique_lock<std::mutex> lock(keyPressedMutex);
     keyPressed.clear();
+    pendingTextInput.clear();
+    pendingKeyDowns.clear();
   }
   {
     std::unique_lock<std::mutex> lock(mousePressedMutex);

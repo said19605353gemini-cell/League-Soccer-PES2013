@@ -61,6 +61,8 @@ protected:
   int drawerRow = 0;
   bool hoveredMusicPill = false;
   bool prevMouseDown = false;
+  float prevMouseX = -1.0f;
+  float prevMouseY = -1.0f;
   SDL_Rect musicPillHitPx{0, 0, 0, 0};
   unsigned long lastEqTick_ms = 0;
   bool needsRedraw = true;

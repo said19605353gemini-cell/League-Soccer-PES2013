@@ -12,6 +12,7 @@
 #include "online/online_hid.hpp"
 #include "online/online_session.hpp"
 #include "online/online_types.hpp"
+#include "online/webrtc_transport.hpp"
 
 TEST(OnlineTest, Sha256MatchesNistVectors) {
   EXPECT_EQ(online::Sha256Hex(""),
@@ -43,7 +44,8 @@ TEST(OnlineTest, RoomKeyFormatAndUniqueness) {
 
 TEST(OnlineTest, VersionCompatibilityCheck) {
   EXPECT_TRUE(online::IsVersionCompatible(online::kOnlineGameVersion));
-  EXPECT_TRUE(online::IsVersionCompatible("0.4.0"));
+  EXPECT_TRUE(online::IsVersionCompatible("0.6.0"));
+  EXPECT_FALSE(online::IsVersionCompatible("0.4.0"));
   EXPECT_FALSE(online::IsVersionCompatible("0.3.9"));
   EXPECT_FALSE(online::IsVersionCompatible(""));
 }
@@ -290,4 +292,84 @@ TEST(OnlineTest, OnlineRoomDefaultReadyFlagsAreFalse) {
   EXPECT_FALSE(r.guestTeamReady);
   EXPECT_FALSE(r.hostMatchReady);
   EXPECT_FALSE(r.guestMatchReady);
+}
+
+TEST(OnlineTest, OnlineRoomSdpFieldsDefaultEmpty) {
+  online::OnlineRoom r;
+  EXPECT_TRUE(r.hostSdpOffer.empty());
+  EXPECT_TRUE(r.guestSdpAnswer.empty());
+}
+
+TEST(OnlineTest, WebRtcTransportLoopbackDataChannel) {
+  online::WebRtcTransport host;
+  online::WebRtcTransport guest;
+  ASSERT_TRUE(host.IsAvailable());
+  ASSERT_TRUE(guest.IsAvailable());
+
+  std::string offerSdp;
+  std::string err;
+  ASSERT_TRUE(host.CreateOffer(offerSdp, err)) << err;
+  EXPECT_FALSE(offerSdp.empty());
+
+  std::string answerSdp;
+  ASSERT_TRUE(guest.AcceptOfferAndCreateAnswer(offerSdp, answerSdp, err)) << err;
+  EXPECT_FALSE(answerSdp.empty());
+
+  ASSERT_TRUE(host.SetRemoteAnswer(answerSdp, err)) << err;
+
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+  while ((!host.IsConnected() || !guest.IsConnected()) &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  ASSERT_TRUE(host.IsConnected());
+  ASSERT_TRUE(guest.IsConnected());
+
+  online::OnlineInputPacket pktA{};
+  pktA.type = online::OnlineInputPacket::kTypeInput;
+  pktA.sequence = 101;
+  pktA.dirX = 0.5f;
+  pktA.dirY = -0.25f;
+  pktA.buttonMask = 0x5u;
+  std::vector<uint8_t> bytesA;
+  online::SerializePacket(pktA, bytesA);
+  ASSERT_TRUE(host.Send(bytesA.data(), bytesA.size()));
+
+  uint8_t rxBuf[256];
+  int rxLen = 0;
+  const auto rxDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (rxLen <= 0 && std::chrono::steady_clock::now() < rxDeadline) {
+    rxLen = guest.Receive(rxBuf, sizeof(rxBuf));
+    if (rxLen <= 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+  ASSERT_EQ(rxLen, static_cast<int>(bytesA.size()));
+  online::OnlineInputPacket decodedA{};
+  ASSERT_TRUE(online::DeserializePacket(rxBuf, static_cast<size_t>(rxLen), decodedA));
+  EXPECT_EQ(decodedA.sequence, 101u);
+  EXPECT_FLOAT_EQ(decodedA.dirX, 0.5f);
+  EXPECT_FLOAT_EQ(decodedA.dirY, -0.25f);
+  EXPECT_EQ(decodedA.buttonMask, 0x5u);
+
+  online::OnlineInputPacket pktB{};
+  pktB.type = online::OnlineInputPacket::kTypePong;
+  pktB.sequence = 202;
+  std::vector<uint8_t> bytesB;
+  online::SerializePacket(pktB, bytesB);
+  ASSERT_TRUE(guest.Send(bytesB.data(), bytesB.size()));
+
+  rxLen = 0;
+  const auto rxDeadline2 = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (rxLen <= 0 && std::chrono::steady_clock::now() < rxDeadline2) {
+    rxLen = host.Receive(rxBuf, sizeof(rxBuf));
+    if (rxLen <= 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+  ASSERT_EQ(rxLen, static_cast<int>(bytesB.size()));
+  online::OnlineInputPacket decodedB{};
+  ASSERT_TRUE(online::DeserializePacket(rxBuf, static_cast<size_t>(rxLen), decodedB));
+  EXPECT_EQ(decodedB.type, online::OnlineInputPacket::kTypePong);
+  EXPECT_EQ(decodedB.sequence, 202u);
 }

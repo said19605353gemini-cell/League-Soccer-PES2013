@@ -20,16 +20,19 @@ public:
 
   bool CreateRoom(const OnlineUser& user, const std::string& roomName, const std::string& password,
                   int hostTeamId, const std::string& hostEndpoint, const std::string& hostEosPuid,
-                  const std::string& eosLobbyId, OnlineRoom& outRoom, std::string& outError);
+                  const std::string& eosLobbyId, OnlineRoom& outRoom, std::string& outError,
+                  const std::string& hostSdpOffer = "");
   bool ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& outRooms, std::string& outError);
   bool GetRoom(const OnlineUser& user, const std::string& roomId, OnlineRoom& outRoom,
                std::string& outError);
   bool JoinRoom(const OnlineUser& user, const OnlineRoom& room, const std::string& password,
                 int guestTeamId, const std::string& guestEndpoint, const std::string& guestEosPuid,
-                OnlineRoom& outRoom, std::string& outError);
+                OnlineRoom& outRoom, std::string& outError,
+                const std::string& guestSdpAnswer = "");
   bool JoinRoomByKey(const OnlineUser& user, const std::string& roomKey, const std::string& password,
                      int guestTeamId, const std::string& guestEndpoint,
-                     const std::string& guestEosPuid, OnlineRoom& outRoom, std::string& outError);
+                     const std::string& guestEosPuid, OnlineRoom& outRoom, std::string& outError,
+                     const std::string& guestSdpAnswer = "");
   bool UpdateRoom(const OnlineUser& user, const OnlineRoom& room, std::string& outError);
   bool DeleteRoom(const OnlineUser& user, const std::string& roomId, std::string& outError);
 

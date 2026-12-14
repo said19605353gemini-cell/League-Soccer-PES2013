@@ -83,6 +83,7 @@ set(SYSTEMS_GRAPHICS_RESOURCES_HEADERS
 set(SYSTEMS_GRAPHICS_RENDERING_HEADERS
         src/systems/graphics/rendering/interface_renderer3d.hpp
         src/systems/graphics/rendering/opengl_renderer3d.hpp
+        src/systems/graphics/rendering/sokol_renderer3d.hpp
         src/systems/graphics/rendering/r3d_messages.hpp
         )
 
@@ -98,6 +99,7 @@ set(SYSTEMS_GRAPHICS_SOURCES
         src/systems/graphics/resources/texture.cpp
         src/systems/graphics/rendering/r3d_messages.cpp
         src/systems/graphics/rendering/opengl_renderer3d.cpp
+        src/systems/graphics/rendering/sokol_renderer3d.cpp
         src/systems/graphics/graphics_system.cpp
         )
 
@@ -671,6 +673,7 @@ set(ONLINE_HEADERS
    src/online/firebase_client.hpp
    src/online/eos_manager.hpp
    src/online/udp_p2p_transport.hpp
+   src/online/webrtc_transport.hpp
    src/online/online_hid.hpp
    src/online/online_session.hpp
 )
@@ -681,6 +684,7 @@ set(ONLINE_SOURCES
    src/online/firebase_client.cpp
    src/online/eos_manager.cpp
    src/online/udp_p2p_transport.cpp
+   src/online/webrtc_transport.cpp
    src/online/online_hid.cpp
    src/online/online_session.cpp
 )

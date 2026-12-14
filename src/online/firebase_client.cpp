@@ -98,6 +98,7 @@ JsonValue RoomToFieldsJson(const OnlineRoom& room) {
   fields.objectVal["hostEndpoint"] = FsStr(room.hostEndpoint);
   fields.objectVal["hostEosPuid"] = FsStr(room.hostEosPuid);
   fields.objectVal["eosLobbyId"] = FsStr(room.eosLobbyId);
+  fields.objectVal["hostSdpOffer"] = FsStr(room.hostSdpOffer);
   fields.objectVal["guestUid"] = FsStr(room.guestUid);
   fields.objectVal["guestName"] = FsStr(room.guestName);
   fields.objectVal["guestTeamId"] = FsInt(room.guestTeamId);
@@ -110,6 +111,7 @@ JsonValue RoomToFieldsJson(const OnlineRoom& room) {
   fields.objectVal["guestMatchReady"] = FsBool(room.guestMatchReady);
   fields.objectVal["guestEndpoint"] = FsStr(room.guestEndpoint);
   fields.objectVal["guestEosPuid"] = FsStr(room.guestEosPuid);
+  fields.objectVal["guestSdpAnswer"] = FsStr(room.guestSdpAnswer);
   fields.objectVal["status"] = FsStr(room.status);
   fields.objectVal["createdAt"] = FsInt(room.createdAtMs);
   fields.objectVal["updatedAt"] = FsInt(room.updatedAtMs);
@@ -149,6 +151,7 @@ bool FieldsJsonToRoom(const JsonValue& doc, OnlineRoom& outRoom) {
   outRoom.hostEndpoint = ReadFsStr(fields, "hostEndpoint");
   outRoom.hostEosPuid = ReadFsStr(fields, "hostEosPuid");
   outRoom.eosLobbyId = ReadFsStr(fields, "eosLobbyId");
+  outRoom.hostSdpOffer = ReadFsStr(fields, "hostSdpOffer");
   outRoom.guestUid = ReadFsStr(fields, "guestUid");
   outRoom.guestName = ReadFsStr(fields, "guestName");
   outRoom.guestTeamId = static_cast<int>(ReadFsInt(fields, "guestTeamId", 202));
@@ -161,6 +164,7 @@ bool FieldsJsonToRoom(const JsonValue& doc, OnlineRoom& outRoom) {
   outRoom.guestMatchReady = ReadFsBool(fields, "guestMatchReady", false);
   outRoom.guestEndpoint = ReadFsStr(fields, "guestEndpoint");
   outRoom.guestEosPuid = ReadFsStr(fields, "guestEosPuid");
+  outRoom.guestSdpAnswer = ReadFsStr(fields, "guestSdpAnswer");
   outRoom.status = ReadFsStr(fields, "status", "waiting");
   outRoom.createdAtMs = ReadFsInt(fields, "createdAt", 0);
   outRoom.updatedAtMs = ReadFsInt(fields, "updatedAt", 0);
@@ -434,7 +438,7 @@ bool FirebaseClient::CreateRoom(const OnlineUser& user, const std::string& roomN
                                 const std::string& password, int hostTeamId,
                                 const std::string& hostEndpoint, const std::string& hostEosPuid,
                                 const std::string& eosLobbyId, OnlineRoom& outRoom,
-                                std::string& outError) {
+                                std::string& outError, const std::string& hostSdpOffer) {
   if (!user.signedIn) {
     outError = "Oda kurmak icin giris yapmalisiniz.";
     return false;
@@ -475,6 +479,7 @@ bool FirebaseClient::CreateRoom(const OnlineUser& user, const std::string& roomN
   outRoom.hostEndpoint = hostEndpoint;
   outRoom.hostEosPuid = hostEosPuid;
   outRoom.eosLobbyId = eosLobbyId;
+  outRoom.hostSdpOffer = hostSdpOffer;
   outRoom.guestUid = "";
   outRoom.guestName = "";
   outRoom.guestTeamId = (hostTeamId == 201) ? 202 : 201;
@@ -580,7 +585,8 @@ bool FirebaseClient::GetRoom(const OnlineUser& user, const std::string& roomId, 
 bool FirebaseClient::JoinRoom(const OnlineUser& user, const OnlineRoom& room,
                               const std::string& password, int guestTeamId,
                               const std::string& guestEndpoint, const std::string& guestEosPuid,
-                              OnlineRoom& outRoom, std::string& outError) {
+                              OnlineRoom& outRoom, std::string& outError,
+                              const std::string& guestSdpAnswer) {
   if (!user.signedIn) {
     outError = "Giris yapmalisiniz.";
     return false;
@@ -618,6 +624,7 @@ bool FirebaseClient::JoinRoom(const OnlineUser& user, const OnlineRoom& room,
     latest.guestMatchReady = false;
     latest.guestEndpoint = guestEndpoint;
     latest.guestEosPuid = guestEosPuid;
+    latest.guestSdpAnswer = guestSdpAnswer;
     latest.updatedAtMs = CurrentEpochMs();
 
     if (!UpdateRoom(user, latest, outError)) {
@@ -635,7 +642,7 @@ bool FirebaseClient::JoinRoomByKey(const OnlineUser& user, const std::string& ro
                                    const std::string& password, int guestTeamId,
                                    const std::string& guestEndpoint,
                                    const std::string& guestEosPuid, OnlineRoom& outRoom,
-                                   std::string& outError) {
+                                   std::string& outError, const std::string& guestSdpAnswer) {
   std::string needle = UpperAscii(roomKey);
   while (!needle.empty() && needle.front() == ' ')
     needle.erase(needle.begin());
@@ -653,7 +660,7 @@ bool FirebaseClient::JoinRoomByKey(const OnlineUser& user, const std::string& ro
   for (const auto& r : rooms) {
     if (UpperAscii(r.roomKey) == needle) {
       return JoinRoom(user, r, password, guestTeamId, guestEndpoint, guestEosPuid, outRoom,
-                      outError);
+                      outError, guestSdpAnswer);
     }
   }
   outError = "Bu Oda Key ile acik oda bulunamadi: " + needle;

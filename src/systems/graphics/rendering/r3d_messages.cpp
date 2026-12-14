@@ -12,6 +12,13 @@ bool R3DM_SortVertexBufferQueueEntries(const VertexBufferQueueEntry& vb1,
 bool Renderer3DMessage_RenderView::Execute(void* caller) {
   Renderer3D* renderer = static_cast<Renderer3D*>(caller);
 
+  if (renderer->RenderViewDirect(viewID, buffer)) {
+    buffer.visibleGeometry.clear();
+    buffer.visibleLights.clear();
+    buffer.skyboxes.clear();
+    return true;
+  }
+
   renderer->ClearBuffer(Vector3(0, 0, 0), false, true);
 
   View& view = renderer->GetView(viewID);
@@ -321,6 +328,10 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
 
 bool Renderer3DMessage_RenderShadowMap::Execute(void* caller) {
   Renderer3D* renderer = static_cast<Renderer3D*>(caller);
+
+  if (renderer->HandlesShadowMapsDirectly()) {
+    return true;
+  }
 
   // SORTING update: because we pass a const reference, we need to sort vertexbuffers in
   // graphics_light (or wherever we invoke this)
