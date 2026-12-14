@@ -93,7 +93,7 @@ void HIDGamepad::LoadConfig() {
   for (int i = 0; i < e_ControllerButton_Size; i++) {
     int defaultButton = universalRaw[i];
 #if defined(__linux__)
-    if (i == e_ControllerButton_L2 && controllerType == e_ControllerType_Xbox360)
+    if (i == e_ControllerButton_L2 && controllerType == e_ControllerType_Xbox)
       defaultButton = kXboxLeftTriggerBinding;
 #endif
 
