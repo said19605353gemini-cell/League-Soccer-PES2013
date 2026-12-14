@@ -37,7 +37,7 @@ public class LeagueSoccerActivity extends SDLActivity {
                 }
             }
             AssetManager am = getAssets();
-            String[] topDirs = { "football.config", "online_config.json", "databases", "locale", "media" };
+            String[] topDirs = { "football.config", "online_config.json", "certs", "databases", "locale", "media" };
             for (String item : topDirs) {
                 copyAssetRecursive(am, item, new File(targetRoot, item));
             }

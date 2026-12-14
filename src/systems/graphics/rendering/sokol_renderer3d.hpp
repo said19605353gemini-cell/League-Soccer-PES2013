@@ -4,12 +4,14 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "interface_renderer3d.hpp"
 
 namespace blunted {
 
+struct ViewBuffer;
 struct SokolBackendState;
 
 class SokolRenderer3D : public Renderer3D {
@@ -143,7 +145,11 @@ public:
 #endif
 
 private:
+  void RefreshDrawableSize();
+  bool ShouldDeferDestroy() const;
   void EnsureFramePassOpen(const float clearRgba[4]);
+  void ExecuteRenderViewDirect(int viewID, const ViewBuffer& buffer);
+  void ExecuteRenderOverlay2D(const std::vector<Overlay2DQueueEntry>& overlay2DQueue);
   void InitializePipelines();
   void InitializeCrowdBuffers();
   void UploadTextureRgba8(int textureID, int w, int h, const unsigned char* rgba,
@@ -154,6 +160,8 @@ private:
   SDL_GLContext context = nullptr;
   int context_width = 1280;
   int context_height = 720;
+  int drawable_width = 1280;
+  int drawable_height = 720;
   int context_bpp = 32;
   bool contextIsActive = true;
 
@@ -175,6 +183,11 @@ private:
   int crowdInstanceCount = 0;
   bool framePassOpen = false;
   bool emscriptenQuit_ = false;
+#ifdef __EMSCRIPTEN__
+  std::vector<std::pair<int, ViewBuffer>> deferredViews_;
+  std::vector<Overlay2DQueueEntry> deferredOverlay2D_;
+  bool emscriptenHasPresentedFirstFrame_ = false;
+#endif
 
   std::unique_ptr<SokolBackendState> sgState;
 };

@@ -112,6 +112,27 @@ MouseState PollMouse(Gui2WindowManager* wm, bool& prevLeftDown) {
 
   int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
   wm->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
+  SDL_Window* win = SDL_GetMouseFocus();
+  if (!win)
+    win = SDL_GetKeyboardFocus();
+  if (!win) {
+    int winCount = 0;
+    SDL_Window** wins = SDL_GetWindows(&winCount);
+    if (wins && winCount > 0)
+      win = wins[0];
+    if (wins)
+      SDL_free(wins);
+  }
+  if (win) {
+    int winW = 0, winH = 0;
+    SDL_GetWindowSize(win, &winW, &winH);
+    const int logicalW = 2 * x0 + w0;
+    const int logicalH = 2 * y0 + h0;
+    if (winW > 0 && winH > 0 && logicalW > 0 && logicalH > 0) {
+      mxPx *= static_cast<float>(logicalW) / static_cast<float>(winW);
+      myPx *= static_cast<float>(logicalH) / static_cast<float>(winH);
+    }
+  }
   if (w0 > 0 && h0 > 0) {
     m.x = (mxPx - static_cast<float>(x0)) * 100.0f / static_cast<float>(w0);
     m.y = (myPx - static_cast<float>(y0)) * 100.0f / static_cast<float>(h0);

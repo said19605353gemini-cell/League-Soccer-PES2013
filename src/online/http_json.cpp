@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 
@@ -519,6 +520,33 @@ void EnsureCurlGlobalInit() {
   std::call_once(once, []() { curl_global_init(CURL_GLOBAL_DEFAULT); });
 }
 
+const std::string& GetBundledCaCertPem(std::string& outPath) {
+  static std::once_flag loadOnce;
+  static std::string cachedPem;
+  static std::string cachedPath;
+  std::call_once(loadOnce, []() {
+    for (const char* cand : {"certs/cacert.pem", "data/certs/cacert.pem"}) {
+      std::ifstream in(cand, std::ios::binary | std::ios::ate);
+      if (!in.is_open()) {
+        continue;
+      }
+      const auto sz = in.tellg();
+      if (sz <= 0) {
+        continue;
+      }
+      in.seekg(0, std::ios::beg);
+      std::string buf(static_cast<size_t>(sz), '\0');
+      if (in.read(buf.data(), sz) && !buf.empty()) {
+        cachedPem = std::move(buf);
+        cachedPath = cand;
+        break;
+      }
+    }
+  });
+  outPath = cachedPath;
+  return cachedPem;
+}
+
 }  // namespace
 #endif
 
@@ -538,12 +566,31 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
   }
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(curl, CURLOPT_USERAGENT, "LeagueSoccer/0.6.0");
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, "LeagueSoccer/0.7.0");
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
   curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 8000L);
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &CurlWriteCallback);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &outResponse);
+#ifdef __ANDROID__
+  {
+    std::string caPath;
+    const std::string& caPem = GetBundledCaCertPem(caPath);
+    if (!caPem.empty()) {
+#if defined(LIBCURL_VERSION_NUM) && (LIBCURL_VERSION_NUM >= 0x074D00)
+      curl_blob blob{};
+      blob.data = const_cast<char*>(caPem.data());
+      blob.len = caPem.size();
+      blob.flags = CURL_BLOB_NOCOPY;
+      curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &blob);
+#else
+      if (!caPath.empty()) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, caPath.c_str());
+      }
+#endif
+    }
+  }
+#endif
 
   if (method == "GET") {
     curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);

@@ -508,10 +508,32 @@ void SokolRenderer3D::FlushDeferredDestroys() {
   sgState->deferredDestroyBuffers.clear();
 }
 
+void SokolRenderer3D::RefreshDrawableSize() {
+  if (!window) {
+    return;
+  }
+  int dw = 0;
+  int dh = 0;
+  SDL_GetWindowSizeInPixels(window, &dw, &dh);
+  if (dw > 0 && dh > 0) {
+    drawable_width = dw;
+    drawable_height = dh;
+  }
+}
+
+bool SokolRenderer3D::ShouldDeferDestroy() const {
+#ifdef __EMSCRIPTEN__
+  return framePassOpen || !deferredViews_.empty() || !deferredOverlay2D_.empty();
+#else
+  return framePassOpen;
+#endif
+}
+
 void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
   if (framePassOpen) {
     return;
   }
+  RefreshDrawableSize();
   sg_pass_action action{};
   action.colors[0].load_action = SG_LOADACTION_CLEAR;
   action.colors[0].store_action = SG_STOREACTION_STORE;
@@ -519,7 +541,7 @@ void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
   action.depth.load_action = SG_LOADACTION_CLEAR;
   action.depth.store_action = SG_STOREACTION_DONTCARE;
   action.depth.clear_value = 1.0f;
-  sg_begin_default_pass(&action, context_width, context_height);
+  sg_begin_default_pass(&action, drawable_width, drawable_height);
   framePassOpen = true;
 }
 
@@ -527,21 +549,63 @@ void SokolRenderer3D::SwapBuffers() {
   if (!window || !context) {
     return;
   }
+#ifdef __EMSCRIPTEN__
+  const bool hasWork = !deferredViews_.empty() || !deferredOverlay2D_.empty();
+  if (!hasWork) {
+    if (!emscriptenHasPresentedFirstFrame_) {
+      const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
+      EnsureFramePassOpen(bg);
+      sg_end_pass();
+      sg_commit();
+      framePassOpen = false;
+      SDL_GL_SwapWindow(window);
+      emscriptenHasPresentedFirstFrame_ = true;
+    }
+    FlushDeferredDestroys();
+    return;
+  }
+  for (const auto& dv : deferredViews_) {
+    ExecuteRenderViewDirect(dv.first, dv.second);
+  }
+  if (!deferredOverlay2D_.empty()) {
+    ExecuteRenderOverlay2D(deferredOverlay2D_);
+  }
+  deferredViews_.clear();
+  deferredOverlay2D_.clear();
+#else
   if (!framePassOpen) {
     const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
     EnsureFramePassOpen(bg);
   }
+#endif
   sg_end_pass();
   sg_commit();
   framePassOpen = false;
   FlushDeferredDestroys();
   SDL_GL_SwapWindow(window);
+#ifdef __EMSCRIPTEN__
+  emscriptenHasPresentedFirstFrame_ = true;
+#endif
 }
 
 bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
   if (viewID < 0 || viewID >= static_cast<int>(views.size())) {
     return true;
   }
+#ifdef __EMSCRIPTEN__
+  deferredViews_.emplace_back(viewID, buffer);
+  return true;
+#else
+  ExecuteRenderViewDirect(viewID, buffer);
+  return true;
+#endif
+}
+
+void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buffer) {
+  if (viewID < 0 || viewID >= static_cast<int>(views.size())) {
+    return;
+  }
+  RefreshDrawableSize();
   const View& view = views[viewID];
   const AtmosphereParams atmo = GetAtmosphereParams();
 
@@ -552,9 +616,15 @@ bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
       1.0f,
   };
   EnsureFramePassOpen(clearColor);
-  sg_apply_viewport(view.x, view.y, std::max(1, view.width), std::max(1, view.height), true);
+  const double sx = static_cast<double>(drawable_width) / static_cast<double>(std::max(1, context_width));
+  const double sy = static_cast<double>(drawable_height) / static_cast<double>(std::max(1, context_height));
+  const int vx = static_cast<int>(std::llround(view.x * sx));
+  const int vy = static_cast<int>(std::llround(view.y * sy));
+  const int vw = std::max(1, static_cast<int>(std::llround(view.width * sx)));
+  const int vh = std::max(1, static_cast<int>(std::llround(view.height * sy)));
+  sg_apply_viewport(vx, vy, vw, vh, true);
 
-  const float aspect = (view.height > 0) ? (static_cast<float>(view.width) / view.height) : 1.777f;
+  const float aspect = (vh > 0) ? (static_cast<float>(vw) / static_cast<float>(vh)) : 1.777f;
   FOV = buffer.cameraFOV;
   const Matrix4 projMat =
       CreatePerspectiveMatrix(aspect, buffer.cameraNearCap, buffer.cameraFarCap);
@@ -757,8 +827,6 @@ bool SokolRenderer3D::RenderViewDirect(int viewID, const ViewBuffer& buffer) {
   RenderInstancedCrowd(
       projMat, viewMat,
       static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
-
-  return true;
 }
 
 void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
@@ -811,13 +879,23 @@ void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
 }
 
 void SokolRenderer3D::RenderOverlay2D(const std::vector<Overlay2DQueueEntry>& overlay2DQueue) {
+#ifdef __EMSCRIPTEN__
+  deferredOverlay2D_ = overlay2DQueue;
+#else
+  ExecuteRenderOverlay2D(overlay2DQueue);
+#endif
+}
+
+void SokolRenderer3D::ExecuteRenderOverlay2D(
+    const std::vector<Overlay2DQueueEntry>& overlay2DQueue) {
   if (overlay2DQueue.empty() || sgState->pipOverlay.id == SG_INVALID_ID) {
     return;
   }
 
+  RefreshDrawableSize();
   const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
   EnsureFramePassOpen(bg);
-  sg_apply_viewport(0, 0, context_width, context_height, true);
+  sg_apply_viewport(0, 0, drawable_width, drawable_height, true);
   sg_apply_pipeline(sgState->pipOverlay);
 
   const Matrix4 ortho = CreateOrthoMatrix(0.0f, static_cast<real>(context_width),
@@ -1283,8 +1361,19 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   int drawableW = width;
   int drawableH = height;
   SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
+#ifdef __EMSCRIPTEN__
+  // Keep logical 2D HUD layout coordinates fixed at the initial virtual resolution (1280x720)
+  // while tracking the actual browser canvas pixel size in drawable_width / drawable_height.
+  context_width = std::max(1, width);
+  context_height = std::max(1, height);
+  drawable_width = std::max(1, drawableW);
+  drawable_height = std::max(1, drawableH);
+#else
   context_width = std::max(1, drawableW);
   context_height = std::max(1, drawableH);
+  drawable_width = context_width;
+  drawable_height = context_height;
+#endif
 
 #ifndef __EMSCRIPTEN__
   if (vsync) {
@@ -1563,7 +1652,7 @@ void SokolRenderer3D::DeleteVertexBuffer(VertexBufferID vertexBufferID) {
   }
   auto retire = [&](sg_buffer b) {
     if (b.id != SG_INVALID_ID) {
-      if (framePassOpen) {
+      if (ShouldDeferDestroy()) {
         sgState->deferredDestroyBuffers.push_back(b);
       } else {
         sg_destroy_buffer(b);
@@ -1601,7 +1690,7 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
     return;
   }
   if (it->second.img.id != SG_INVALID_ID) {
-    if (framePassOpen) {
+    if (ShouldDeferDestroy()) {
       sgState->deferredDestroyImages.push_back(it->second.img);
     } else {
       sg_destroy_image(it->second.img);
@@ -1740,7 +1829,7 @@ void SokolRenderer3D::DeleteTexture(int textureID) {
     return;
   }
   if (it->second.img.id != SG_INVALID_ID) {
-    if (framePassOpen) {
+    if (ShouldDeferDestroy()) {
       sgState->deferredDestroyImages.push_back(it->second.img);
     } else {
       sg_destroy_image(it->second.img);
@@ -1938,14 +2027,9 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
       UserEventManager::GetInstance().ReleaseAllInputs();
     } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
       contextIsActive = true;
-    } else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED && window) {
-      int dw = 0;
-      int dh = 0;
-      SDL_GetWindowSizeInPixels(window, &dw, &dh);
-      if (dw > 0 && dh > 0) {
-        context_width = dw;
-        context_height = dh;
-      }
+    } else if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+               event.type == SDL_EVENT_WINDOW_RESIZED) {
+      RefreshDrawableSize();
     }
 
     switch (event.type) {
@@ -1976,7 +2060,13 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
     bool isMessage = false;
     boost::intrusive_ptr<Command> message = messageQueue.GetMessage(isMessage);
     if (!isMessage) {
-      break;
+      const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty();
+      if (frameStarted && (SDL_GetTicks() - startMs) < 12) {
+        message = messageQueue.WaitForMessage(isMessage, 12);
+      }
+      if (!isMessage) {
+        break;
+      }
     }
     const bool isSwap = (message->GetName() == "r3dmsg_SwapBuffers");
     const bool keepRunning = message->Handle(this);
@@ -1986,7 +2076,11 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
       Exit();
       return false;
     }
-    if (isSwap || (SDL_GetTicks() - startMs) >= 12) {
+    if (isSwap) {
+      break;
+    }
+    const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty();
+    if (!frameStarted && (SDL_GetTicks() - startMs) >= 12) {
       break;
     }
   }
