@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.14)
 if(POLICY CMP0091)
   cmake_policy(SET CMP0091 NEW)
 endif()
+if(NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
+  set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "Allow older FetchContent subprojects on CMake 4.x" FORCE)
+endif()
 
 set(PACKAGE GameplayFootball)
 

@@ -1413,7 +1413,9 @@ void Match::TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, flo
   const float vxTowardGoal = ballVel.coords[0] * static_cast<float>(defSide);
   if (vxTowardGoal <= 8.5f)
     return;
-  const float travelDt = fabs(goalX - shotOrigin.coords[0]) / std::max(0.1f, fabs(ballVel.coords[0]));
+  const float travelDt =
+      static_cast<float>(std::fabs(goalX - shotOrigin.coords[0])) /
+      std::max<float>(0.1f, static_cast<float>(std::fabs(ballVel.coords[0])));
   const float projectedY = shotOrigin.coords[1] + ballVel.coords[1] * travelDt;
   if (fabs(projectedY) > goalHalfWidth + 6.5f)
     return;
