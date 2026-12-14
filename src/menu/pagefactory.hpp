@@ -94,7 +94,8 @@ enum e_PageID {
   e_PageID_FootballAcademy,
   e_PageID_Online,
   e_PageID_GameSpeed,
-  e_PageID_MatchScreen
+  e_PageID_MatchScreen,
+  e_PageID_ModSelector
 };
 
 class PageFactory : public Gui2PageFactory {

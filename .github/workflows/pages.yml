@@ -41,7 +41,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           cfg = {
-            "game_version": "0.7.0",
+            "game_version": "0.7.1",
             "firebase_project_id": os.environ.get("FIREBASE_PROJECT_ID", ""),
             "firebase_api_key": os.environ.get("FIREBASE_API_KEY", ""),
             "udp_port": 27450,
@@ -49,9 +49,6 @@ jobs:
           with open("data/online_config.json", "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
           PY
-
-      - name: Export classic 2D fallback database JSON
-        run: python3 tools/export_web_database.py
 
       - name: Stage WebAssembly virtual filesystem assets
         run: python3 tools/stage_web_assets.py --out build-wasm/web_assets

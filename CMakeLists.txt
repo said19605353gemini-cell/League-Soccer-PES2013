@@ -7,7 +7,7 @@ set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
 set(VERSION_MINOR 7)
-set(VERSION_PATCH 0)
+set(VERSION_PATCH 1)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMakeModules")
@@ -18,6 +18,7 @@ if(APPLE)
 endif()
 include(CTest)
 option(GAMEPLAYFOOTBALL_BUILD_GAME "Build the SDL/OpenGL game executable and runtime libraries." ON)
+option(GAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL "Build standalone Windows config.exe utility." OFF)
 option(GAMEPLAYFOOTBALL_BUILD_DOCS "Generate API documentation with Doxygen (requires doxygen)." OFF)
 option(GAMEPLAYFOOTBALL_STATIC_CRT "Use static MSVC runtime (/MT, /MTd) on Windows." OFF)
 option(GAMEPLAYFOOTBALL_USE_SOKOL_GFX "Enable cross-platform sokol_gfx renderer backend." ON)
@@ -614,7 +615,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     DESTINATION bin/data
   )
 
-  if(WIN32)
+  if(WIN32 AND GAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL)
     add_executable(config WIN32
       ${PROJECT_SOURCE_DIR}/tools/config_tool/config_main.cpp
       ${PROJECT_SOURCE_DIR}/src/base/properties.cpp

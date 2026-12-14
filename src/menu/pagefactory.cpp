@@ -387,6 +387,10 @@ Gui2Page* PageFactory::CreatePage(const Gui2PageData& pageData) {
       page = new MatchScreenPage(windowManager, pageData);
       break;
 
+    case e_PageID_ModSelector:
+      page = new ModSelectorPage(windowManager, pageData);
+      break;
+
     default:
       page = nullptr;
       break;

@@ -1,4 +1,4 @@
-# ⚽ League-Soccer — PES 2013 Edition (`v0.7.0`)
+# ⚽ League-Soccer — PES 2013 Edition (`v0.7.1`)
 
 [![Deploy Playable Web Site](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/pages.yml/badge.svg)](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/actions/workflows/pages.yml)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)](CMakeLists.txt)
@@ -11,7 +11,6 @@
 > | Mod / Mode | Bağlantı / Link | Açıklama / Description |
 > |---|---|---|
 > | **🎮 3D WebAssembly (Tam Oyun)** | **[▶️ Tarayıcıdan Oyna / Play 3D Now](https://said19605353gemini-cell.github.io/League-Soccer-PES2013/)** | Gerçek C++20 / SDL3 / sokol_gfx WebGL2 3D maç motoru, 280 takım, 18 stadyum ve Cross-Play online odalar |
-> | **⚡ 2D Hızlı Web Modu** | **[2D Classic Mode](https://said19605353gemini-cell.github.io/League-Soccer-PES2013/classic/)** | Düşük donanımlar ve mobil tarayıcılar için anında açılan hafif 2D HTML5 futbol modu |
 > | **📦 Masaüstü & Mobil Sürümler** | **[GitHub Releases](https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases)** | Windows (`x64`/`x86` `/MT`), Linux, macOS ve Android (`.apk`) derlemeleri |
 
 ---
@@ -21,7 +20,7 @@
 **League-Soccer (PES 2013 Edition)**, [GameplayFootball](https://github.com/BazkieBumpercar/GameplayFootball) ve [Google Research Football](https://github.com/google-research/football) tabanı üzerine sıfırdan modernize edilmiş, **tamamen açık kaynaklı**, çapraz platform (PC, macOS, Linux, Android, WebAssembly) 3D futbol oyunudur.
 
 ### Öne Çıkan Özellikler
-- **🏆 Dev Kadro & Gerçek Logolar (`v0.7.0`):** 15 lig, **280 kulüp & milli takım** ve **5.040 oyuncu** — **280/280 gerçek kulüp/milli takım amblemi**, formalar üzerinde kulüp armaları ve güncel **FC 27 reyting kalibrasyonu**.
+- **🏆 Dev Kadro & Gerçek Logolar (`v0.7.1`):** 15 lig, **280 kulüp & milli takım** ve **5.040 oyuncu** — **280/280 gerçek kulüp/milli takım amblemi**, formalar üzerinde kulüp armaları ve güncel **FC 27 reyting kalibrasyonu**.
 - **🏟️ 18 İkonik Stadyum:** Atatürk Olimpiyat, Ülker Stadyumu, RAMS Park, Tüpraş Stadyumu, Papara Park, Santiago Bernabéu, Spotify Camp Nou, Metropolitano, Old Trafford, Anfield, Etihad, Emirates, Allianz Arena, Signal Iduna Park, San Siro, Parc des Princes, Champions Arena ve Antrenman Sahası (ev sahibi takıma göre otomatik stadyum seçimi + gece/gündüz/gün batımı ve hava durumu).
 - **🎬 Sinematik PES 2013 Oynanışı:** Kale içine yönelen sert şutlarda anlık kamera takibi ve kaleci kurtarışına uzanan film tadında ağır çekim (`slow-motion`), `C` / `R2` ile plase şut, gerçekçi kale ağı fiziği, canlı taraftar tezahüratları ve İngilizce maç spikeri.
 - **🌐 Cross-Platform Online Maç (PC / Android / Web):** Firebase RTDB üyelik, misafir girişi, `LS-XXXXXX` oda kodu/şifre paylaşımı ve **WebRTC DataChannel** (`libdatachannel` ↔ tarayıcı `RTCDataChannel`) ile platformlar arası 1v1 eş zamanlı maç.
@@ -35,7 +34,7 @@
 **League-Soccer (PES 2013 Edition)** is an open-source, cross-platform 3D football (soccer) game rebuilt from the archaeology of [GameplayFootball](https://github.com/BazkieBumpercar/GameplayFootball) and [Google Research Football](https://github.com/google-research/football), modernized to C++20 + SDL3 + `sokol_gfx` + `miniaudio` + WebRTC + Emscripten WebAssembly.
 
 ### Highlights
-- **🌐 Playable Directly on the Web:** Runs natively in your browser via Emscripten (`pthreads` + WebGL2 + WebAssembly) with a built-in `coi-serviceworker.js` and an instant 2D HTML5 fallback (`classic/`).
+- **🌐 Playable Directly on the Web:** Runs natively in your browser via Emscripten (`pthreads` + WebGL2 + WebAssembly) with a built-in `coi-serviceworker.js` and IndexedDB/localStorage persistence.
 - **⚽ 280 Clubs & National Teams / FC 27 Ratings:** 15 leagues, 5,040 players calibrated to authentic FC 27 ratings, 280/280 official crests & competition logos (`.ktx2` mipmap chains), plus club crests rendered onto kits.
 - **🏟️ 18 Iconic Club Stadiums:** Automatic home-club stadium pre-selection across Turkish Süper Lig & European giants, dynamic day/sunset/night lighting, wet pitch reflections, and colored goal nets.
 - **🎬 PES 2013 Match Feel & AI:** Cinematic shot & goalkeeper-save slow-motion camera, finesse shots (`C` / `RT` / `R2`), zone pressure & counter-attack tactics, 8 selectable PES 2013 camera angles, and English commentary.
@@ -60,7 +59,7 @@
 | Duraklat / Geri (`Pause / Back`) | **Escape** | **Start** |
 | Maç İstatistikleri (`Stats Overlay`) | **Tab** | — |
 
-> Klavye ve kol tuşları **Ayarlar > Kontrolcüler** menüsünden veya `config.exe` üzerinden özelleştirilebilir (`PES` ve `FIFA` düzeni desteklenir).
+> Klavye, kol, grafik, ses, maç ve mod seçici ayarlarının tamamı doğrudan oyun içindeki **Sistem Ayarları / Settings** menüsünden özelleştirilebilir (`PES` ve `FIFA` düzeni desteklenir).
 
 ---
 

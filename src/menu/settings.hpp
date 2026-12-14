@@ -31,6 +31,7 @@ public:
   void GoAudio();
   void GoGameSpeed();
   void GoLanguage();
+  void GoModSelector();
 
 protected:
   void RenderCanvas();
@@ -105,8 +106,10 @@ public:
 
   void GoKeyboard();
   void GoGamepads();
+  void OnToggleInputApi();
 
 protected:
+  Gui2Button* buttonInputApi = nullptr;
 };
 
 class KeyboardPage : public Gui2Page {
@@ -240,6 +243,14 @@ protected:
   void OnCyclePcfQuality();
   void OnCycleBloomQuality();
   void OnToggleVsync();
+  void OnCycleQualityPreset();
+  void OnToggleColorDepth();
+  void OnToggleFxaa();
+  void OnToggleSharpen();
+  void OnCycleGamma();
+  void OnCyclePitchTone();
+  void OnCycleTimeOfDay();
+  void OnCycleWeather();
   void RefreshFilterCaptions();
   void ApplyLiveGraphicsSettings();
 
@@ -252,6 +263,14 @@ protected:
   Gui2Button* pcfQualityButton = nullptr;
   Gui2Button* bloomQualityButton = nullptr;
   Gui2Button* vsyncButton = nullptr;
+  Gui2Button* qualityPresetButton = nullptr;
+  Gui2Button* colorDepthButton = nullptr;
+  Gui2Button* fxaaButton = nullptr;
+  Gui2Button* sharpenButton = nullptr;
+  Gui2Button* gammaButton = nullptr;
+  Gui2Button* pitchToneButton = nullptr;
+  Gui2Button* timeOfDayButton = nullptr;
+  Gui2Button* weatherButton = nullptr;
 
   Gui2Frame* bg;
   Gui2Caption *restartCaption1, *restartCaption2, *restartCaption3;
@@ -366,6 +385,32 @@ protected:
   bool prevMouseDown = false;
   bool needsRedraw = true;
   bool firstLaunchMode = false;
+  unsigned long lastEqTick_ms = 0;
+};
+
+class ModSelectorPage : public Gui2Page {
+public:
+  ModSelectorPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
+  virtual ~ModSelectorPage();
+
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
+
+protected:
+  void RenderCanvas();
+  void AdjustRow(int row, int delta);
+
+  Gui2Image* canvas = nullptr;
+  std::vector<pes13::SettingsHitBox> rowHits;
+  SDL_Rect musicPillHitPx{0, 0, 0, 0};
+  int selectedRow = 0;
+  int hoveredRow = -1;
+  int prevMouseX = -9999;
+  int prevMouseY = -9999;
+  bool hoveredMusicPill = false;
+  bool prevMouseDown = false;
+  bool needsRedraw = true;
   unsigned long lastEqTick_ms = 0;
 };
 

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.7.0)'
+        description: 'Release tag to publish/update (e.g. v0.7.1)'
         required: true
-        default: 'v0.7.0'
+        default: 'v0.7.1'
 
 permissions:
   contents: write
@@ -45,33 +45,33 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python -c "import json,os; json.dump({'game_version':'0.7.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python -c "import json,os; json.dump({'game_version':'0.7.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           cmake -S . -B build-win64 `
             -G "Visual Studio 17 2022" -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
+            -DBUILD_TESTING=OFF `
+            -DGAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL=OFF `
             -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
             -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
             -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
             -DGAMEPLAYFOOTBALL_USE_CURL=OFF
-          cmake --build build-win64 --config Release --parallel 4
+          cmake --build build-win64 --config Release --target gameplayfootball --parallel 4
 
-      - name: Package Windows x64 zip
+      - name: Package Windows x64 (.exe bundle)
         id: pkg
         shell: pwsh
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.tag }}" }
-          if (-not $tag) { $tag = "v0.7.0" }
+          if (-not $tag) { $tag = "v0.7.1" }
           $name = "League-Soccer-PES2013-$tag-win64-MT"
           $out = "dist/$name"
           New-Item -ItemType Directory -Force -Path $out,"$out/data" | Out-Null
-          Copy-Item "build-win64/Release/gameplayfootball.exe","build-win64/Release/config.exe","data/football.config","data/online_config.json" $out -Force
-          Copy-Item "data/football.config" "$out/data/football.config" -Force
-          Copy-Item "data/online_config.json" "$out/data/online_config.json" -Force
-          Copy-Item "OyunuBaslat.bat","LICENSE","README.md" $out -Force
-          Copy-Item "data/databases","$out/databases" -Recurse -Force
-          Copy-Item "data/locale","$out/locale" -Recurse -Force
-          Copy-Item "data/media","$out/media" -Recurse -Force
+          Copy-Item -Path "build-win64/Release/gameplayfootball.exe","data/football.config","data/online_config.json","LICENSE","README.md" -Destination $out -Force
+          Copy-Item -Path "data/football.config","data/online_config.json" -Destination "$out/data" -Force
+          Copy-Item -Path "data/databases" -Destination "$out/databases" -Recurse -Force
+          Copy-Item -Path "data/locale" -Destination "$out/locale" -Recurse -Force
+          Copy-Item -Path "data/media" -Destination "$out/media" -Recurse -Force
           Compress-Archive -Path "$out" -DestinationPath "dist/$name.zip" -Force
 
       - uses: actions/upload-artifact@v4
@@ -109,32 +109,32 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python -c "import json,os; json.dump({'game_version':'0.7.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python -c "import json,os; json.dump({'game_version':'0.7.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           cmake -S . -B build-win32 `
             -G "Visual Studio 17 2022" -A Win32 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
+            -DBUILD_TESTING=OFF `
+            -DGAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL=OFF `
             -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
             -DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON `
             -DGAMEPLAYFOOTBALL_USE_WEBRTC=ON `
             -DGAMEPLAYFOOTBALL_USE_CURL=OFF
-          cmake --build build-win32 --config Release --parallel 4
+          cmake --build build-win32 --config Release --target gameplayfootball --parallel 4
 
-      - name: Package Windows x86 zip
+      - name: Package Windows x86 (.exe bundle)
         shell: pwsh
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.tag }}" }
-          if (-not $tag) { $tag = "v0.7.0" }
+          if (-not $tag) { $tag = "v0.7.1" }
           $name = "League-Soccer-PES2013-$tag-win32-x86-MT"
           $out = "dist/$name"
           New-Item -ItemType Directory -Force -Path $out,"$out/data" | Out-Null
-          Copy-Item "build-win32/Release/gameplayfootball.exe","build-win32/Release/config.exe","data/football.config","data/online_config.json" $out -Force
-          Copy-Item "data/football.config" "$out/data/football.config" -Force
-          Copy-Item "data/online_config.json" "$out/data/online_config.json" -Force
-          Copy-Item "OyunuBaslat.bat","LICENSE","README.md" $out -Force
-          Copy-Item "data/databases","$out/databases" -Recurse -Force
-          Copy-Item "data/locale","$out/locale" -Recurse -Force
-          Copy-Item "data/media","$out/media" -Recurse -Force
+          Copy-Item -Path "build-win32/Release/gameplayfootball.exe","data/football.config","data/online_config.json","LICENSE","README.md" -Destination $out -Force
+          Copy-Item -Path "data/football.config","data/online_config.json" -Destination "$out/data" -Force
+          Copy-Item -Path "data/databases" -Destination "$out/databases" -Recurse -Force
+          Copy-Item -Path "data/locale" -Destination "$out/locale" -Recurse -Force
+          Copy-Item -Path "data/media" -Destination "$out/media" -Recurse -Force
           Compress-Archive -Path "$out" -DestinationPath "dist/$name.zip" -Force
 
       - uses: actions/upload-artifact@v4
@@ -156,6 +156,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential ninja-build pkg-config cmake curl zip unzip tar \
+            autoconf automake libtool autoconf-archive m4 python3 \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
             libxss-dev libxkbcommon-dev libgl1-mesa-dev libwayland-dev libdbus-1-dev \
             libasound2-dev libpulse-dev
@@ -178,7 +179,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.7.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.7.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           cmake -S . -B build-linux -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
@@ -193,7 +194,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.7.0}"
+          tag="${tag:-v0.7.1}"
           name="League-Soccer-PES2013-${tag}-linux-x64"
           mkdir -p "dist/${name}/data"
           cp build-linux/gameplayfootball "dist/${name}/"
@@ -222,7 +223,7 @@ jobs:
       - name: Install build tools
         run: |
           brew update
-          brew install cmake ninja pkg-config
+          brew install cmake ninja pkg-config autoconf automake libtool
 
       - name: Bootstrap vcpkg
         run: |
@@ -242,7 +243,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.7.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.7.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           cmake -S . -B build-macos-rel -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
@@ -257,7 +258,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.7.0}"
+          tag="${tag:-v0.7.1}"
           name="League-Soccer-PES2013-${tag}-macos-arm64"
           mkdir -p "dist/${name}/data"
           cp build-macos-rel/gameplayfootball "dist/${name}/"
@@ -284,7 +285,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config cmake curl zip unzip tar
+        run: sudo apt-get update && sudo apt-get install -y ninja-build pkg-config cmake curl zip unzip tar autoconf automake libtool autoconf-archive m4 python3
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -292,11 +293,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK & NDK 27.2
-        uses: android-actions/setup-android@v3
-
       - name: Install Android NDK 27.2 & build-tools
-        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMAN="$(command -v sdkmanager || find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMAN" ]; then
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdtools.zip
+            unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_extract
+            mv /tmp/cmdtools_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            SDKMAN="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDKMAN" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+          "$SDKMAN" --sdk_root="$SDK_DIR" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -320,8 +331,9 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.7.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.7.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
           gradle :app:assembleDebug --no-daemon
 
@@ -329,7 +341,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.7.0}"
+          tag="${tag:-v0.7.1}"
           mkdir -p dist
           cp android/app/build/outputs/apk/debug/app-debug.apk "dist/League-Soccer-PES2013-${tag}-android-arm64.apk"
 
@@ -355,8 +367,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.7.0','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-          python3 tools/export_web_database.py
+          python3 -c "import json,os; json.dump({'game_version':'0.7.1','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           python3 tools/stage_web_assets.py --out build-wasm/web_assets
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -366,7 +377,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.7.0}"
+          tag="${tag:-v0.7.1}"
           mkdir -p dist web-pkg
           cp -r web/* web-pkg/
           cp build-wasm/gameplayfootball.js build-wasm/gameplayfootball.wasm build-wasm/gameplayfootball.data web-pkg/

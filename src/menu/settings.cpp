@@ -189,6 +189,7 @@ void SettingsPage::RenderCanvas() {
       {TR("settings_controller"), "", TR("settings_desc_controller"), 0, 0, false, true},
       {TR("settings_graphics"), "", TR("settings_desc_graphics"), 0, 0, false, true},
       {TR("settings_language"), "", TR("settings_desc_language"), 0, 0, false, true},
+      {TR("settings_mod_selector"), "", TR("settings_desc_mod_selector"), 0, 0, false, true},
   };
 
   pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
@@ -208,6 +209,7 @@ void SettingsPage::ActivateRow(int row) {
     case 4: GoController(); break;
     case 5: GoGraphics(); break;
     case 6: GoLanguage(); break;
+    case 7: GoModSelector(); break;
     default: break;
   }
 }
@@ -291,7 +293,7 @@ void SettingsPage::Process() {
 }
 
 void SettingsPage::ProcessWindowingEvent(WindowingEvent* event) {
-  constexpr int kRows = 7;
+  constexpr int kRows = 8;
   if (event->IsTabNext() || event->IsTabPrev()) {
     const int d = event->IsTabNext() ? 1 : -1;
     selectedRow = ((selectedRow + d) % kRows + kRows) % kRows;
@@ -323,7 +325,7 @@ void SettingsPage::ProcessWindowingEvent(WindowingEvent* event) {
 }
 
 void SettingsPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  constexpr int kRows = 7;
+  constexpr int kRows = 8;
   if (event->GetKeyOnce(SDLK_UP)) {
     selectedRow = ((selectedRow - 1) % kRows + kRows) % kRows;
     windowManager->PlayHoverSound();
@@ -380,6 +382,10 @@ void SettingsPage::GoGameSpeed() {
 
 void SettingsPage::GoLanguage() {
   CreatePage(e_PageID_Language);
+}
+
+void SettingsPage::GoModSelector() {
+  CreatePage(e_PageID_ModSelector);
 }
 
 // GAMEPLAY MENU
@@ -865,19 +871,25 @@ ControllerPage::ControllerPage(Gui2WindowManager* windowManager, const Gui2PageD
   Gui2Button* buttonGamepads =
       new Gui2Button(windowManager, "button_gamepads", 0, 0, 30, 4,
                      Localization::GetInstance().Translate("controller_gamepads"));
+  const bool useXInput = GetConfiguration()->GetBool("input_xinput_mode", true);
+  buttonInputApi = new Gui2Button(
+      windowManager, "button_controller_input_api", 0, 0, 30, 4,
+      TR("controller_api_mode") + ": " + (useXInput ? "XInput" : "DirectInput"));
   Gui2Button* buttonBack =
       new Gui2Button(windowManager, "button_settings_controller_back", 0, 0, 30, 4,
                      Localization::GetInstance().Translate("action_back"));
 
   buttonKeyboard->sig_OnClick.connect([this](...) { GoKeyboard(); });
   buttonGamepads->sig_OnClick.connect([this](...) { GoGamepads(); });
+  buttonInputApi->sig_OnClick.connect([this](...) { OnToggleInputApi(); });
   buttonBack->sig_OnClick.connect([this](...) { GoBack(); });
 
   Gui2Grid* grid = new Gui2Grid(windowManager, "controllersettingsgrid", 3, 10, 32, 60);
 
   grid->AddView(buttonKeyboard, 0, 0);
   grid->AddView(buttonGamepads, 1, 0);
-  grid->AddView(buttonBack, 2, 0);
+  grid->AddView(buttonInputApi, 2, 0);
+  grid->AddView(buttonBack, 3, 0);
 
   grid->UpdateLayout(0.6f);
   frame->AddView(grid);
@@ -954,6 +966,16 @@ void ControllerPage::GoKeyboard() {
 
 void ControllerPage::GoGamepads() {
   CreatePage(e_PageID_Gamepads);
+}
+
+void ControllerPage::OnToggleInputApi() {
+  const bool next = !GetConfiguration()->GetBool("input_xinput_mode", true);
+  GetConfiguration()->SetBool("input_xinput_mode", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (buttonInputApi && buttonInputApi->GetCaptionWidget()) {
+    buttonInputApi->GetCaptionWidget()->SetCaption(
+        TR("controller_api_mode") + ": " + (next ? "XInput" : "DirectInput"));
+  }
 }
 
 // CONTROLLERS: KEYBOARD MENU
@@ -2797,6 +2819,46 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   grid->AddView(vsyncButton, row, 1);
   ++row;
 
+  qualityPresetButton =
+      new Gui2Button(windowManager, "button_graphics_preset", 0, 0, 30, 3, "");
+  qualityPresetButton->sig_OnClick.connect([this](...) { OnCycleQualityPreset(); });
+  colorDepthButton =
+      new Gui2Button(windowManager, "button_graphics_bpp", 0, 0, 30, 3, "");
+  colorDepthButton->sig_OnClick.connect([this](...) { OnToggleColorDepth(); });
+  grid->AddView(qualityPresetButton, row, 0);
+  grid->AddView(colorDepthButton, row, 1);
+  ++row;
+
+  fxaaButton =
+      new Gui2Button(windowManager, "button_graphics_fxaa", 0, 0, 30, 3, "");
+  fxaaButton->sig_OnClick.connect([this](...) { OnToggleFxaa(); });
+  sharpenButton =
+      new Gui2Button(windowManager, "button_graphics_sharpen", 0, 0, 30, 3, "");
+  sharpenButton->sig_OnClick.connect([this](...) { OnToggleSharpen(); });
+  grid->AddView(fxaaButton, row, 0);
+  grid->AddView(sharpenButton, row, 1);
+  ++row;
+
+  gammaButton =
+      new Gui2Button(windowManager, "button_graphics_gamma", 0, 0, 30, 3, "");
+  gammaButton->sig_OnClick.connect([this](...) { OnCycleGamma(); });
+  pitchToneButton =
+      new Gui2Button(windowManager, "button_graphics_pitchtone", 0, 0, 30, 3, "");
+  pitchToneButton->sig_OnClick.connect([this](...) { OnCyclePitchTone(); });
+  grid->AddView(gammaButton, row, 0);
+  grid->AddView(pitchToneButton, row, 1);
+  ++row;
+
+  timeOfDayButton =
+      new Gui2Button(windowManager, "button_graphics_timeofday", 0, 0, 30, 3, "");
+  timeOfDayButton->sig_OnClick.connect([this](...) { OnCycleTimeOfDay(); });
+  weatherButton =
+      new Gui2Button(windowManager, "button_graphics_weather", 0, 0, 30, 3, "");
+  weatherButton->sig_OnClick.connect([this](...) { OnCycleWeather(); });
+  grid->AddView(timeOfDayButton, row, 0);
+  grid->AddView(weatherButton, row, 1);
+  ++row;
+
   RefreshFilterCaptions();
 
   bool fullscreen =
@@ -2834,7 +2896,7 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     }
   }
 
-  grid->SetMaxVisibleRows(16);
+  grid->SetMaxVisibleRows(18);
   grid->UpdateLayout(0.5);
 
   frame->AddView(grid);
@@ -2926,6 +2988,68 @@ void GraphicsPage::RefreshFilterCaptions() {
   if (vsyncButton && vsyncButton->GetCaptionWidget())
     vsyncButton->GetCaptionWidget()->SetCaption(
         TR("graphics_vsync") + ": " + TR(vsync ? "graphics_level_on" : "graphics_level_off"));
+
+  std::string presetStr = TR("graphics_level_med");
+  if (!shadowsOn && !ssaoOn && !bloomOn) {
+    presetStr = TR("graphics_level_low");
+  } else if (ssaoSamples >= 32 && pcfSamples >= 16 && bloomQual >= 2 &&
+             GetConfiguration()->GetBool("graphics_sharpen", true)) {
+    presetStr = TR("graphics_level_ultra");
+  } else if (pcfSamples >= 16 && ssaoSamples >= 16) {
+    presetStr = TR("graphics_level_high");
+  }
+  if (qualityPresetButton && qualityPresetButton->GetCaptionWidget()) {
+    qualityPresetButton->GetCaptionWidget()->SetCaption(TR("graphics_quality_preset") + ": " +
+                                                        presetStr);
+  }
+
+  const int bpp = GetConfiguration()->GetInt("context_bpp", 32);
+  if (colorDepthButton && colorDepthButton->GetCaptionWidget()) {
+    colorDepthButton->GetCaptionWidget()->SetCaption(TR("graphics_color_depth") + ": " +
+                                                     int_to_str(bpp) + "-bit");
+  }
+
+  const bool fxaa = GetConfiguration()->GetBool("graphics_fxaa", true);
+  if (fxaaButton && fxaaButton->GetCaptionWidget()) {
+    fxaaButton->GetCaptionWidget()->SetCaption(
+        TR("graphics_fxaa") + ": " + TR(fxaa ? "graphics_level_on" : "graphics_level_off"));
+  }
+
+  const bool sharpen = GetConfiguration()->GetBool("graphics_sharpen", true);
+  if (sharpenButton && sharpenButton->GetCaptionWidget()) {
+    sharpenButton->GetCaptionWidget()->SetCaption(
+        TR("graphics_sharpen") + ": " + TR(sharpen ? "graphics_level_on" : "graphics_level_off"));
+  }
+
+  const int gammaPct = std::clamp(
+      static_cast<int>(std::lround(GetConfiguration()->GetReal("graphics_gamma", 1.0f) * 100.0f)),
+      70, 140);
+  if (gammaButton && gammaButton->GetCaptionWidget()) {
+    gammaButton->GetCaptionWidget()->SetCaption(TR("graphics_gamma") + ": " +
+                                                int_to_str(gammaPct) + "%");
+  }
+
+  const int pitchPct = std::clamp(
+      static_cast<int>(std::lround(
+          GetConfiguration()->GetReal("graphics_pitchredtoblueratio", 0.5f) * 100.0f)),
+      0, 100);
+  if (pitchToneButton && pitchToneButton->GetCaptionWidget()) {
+    pitchToneButton->GetCaptionWidget()->SetCaption(TR("graphics_pitch_tone") + ": " +
+                                                    int_to_str(pitchPct) + "%");
+  }
+
+  const int tod = std::clamp(GetConfiguration()->GetInt("match_timeofday", 0), 0, 2);
+  const char* todKey = (tod == 1) ? "match_time_sunset" : ((tod == 2) ? "match_time_night" : "match_time_day");
+  if (timeOfDayButton && timeOfDayButton->GetCaptionWidget()) {
+    timeOfDayButton->GetCaptionWidget()->SetCaption(TR("match_timeofday") + ": " + TR(todKey));
+  }
+
+  const int weather = std::clamp(GetConfiguration()->GetInt("match_weather", 0), 0, 2);
+  const char* weatherKey = (weather == 1) ? "match_weather_overcast"
+                                          : ((weather == 2) ? "match_weather_rainy" : "match_weather_clear");
+  if (weatherButton && weatherButton->GetCaptionWidget()) {
+    weatherButton->GetCaptionWidget()->SetCaption(TR("match_weather") + ": " + TR(weatherKey));
+  }
 }
 
 void GraphicsPage::ApplyLiveGraphicsSettings() {
@@ -3018,6 +3142,128 @@ void GraphicsPage::OnToggleVsync() {
   const bool next = !GetConfiguration()->GetBool("graphics_vsync", true);
   GetConfiguration()->SetBool("graphics_vsync", next);
   GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleQualityPreset() {
+  const bool shadowsOn = GetConfiguration()->GetBool("graphics_shadows", true);
+  const int pcfSamples = GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8);
+  const int ssaoSamples = GetConfiguration()->GetBool("graphics_ssao", true)
+                              ? GetConfiguration()->GetInt("graphics_ssao_samples", 12)
+                              : 0;
+  const int bloomQual = GetConfiguration()->GetBool("graphics_bloom", true)
+                            ? GetConfiguration()->GetInt("graphics_bloom_quality", 1)
+                            : 0;
+  int cur = 1;
+  if (!shadowsOn && ssaoSamples <= 0 && bloomQual <= 0) {
+    cur = 0;
+  } else if (ssaoSamples >= 32 && pcfSamples >= 16 && bloomQual >= 2 &&
+             GetConfiguration()->GetBool("graphics_sharpen", true)) {
+    cur = 3;
+  } else if (pcfSamples >= 16 && ssaoSamples >= 16) {
+    cur = 2;
+  }
+  const int level = (cur + 1) % 4;
+  static const int kSsaoVals[4] = {0, 12, 16, 32};
+  static const float kAnisoVals[4] = {1.0f, 4.0f, 8.0f, 16.0f};
+  GetConfiguration()->SetBool("graphics_shadows", level > 0);
+  GetConfiguration()->SetInt("graphics_shadow_pcf_samples", level >= 2 ? 16 : 8);
+  GetConfiguration()->SetBool("graphics_ssao", level > 0);
+  GetConfiguration()->SetInt("graphics_ssao_samples", level > 0 ? kSsaoVals[level] : 12);
+  GetConfiguration()->SetBool("graphics_bloom", level > 0);
+  GetConfiguration()->SetInt("graphics_bloom_quality", level == 0 ? 0 : (level <= 2 ? 1 : 2));
+  GetConfiguration()->SetInt("graphics3d_frametime_ms", level >= 3 ? 8 : 16);
+  GetConfiguration()->SetInt("graphics_menu_fps_cap", level >= 3 ? 60 : 30);
+  GetConfiguration()->SetBool("graphics_fxaa", level >= 1);
+  GetConfiguration()->SetBool("graphics_sharpen", level >= 3);
+  const int texFilt = (level >= 1) ? 2 : 1;
+  const float aniso = kAnisoVals[level];
+  GetConfiguration()->SetInt("graphics_texture_filtering", texFilt);
+  GetConfiguration()->Set("graphics_anisotropy", aniso);
+  if (level == 3) {
+    GetConfiguration()->SetBool("graphics_vsync", true);
+  }
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    GetGraphicsSystem()->GetRenderer3D()->messageQueue.PushMessage(
+        new Renderer3DMessage_SetTextureFiltering(texFilt, aniso));
+  }
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnToggleColorDepth() {
+  const int cur = GetConfiguration()->GetInt("context_bpp", 32);
+  GetConfiguration()->SetInt("context_bpp", (cur == 16) ? 32 : 16);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnToggleFxaa() {
+  const bool next = !GetConfiguration()->GetBool("graphics_fxaa", true);
+  GetConfiguration()->SetBool("graphics_fxaa", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnToggleSharpen() {
+  const bool next = !GetConfiguration()->GetBool("graphics_sharpen", true);
+  GetConfiguration()->SetBool("graphics_sharpen", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleGamma() {
+  const int curPct = static_cast<int>(
+      std::lround(GetConfiguration()->GetReal("graphics_gamma", 1.0f) * 100.0f));
+  int nextPct = ((curPct / 10) * 10) + 10;
+  if (nextPct > 140 || nextPct < 70) {
+    nextPct = 70;
+  }
+  GetConfiguration()->Set("graphics_gamma", static_cast<float>(nextPct) / 100.0f);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCyclePitchTone() {
+  const int curPct = static_cast<int>(
+      std::lround(GetConfiguration()->GetReal("graphics_pitchredtoblueratio", 0.5f) * 100.0f));
+  int nextPct = ((curPct / 10) * 10) + 10;
+  if (nextPct > 100) {
+    nextPct = 0;
+  }
+  GetConfiguration()->Set("graphics_pitchredtoblueratio", static_cast<float>(nextPct) / 100.0f);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  ApplyLiveGraphicsSettings();
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleTimeOfDay() {
+  const int next = (std::clamp(GetConfiguration()->GetInt("match_timeofday", 0), 0, 2) + 1) % 3;
+  GetConfiguration()->SetInt("match_timeofday", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (auto gameTask = GetGameTask()) {
+    std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
+    if (Match* m = gameTask->GetMatch()) {
+      m->SetMatchEnvironment(next, m->GetWeather());
+    }
+  }
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnCycleWeather() {
+  const int next = (std::clamp(GetConfiguration()->GetInt("match_weather", 0), 0, 2) + 1) % 3;
+  GetConfiguration()->SetInt("match_weather", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  if (auto gameTask = GetGameTask()) {
+    std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
+    if (Match* m = gameTask->GetMatch()) {
+      m->SetMatchEnvironment(m->GetTimeOfDay(), next);
+    }
+  }
   RefreshFilterCaptions();
 }
 
@@ -3828,4 +4074,293 @@ void LanguagePage::SelectLanguage(const std::string& languageCode) {
   } else {
     CreatePage(e_PageID_Language);
   }
+}
+
+// MOD SELECTOR & MATCH DEFAULTS (PES 2013 HD screen matching config.exe Tabs 4 & 5)
+
+ModSelectorPage::ModSelectorPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
+    : Gui2Page(windowManager, pageData) {
+  isSelectable = true;
+  canvas = new Gui2Image(windowManager, "image_pes13_modselector", 0, 0, 100, 100);
+  this->AddView(canvas);
+  canvas->Show();
+  this->SetFocus();
+  this->Show();
+  RenderCanvas();
+}
+
+ModSelectorPage::~ModSelectorPage() {}
+
+void ModSelectorPage::RenderCanvas() {
+  needsRedraw = false;
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastEqTick_ms = now_ms;
+  TTF_Font* font = windowManager->GetStyle()->GetFont(e_TextType_Default);
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  const int modIdx = clamp(GetConfiguration()->GetInt("mod_gameplay_profile", 1), 0, 3);
+  static const char* kModKeys[4] = {"mod_profile_pes13", "mod_profile_extreme12",
+                                    "mod_profile_sim_pro", "mod_profile_tournament"};
+
+  const float diff = clamp(GetConfiguration()->GetReal("match_difficulty", 0.5f), 0.0f, 1.0f);
+  const int diffIdx = clamp(static_cast<int>(std::lround(diff * 4.0f)), 0, 4);
+  static const char* kDiffKeys[5] = {"difficulty_amateur", "difficulty_regular",
+                                     "difficulty_professional", "difficulty_top_player",
+                                     "difficulty_superstar"};
+
+  const int durMin = clamp(
+      static_cast<int>(std::lround(GetConfiguration()->GetReal("match_duration_minutes", 15.0f))),
+      5, 30);
+
+  const int stadiumIdx = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 5);
+  static const char* kStadiumKeys[6] = {"match_stadium_ataturk",  "match_stadium_kadikoy",
+                                        "match_stadium_aslantepe", "match_stadium_champions",
+                                        "match_stadium_classic",   "match_stadium_training"};
+
+  const int ballIdx = clamp(GetConfiguration()->GetInt("match_ball", 0), 0, 4);
+  static const char* kBallKeys[5] = {"match_ball_classic", "match_ball_champions",
+                                     "match_ball_winter",  "match_ball_superlig",
+                                     "match_ball_standard"};
+
+  const int shotPct = clamp(
+      static_cast<int>(std::lround(
+          GetConfiguration()->GetReal("gameplay_shot_autodirection", _default_Shot_AutoDirection) *
+          100.0f)),
+      0, 100);
+  const int passPct = clamp(
+      static_cast<int>(std::lround(
+          GetConfiguration()->GetReal("gameplay_shortpass_autopower", _default_ShortPass_AutoPower) *
+          100.0f)),
+      0, 100);
+
+  const bool coloredNetsOn = GetConfiguration()->GetBool("match_colored_nets", true);
+  const bool choreoOn = GetConfiguration()->GetBool("match_choreo_enabled", true);
+  const bool scoreboardOn = GetConfiguration()->GetBool("hud_scoreboard", true);
+
+  std::vector<pes13::SettingsRowItem> rows = {
+      {TR("mod_gameplay_profile"), TR(kModKeys[modIdx]), TR("mod_tip_profile"), 0, 0, true, true},
+      {TR("match_difficulty"), TR(kDiffKeys[diffIdx]), TR("mod_tip_difficulty"), 0, 0, true, true},
+      {TR("match_duration"), TRF("match_duration_minutes_value", {int_to_str(durMin)}),
+       TR("mod_tip_duration"), 0, 0, true, true},
+      {TR("match_stadium"), TR(kStadiumKeys[stadiumIdx]), TR("mod_tip_stadium"), 0, 0, true, true},
+      {TR("match_ball"), TR(kBallKeys[ballIdx]), TR("mod_tip_ball"), 0, 0, true, true},
+      {TR("mod_shot_assist"), int_to_str(shotPct) + "%", TR("mod_tip_shot_assist"), 0, 0, true,
+       true},
+      {TR("mod_pass_assist"), int_to_str(passPct) + "%", TR("mod_tip_pass_assist"), 0, 0, true,
+       true},
+      {TR("hud_opt_colored_nets"), TR(coloredNetsOn ? "option_on" : "option_off"),
+       TR("hud_tip_colored_nets"), 0, 0, true, true},
+      {TR("hud_opt_choreo"), TR(choreoOn ? "option_on" : "option_off"), TR("hud_tip_choreo"), 0, 0,
+       true, true},
+      {TR("hud_opt_scoreboard"), TR(scoreboardOn ? "option_on" : "option_off"),
+       TR("hud_tip_scoreboard"), 0, 0, true, true},
+  };
+
+  pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
+    pes13::DrawSettingsScreen(dst, font, TR("settings_mod_selector"), rows, selectedRow, hoveredRow,
+                              trackTitle, now_ms, hoveredMusicPill, musicPillHitPx, rowHits,
+                              TR("action_confirm"), TR("action_back"));
+  });
+}
+
+void ModSelectorPage::AdjustRow(int row, int delta) {
+  windowManager->PlayHoverSound();
+  switch (row) {
+    case 0: {
+      int cur = clamp(GetConfiguration()->GetInt("mod_gameplay_profile", 1), 0, 3);
+      int next = ((cur + delta) % 4 + 4) % 4;
+      GetConfiguration()->SetInt("mod_gameplay_profile", next);
+      if (next == 1) {  // exTReme 12
+        GetConfiguration()->SetInt("match_game_speed", 1);
+        GetConfiguration()->Set("gameplay_shot_autodirection", 0.90f);
+        GetConfiguration()->Set("gameplay_shortpass_autopower", 0.82f);
+      } else if (next == 2) {  // Simulation Pro
+        GetConfiguration()->SetInt("match_game_speed", 0);
+        GetConfiguration()->Set("gameplay_shot_autodirection", 0.62f);
+        GetConfiguration()->Set("gameplay_shortpass_autopower", 0.55f);
+      } else if (next == 3) {  // Tournament
+        GetConfiguration()->SetInt("match_game_speed", 1);
+        GetConfiguration()->Set("gameplay_shot_autodirection", 0.80f);
+        GetConfiguration()->Set("gameplay_shortpass_autopower", 0.70f);
+      } else {  // PES 2013 Classic
+        GetConfiguration()->SetInt("match_game_speed", 0);
+        GetConfiguration()->Set("gameplay_shot_autodirection", 0.85f);
+        GetConfiguration()->Set("gameplay_shortpass_autopower", 0.75f);
+      }
+      break;
+    }
+    case 1: {
+      int idx = clamp(
+          static_cast<int>(std::lround(GetConfiguration()->GetReal("match_difficulty", 0.5f) * 4.0f)),
+          0, 4);
+      idx = ((idx + delta) % 5 + 5) % 5;
+      GetConfiguration()->Set("match_difficulty", static_cast<float>(idx) * 0.25f);
+      break;
+    }
+    case 2: {
+      int dur = static_cast<int>(
+          std::lround(GetConfiguration()->GetReal("match_duration_minutes", 15.0f)));
+      dur = clamp(((dur / 5) * 5) + delta * 5, 5, 30);
+      GetConfiguration()->Set("match_duration_minutes", static_cast<float>(dur));
+      break;
+    }
+    case 3: {
+      int st = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 5);
+      st = ((st + delta) % 6 + 6) % 6;
+      GetConfiguration()->SetInt("match_stadium", st);
+      break;
+    }
+    case 4: {
+      int bl = clamp(GetConfiguration()->GetInt("match_ball", 0), 0, 4);
+      bl = ((bl + delta) % 5 + 5) % 5;
+      GetConfiguration()->SetInt("match_ball", bl);
+      break;
+    }
+    case 5: {
+      int pct = static_cast<int>(std::lround(
+          GetConfiguration()->GetReal("gameplay_shot_autodirection", _default_Shot_AutoDirection) *
+          100.0f));
+      pct = clamp(((pct / 5) * 5) + delta * 5, 0, 100);
+      GetConfiguration()->Set("gameplay_shot_autodirection", static_cast<float>(pct) / 100.0f);
+      break;
+    }
+    case 6: {
+      int pct = static_cast<int>(std::lround(
+          GetConfiguration()->GetReal("gameplay_shortpass_autopower", _default_ShortPass_AutoPower) *
+          100.0f));
+      pct = clamp(((pct / 5) * 5) + delta * 5, 0, 100);
+      GetConfiguration()->Set("gameplay_shortpass_autopower", static_cast<float>(pct) / 100.0f);
+      break;
+    }
+    case 7:
+      GetConfiguration()->SetBool("match_colored_nets",
+                                  !GetConfiguration()->GetBool("match_colored_nets", true));
+      break;
+    case 8:
+      GetConfiguration()->SetBool("match_choreo_enabled",
+                                  !GetConfiguration()->GetBool("match_choreo_enabled", true));
+      break;
+    case 9:
+      GetConfiguration()->SetBool("hud_scoreboard",
+                                  !GetConfiguration()->GetBool("hud_scoreboard", true));
+      break;
+    default:
+      break;
+  }
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  needsRedraw = true;
+}
+
+void ModSelectorPage::Process() {
+  Gui2Page::Process();
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
+  float rawX = 0.0f, rawY = 0.0f;
+  SDL_GetMouseState(&rawX, &rawY);
+  const int mx = static_cast<int>(rawX);
+  const int my = static_cast<int>(rawY);
+  const bool mouseMoved = (mx != prevMouseX || my != prevMouseY);
+  prevMouseX = mx;
+  prevMouseY = my;
+
+  const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
+  if (nowHoverMusic != hoveredMusicPill) {
+    hoveredMusicPill = nowHoverMusic;
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHoverMusic) {
+    windowManager->PlayClickSound();
+    if (GetGameTask() && GetGameTask()->GetMenuScene())
+      GetGameTask()->GetMenuScene()->NextTrack();
+    needsRedraw = true;
+    return;
+  }
+
+  int nowHover = -1;
+  if (mouse.inBounds) {
+    for (const auto& rh : rowHits) {
+      if (pes13::HitRect(mouse, rh.x, rh.y, rh.w, rh.h)) {
+        nowHover = rh.index;
+        break;
+      }
+    }
+  }
+  if (mouseMoved && nowHover != hoveredRow) {
+    hoveredRow = nowHover;
+    if (nowHover >= 0 && nowHover != selectedRow) {
+      selectedRow = nowHover;
+      windowManager->PlayHoverSound();
+    }
+    needsRedraw = true;
+  }
+  if (mouse.clicked && nowHover >= 0) {
+    selectedRow = nowHover;
+    AdjustRow(selectedRow, (mouse.x < 71.5f) ? -1 : 1);
+    return;
+  }
+  if (needsRedraw || now_ms >= lastEqTick_ms + 180) {
+    RenderCanvas();
+  }
+}
+
+void ModSelectorPage::ProcessWindowingEvent(WindowingEvent* event) {
+  constexpr int kRows = 10;
+  const Vector3 dir = event->GetDirection();
+  if (fabs(dir.coords[1]) > 0.5f) {
+    const int d = (dir.coords[1] > 0.0f) ? 1 : -1;
+    selectedRow = ((selectedRow + d) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (fabs(dir.coords[0]) > 0.5f) {
+    AdjustRow(selectedRow, (dir.coords[0] > 0.0f) ? 1 : -1);
+    event->Accept();
+    return;
+  }
+  if (event->IsActivate()) {
+    AdjustRow(selectedRow, 1);
+    event->Accept();
+    return;
+  }
+  if (event->IsEscape()) {
+    GoBack();
+    event->Accept();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
+
+void ModSelectorPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  constexpr int kRows = 10;
+  if (event->GetKeyOnce(SDLK_UP)) {
+    selectedRow = ((selectedRow - 1) % kRows + kRows) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_DOWN)) {
+    selectedRow = (selectedRow + 1) % kRows;
+    windowManager->PlayHoverSound();
+    needsRedraw = true;
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_LEFT)) {
+    AdjustRow(selectedRow, -1);
+    event->Accept();
+    return;
+  }
+  if (event->GetKeyOnce(SDLK_RIGHT) || event->GetKeyOnce(SDLK_RETURN) ||
+      event->GetKeyOnce(SDLK_KP_ENTER)) {
+    AdjustRow(selectedRow, 1);
+    event->Accept();
+    return;
+  }
+  event->Ignore();
 }

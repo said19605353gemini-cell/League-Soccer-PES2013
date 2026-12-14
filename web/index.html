@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="brand">
       <span>LEAGUE-SOCCER</span>
-      <span class="badge">PES 2013 • v0.7.0 WASM</span>
+      <span class="badge">PES 2013 • v0.7.1 WASM</span>
     </div>
 
     <div id="crossBadge" class="cross-pill">
@@ -22,7 +22,6 @@
       <button id="btnAudio" class="btn" type="button">Sesi Ac</button>
       <button id="btnControls" class="btn" type="button">Kontroller</button>
       <button id="btnFullscreen" class="btn btn-gold" type="button">Tam Ekran</button>
-      <a class="btn" href="./classic/">2D Hizli Mod</a>
       <a class="btn" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases" target="_blank" rel="noopener">Indirmeler</a>
     </div>
   </header>
@@ -180,13 +179,13 @@
         }
         if (!window.crossOriginIsolated) {
           crossBadge.textContent = "COOP/COEP bekleniyor (tarayicida SharedArrayBuffer kontrol ediliyor)";
-          statusText.textContent = "Multi-thread WASM baslatiliyor... Acilmazsa 2D Hizli Mod'u deneyin.";
+          statusText.textContent = "Multi-thread WASM baslatiliyor...";
         }
         const script = document.createElement("script");
         script.src = "./gameplayfootball.js";
         script.async = true;
         script.onerror = () => {
-          statusText.textContent = "gameplayfootball.js yuklenemedi! 2D Hizli Mod'u acabilirsiniz.";
+          statusText.textContent = "gameplayfootball.js yuklenemedi! Sayfayi yenileyip tekrar deneyin.";
         };
         document.body.appendChild(script);
       }

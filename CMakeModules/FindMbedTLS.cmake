@@ -1,0 +1,36 @@
+# Provides MbedTLS package variables/targets when bundled via FetchContent.
+if(TARGET MbedTLS::mbedtls)
+  if(NOT TARGET MbedTLS::MbedTLS)
+    add_library(MbedTLS::MbedTLS INTERFACE IMPORTED)
+    target_link_libraries(MbedTLS::MbedTLS INTERFACE
+      MbedTLS::mbedtls
+      MbedTLS::mbedx509
+      MbedTLS::mbedcrypto
+    )
+  endif()
+  get_target_property(_gf_mbedtls_inc MbedTLS::mbedtls INTERFACE_INCLUDE_DIRECTORIES)
+  if(_gf_mbedtls_inc)
+    set(MbedTLS_INCLUDE_DIRS "${_gf_mbedtls_inc}")
+    set(MBEDTLS_INCLUDE_DIRS "${_gf_mbedtls_inc}")
+    set(MbedTLS_INCLUDE_DIR "${_gf_mbedtls_inc}")
+    set(MBEDTLS_INCLUDE_DIR "${_gf_mbedtls_inc}")
+  endif()
+  set(MbedTLS_LIBRARIES MbedTLS::mbedtls MbedTLS::mbedx509 MbedTLS::mbedcrypto)
+  set(MBEDTLS_LIBRARIES ${MbedTLS_LIBRARIES})
+  set(MbedTLS_FOUND TRUE)
+  set(MBEDTLS_FOUND TRUE)
+else()
+  find_path(MBEDTLS_INCLUDE_DIR NAMES mbedtls/ssl.h)
+  find_library(MBEDTLS_LIBRARY NAMES mbedtls)
+  find_library(MBEDX509_LIBRARY NAMES mbedx509)
+  find_library(MBEDCRYPTO_LIBRARY NAMES mbedcrypto)
+  include(FindPackageHandleStandardArgs)
+  find_package_handle_standard_args(MbedTLS DEFAULT_MSG
+    MBEDTLS_INCLUDE_DIR MBEDTLS_LIBRARY MBEDX509_LIBRARY MBEDCRYPTO_LIBRARY)
+  if(MbedTLS_FOUND)
+    set(MbedTLS_INCLUDE_DIRS "${MBEDTLS_INCLUDE_DIR}")
+    set(MBEDTLS_INCLUDE_DIRS "${MBEDTLS_INCLUDE_DIR}")
+    set(MbedTLS_LIBRARIES "${MBEDTLS_LIBRARY}" "${MBEDX509_LIBRARY}" "${MBEDCRYPTO_LIBRARY}")
+    set(MBEDTLS_LIBRARIES ${MbedTLS_LIBRARIES})
+  endif()
+endif()
