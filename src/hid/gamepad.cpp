@@ -5,6 +5,7 @@
 #include "deviceidentity.hpp"
 #include "managers/usereventmanager.hpp"
 #include "stickinput.hpp"
+#include "universal_pad.hpp"
 
 namespace {
 
@@ -84,75 +85,16 @@ void HIDGamepad::LoadConfig() {
   // Smart controller profile auto-detection (by name; the identifier is a GUID)
   controllerType = DetectControllerType(GetDisplayName());
 
+  int universalRaw[e_ControllerButton_Size] = {};
+  universalpad::ResolveUniversalGamepadRawDefaults(deviceIndex, displayName.c_str(), 0, 0,
+                                                   universalRaw, false);
+
   for (int i = 0; i < e_ControllerButton_Size; i++) {
-    int defaultButton = 0;
-    if (i == 0)
-      defaultButton = -3;  // Up
-    else if (i == 1)
-      defaultButton = -2;  // Right
-    else if (i == 2)
-      defaultButton = -4;  // Down
-    else if (i == 3)
-      defaultButton = -1;  // Left
-    else if (i == 4) {     // Top Face (Y / Triangle / X on Switch)
-      if (controllerType == e_ControllerType_NintendoSwitch)
-        defaultButton = 3;  // X on Switch
-      else
-        defaultButton = 3;  // Y / Triangle
-    } else if (i == 5) {    // Right Face (B / Circle / A on Switch)
-      if (controllerType == e_ControllerType_NintendoSwitch)
-        defaultButton = 1;  // A on Switch (physically right)
-      else
-        defaultButton = 1;  // B / Circle
-    } else if (i == 6) {    // Bottom Face (A / Cross / B on Switch)
-      if (controllerType == e_ControllerType_NintendoSwitch)
-        defaultButton = 0;  // B on Switch (physically bottom)
-      else
-        defaultButton = 0;  // A / Cross
-    } else if (i == 7) {    // Left Face (X / Square / Y on Switch)
-      if (controllerType == e_ControllerType_NintendoSwitch)
-        defaultButton = 2;  // Y on Switch (physically left)
-      else
-        defaultButton = 2;  // X / Square
-    } else if (i == 8)
-      defaultButton = 4;  // L1 / LB
-    else if (i == 9) {    // L2 / LT
-      if (controllerType == e_ControllerType_PlayStation)
-        defaultButton = 6;
-      else if (controllerType == e_ControllerType_NintendoSwitch ||
-               controllerType == e_ControllerType_LogitechDirectInput)
-        defaultButton = 6;
-      else
-        defaultButton = kXboxLeftTriggerBinding;
-    } else if (i == 10)
-      defaultButton = 5;  // R1 / RB
-    else if (i == 11) {   // R2 / RT
-      if (controllerType == e_ControllerType_PlayStation)
-        defaultButton = 7;
-      else if (controllerType == e_ControllerType_NintendoSwitch ||
-               controllerType == e_ControllerType_LogitechDirectInput)
-        defaultButton = 7;
-      else
-        defaultButton = stickinput::EncodeAxisBinding(5, 1);  // Xbox RT: axis 5, positive
-    } else if (i == 12) {                                     // Select / Share / Back / Minus
-      if (controllerType == e_ControllerType_PlayStation)
-        defaultButton = 8;
-      else if (controllerType == e_ControllerType_NintendoSwitch)
-        defaultButton = 8;  // Minus
-      else if (controllerType == e_ControllerType_LogitechDirectInput)
-        defaultButton = 8;
-      else
-        defaultButton = 6;  // Xbox Back
-    } else if (i == 13) {   // Start / Options / Plus
-      if (controllerType == e_ControllerType_PlayStation)
-        defaultButton = 9;
-      else if (controllerType == e_ControllerType_NintendoSwitch)
-        defaultButton = 9;  // Plus
-      else if (controllerType == e_ControllerType_LogitechDirectInput)
-        defaultButton = 9;
-      else
-        defaultButton = 7;  // Xbox Start
-    }
+    int defaultButton = universalRaw[i];
+#if defined(__linux__)
+    if (i == e_ControllerButton_L2 && controllerType == e_ControllerType_Xbox360)
+      defaultButton = kXboxLeftTriggerBinding;
+#endif
 
     controllerMapping[i] = GetConfiguration()->GetInt(
         ("input_gamepad_" + GetIdentifier() + "_" + int_to_str(i)).c_str(), defaultButton);

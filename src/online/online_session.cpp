@@ -267,6 +267,10 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
       lastPeerRxMs_ = 0;
       udp_.ClearRemoteEndpoint();
       localSideSelection_ = -1;
+      remoteSideSelection_ = 1;
+      remoteDeviceType_ = 0;
+      hasRemoteSideSync_ = false;
+      sideSyncDirty_ = false;
       statusMessage_ = "Oda kuruldu! Paylasim Key: " + currentRoom_.roomKey;
       errorMessage_.clear();
     } else {
@@ -310,11 +314,20 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
           launchTeam2Id_ = currentRoom_.guestTeamId;
           launchIsHost_ = (currentRoom_.hostUid == user_.uid);
           localSideSelection_ = launchIsHost_ ? -1 : ((currentRoom_.guestUid == user_.uid) ? 1 : 0);
+          remoteSideSelection_ = launchIsHost_ ? currentRoom_.guestSide : currentRoom_.hostSide;
+          remoteDeviceType_ = launchIsHost_ ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          hasRemoteSideSync_ = false;
+          sideSyncDirty_ = false;
           inOnlineMatch_ = true;
           pendingMatchLaunch_ = true;
           statusMessage_ = "Devam eden maca sonradan katiliniyor...";
         } else {
-          localSideSelection_ = (currentRoom_.hostUid == user_.uid) ? -1 : 1;
+          const bool iAmHost = (currentRoom_.hostUid == user_.uid);
+          localSideSelection_ = iAmHost ? -1 : 1;
+          remoteSideSelection_ = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
+          remoteDeviceType_ = iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          hasRemoteSideSync_ = false;
+          sideSyncDirty_ = false;
           statusMessage_ = "Odaya katildiniz: " + currentRoom_.roomName;
         }
         errorMessage_.clear();
@@ -363,11 +376,20 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
           launchTeam2Id_ = currentRoom_.guestTeamId;
           launchIsHost_ = (currentRoom_.hostUid == user_.uid);
           localSideSelection_ = launchIsHost_ ? -1 : ((currentRoom_.guestUid == user_.uid) ? 1 : 0);
+          remoteSideSelection_ = launchIsHost_ ? currentRoom_.guestSide : currentRoom_.hostSide;
+          remoteDeviceType_ = launchIsHost_ ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          hasRemoteSideSync_ = false;
+          sideSyncDirty_ = false;
           inOnlineMatch_ = true;
           pendingMatchLaunch_ = true;
           statusMessage_ = "Key ile devam eden maca katiliniyor...";
         } else {
-          localSideSelection_ = (currentRoom_.hostUid == user_.uid) ? -1 : 1;
+          const bool iAmHost = (currentRoom_.hostUid == user_.uid);
+          localSideSelection_ = iAmHost ? -1 : 1;
+          remoteSideSelection_ = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
+          remoteDeviceType_ = iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+          hasRemoteSideSync_ = false;
+          sideSyncDirty_ = false;
           statusMessage_ = "Key ile odaya katildiniz: " + currentRoom_.roomKey;
         }
         errorMessage_.clear();
@@ -414,7 +436,21 @@ void OnlineSession::PollCurrentRoomAsync() {
     }
 
     const bool iAmHost = (latest.hostUid == userCopy.uid);
-    if (iAmHost) {
+    const bool pushPendingSide = sideSyncDirty_.load();
+    if (pushPendingSide) {
+      if (iAmHost) {
+        latest.hostSide = localSideSelection_.load();
+        latest.hostDeviceType = localDeviceType_.load();
+      } else {
+        latest.guestSide = localSideSelection_.load();
+        latest.guestDeviceType = localDeviceType_.load();
+      }
+      latest.updatedAtMs = CurrentEpochMs();
+      std::string updErr;
+      if (fb.UpdateRoom(userCopy, latest, updErr)) {
+        sideSyncDirty_ = false;
+      }
+    } else if (iAmHost) {
       // Refresh host heartbeat if needed + EOS lobbyId once ready
       const std::string lobbyId = eos_.GetCurrentLobbyId();
       const int64_t now = CurrentEpochMs();
@@ -439,7 +475,16 @@ void OnlineSession::PollCurrentRoomAsync() {
 
     {
       std::lock_guard<std::mutex> lock(mutex_);
+      const int prevPeerSide = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
+      const int prevPeerDev =
+          iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+      const int nextPeerSide = iAmHost ? latest.guestSide : latest.hostSide;
+      const int nextPeerDev = iAmHost ? latest.guestDeviceType : latest.hostDeviceType;
       currentRoom_ = latest;
+      if (!hasRemoteSideSync_.load() || prevPeerSide != nextPeerSide || prevPeerDev != nextPeerDev) {
+        remoteSideSelection_ = nextPeerSide;
+        remoteDeviceType_ = nextPeerDev;
+      }
       SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
       if (!iAmHost && latest.status == "in_match" && !inOnlineMatch_.load()) {
         launchTeam1Id_ = latest.hostTeamId;
@@ -448,6 +493,42 @@ void OnlineSession::PollCurrentRoomAsync() {
         inOnlineMatch_ = true;
         pendingMatchLaunch_ = true;
       }
+    }
+  });
+}
+
+void OnlineSession::UpdateMySideAsync(int side, int deviceType) {
+  RunAsync(GetStatusMessage(), [this, side, deviceType]() {
+    OnlineConfig cfg;
+    OnlineUser u;
+    OnlineRoom r;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      cfg = config_;
+      u = user_;
+      r = currentRoom_;
+    }
+    if (!u.signedIn || r.roomId.empty())
+      return;
+
+    FirebaseClient fb(cfg);
+    OnlineRoom latest;
+    std::string err;
+    if (!fb.GetRoom(u, r.roomId, latest, err))
+      return;
+
+    if (latest.hostUid == u.uid) {
+      latest.hostSide = std::clamp(side, -1, 1);
+      latest.hostDeviceType = deviceType;
+    } else if (latest.guestUid == u.uid) {
+      latest.guestSide = std::clamp(side, -1, 1);
+      latest.guestDeviceType = deviceType;
+    }
+    latest.updatedAtMs = CurrentEpochMs();
+    if (fb.UpdateRoom(u, latest, err)) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      currentRoom_ = latest;
+      sideSyncDirty_ = false;
     }
   });
 }
@@ -682,6 +763,13 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       }
     } else if (pkt.type == OnlineInputPacket::kTypeLateJoinSync) {
       SendP2PControlPacket(OnlineInputPacket::kTypeHandshake);
+    } else if (pkt.type == OnlineInputPacket::kTypeSideSync) {
+      const int rSide = std::clamp((pkt.teamId & 0xF) - 1, -1, 1);
+      const int rDev = (pkt.teamId >> 4) & 0xFF;
+      remoteSideSelection_ = rSide;
+      remoteDeviceType_ = rDev;
+      hasRemoteSideSync_ = true;
+      ++stateVersion_;
     } else if (pkt.type == OnlineInputPacket::kTypeStartMatch) {
       std::lock_guard<std::mutex> lock(mutex_);
       if (!currentRoom_.roomId.empty() && currentRoom_.hostUid != user_.uid &&
@@ -908,6 +996,19 @@ void OnlineSession::ClearMessages() {
 void OnlineSession::SetLocalSideSelection(int side) {
   localSideSelection_ = std::clamp(side, -1, 1);
   ++stateVersion_;
+}
+
+void OnlineSession::PublishLocalSideSelection(int side, int deviceType) {
+  const int clampedSide = std::clamp(side, -1, 1);
+  const int clampedDev = std::clamp(deviceType, 0, 1);
+  localSideSelection_ = clampedSide;
+  localDeviceType_ = clampedDev;
+  sideSyncDirty_ = true;
+  ++stateVersion_;
+
+  const int32_t packed = (clampedSide + 1) | ((clampedDev & 0xFF) << 4);
+  SendP2PControlPacket(OnlineInputPacket::kTypeSideSync, packed);
+  UpdateMySideAsync(clampedSide, clampedDev);
 }
 
 void OnlineSession::SetLocalControllerIndex(int index) {

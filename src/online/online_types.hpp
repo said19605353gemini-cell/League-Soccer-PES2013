@@ -57,12 +57,16 @@ struct OnlineRoom {
   std::string hostUid;
   std::string hostName;
   int hostTeamId = 201;  // Fenerbahçe default if available
+  int hostSide = -1;
+  int hostDeviceType = 0;  // 0 = Keyboard, 1 = Gamepad
   std::string hostEndpoint;
   std::string hostEosPuid;
   std::string eosLobbyId;
   std::string guestUid;
   std::string guestName;
   int guestTeamId = 202;  // Galatasaray / Away default
+  int guestSide = 1;
+  int guestDeviceType = 0;  // 0 = Keyboard, 1 = Gamepad
   std::string guestEndpoint;
   std::string guestEosPuid;
   std::string status = "waiting";  // "waiting", "in_match", "closed"
@@ -81,6 +85,7 @@ struct OnlineInputPacket {
   static constexpr uint8_t kTypePing = 4;
   static constexpr uint8_t kTypePong = 5;
   static constexpr uint8_t kTypeLateJoinSync = 6;
+  static constexpr uint8_t kTypeSideSync = 7;
   static constexpr size_t kSerializedSize = 28;
 
   uint32_t magic = kMagic;

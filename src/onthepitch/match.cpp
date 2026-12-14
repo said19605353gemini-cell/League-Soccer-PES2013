@@ -1013,11 +1013,21 @@ void Match::UpdateControllerSetup() {
           hasLocalAway = true;
       }
     }
-    const int remoteTeam = (hasLocalHome && !hasLocalAway)
-                               ? 1
-                               : ((hasLocalAway && !hasLocalHome) ? 0 : (isHost ? 1 : 0));
-    if (IHIDevice* remote = online::OnlineSession::GetInstance().GetRemoteController()) {
-      teams[remoteTeam]->AddHumanGamer(remote, (e_PlayerColor)1);
+    int remoteTeam = -1;
+    const int remoteChosen = online::OnlineSession::GetInstance().GetRemoteSideSelection();
+    if (remoteChosen == -1) {
+      remoteTeam = 0;
+    } else if (remoteChosen == 1) {
+      remoteTeam = 1;
+    } else if (!online::OnlineSession::GetInstance().HasRemoteSideSync()) {
+      remoteTeam = (hasLocalHome && !hasLocalAway)
+                       ? 1
+                       : ((hasLocalAway && !hasLocalHome) ? 0 : (isHost ? 1 : 0));
+    }
+    if (remoteTeam >= 0) {
+      if (IHIDevice* remote = online::OnlineSession::GetInstance().GetRemoteController()) {
+        teams[remoteTeam]->AddHumanGamer(remote, (e_PlayerColor)1);
+      }
     }
     return;
   }

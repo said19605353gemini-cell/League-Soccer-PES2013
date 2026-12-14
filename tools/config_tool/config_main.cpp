@@ -38,6 +38,7 @@
 #include "hid/deviceidentity.hpp"
 #include "hid/ihidevice.hpp"
 #include "hid/stickinput.hpp"
+#include "hid/universal_pad.hpp"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(linker, \
@@ -120,6 +121,10 @@ struct JoystickEntry {
   int numAxes = 0;
   int numButtons = 0;
   int numHats = 0;
+  short axisRest[kJoystickMaxAxes] = {};
+  int defaultRawXInput[e_ControllerButton_Size] = {};
+  int defaultRawDirectInput[e_ControllerButton_Size] = {};
+  bool isGameController = false;
 };
 
 struct ResolutionItem {
@@ -380,6 +385,7 @@ struct AppState {
   int listeningUiBtnIdx = -1;
   DWORD listeningStartTick = 0;
   std::vector<short> initialAxesSnapshot;
+  uint32_t livePressedMask = 0;
 
   bool listeningKey = false;
   int listeningKeySlot = -1;
@@ -588,11 +594,27 @@ void EnumerateJoysticks() {
     entry.guid = guidBuf;
     const int dup = guidCounts[entry.guid]++;
     entry.identifier = deviceidentity::GamepadIdentifier(entry.guid, dup);
+    entry.isGameController = (SDL_IsGameController(i) == SDL_TRUE);
+    // Resolve both universal profiles BEFORE opening raw SDL_Joystick handle.
+    universalpad::ResolveUniversalGamepadRawDefaults(i, entry.name.c_str(), 6, 12,
+                                                     entry.defaultRawXInput, false);
+    universalpad::ResolveUniversalGamepadRawDefaults(i, entry.name.c_str(), 4, 12,
+                                                     entry.defaultRawDirectInput, true);
+
     entry.handle = SDL_JoystickOpen(i);
     if (entry.handle) {
       entry.numAxes = SDL_JoystickNumAxes(entry.handle);
       entry.numButtons = SDL_JoystickNumButtons(entry.handle);
       entry.numHats = SDL_JoystickNumHats(entry.handle);
+      SDL_JoystickUpdate();
+      for (int a = 0; a < entry.numAxes && a < kJoystickMaxAxes; ++a) {
+        const short rawVal = SDL_JoystickGetAxis(entry.handle, a);
+        entry.axisRest[a] = (std::abs(rawVal) < 6000) ? 0 : rawVal;
+      }
+      if (!entry.isGameController) {
+        universalpad::ResolveUniversalGamepadRawDefaults(
+            i, entry.name.c_str(), entry.numAxes, entry.numButtons, entry.defaultRawXInput, false);
+      }
     }
     g_app.joysticks.push_back(entry);
   }
@@ -675,7 +697,17 @@ void LoadSelectedGamepadIntoUi() {
   g_app.padRumblePct = std::clamp(static_cast<int>(std::lround(rumble * 100.0f)), 0, 100);
   g_app.padInvertY = g_app.cfg.GetBool((prefix + "invert_vertical").c_str(), false);
 
-  const int defaultRaw[e_ControllerButton_Size] = {-3, -2, -4, -1, 3, 1, 0, 2, 4, -10, 5, -12, 6, 7};
+  const bool directInputMode =
+      (g_app.rdDirectInput && SendMessageW(g_app.rdDirectInput, BM_GETCHECK, 0, 0) == BST_CHECKED);
+  int defaultRaw[e_ControllerButton_Size] = {-3, -2, -4, -1, 3, 1, 0, 2, 4, -10, 5, -12, 6, 7};
+  if (g_app.selectedJoy >= 0 && g_app.selectedJoy < static_cast<int>(g_app.joysticks.size())) {
+    const auto& joy = g_app.joysticks[g_app.selectedJoy];
+    const int* src = directInputMode ? joy.defaultRawDirectInput : joy.defaultRawXInput;
+    std::memcpy(defaultRaw, src, sizeof(defaultRaw));
+  } else {
+    universalpad::ResolveUniversalGamepadRawDefaults(-1, nullptr, directInputMode ? 4 : 6, 12,
+                                                     defaultRaw, directInputMode);
+  }
   for (int i = 0; i < e_ControllerButton_Size; ++i) {
     g_app.rawMapping[i] = g_app.cfg.GetInt((prefix + std::to_string(i)).c_str(), defaultRaw[i]);
   }
@@ -841,10 +873,14 @@ void LoadConfigToAllTabs() {
 
   // Tab 2: KntrlChz
   SendMessageW(g_app.cbKntrlSlot, CB_SETCURSEL, 0, 0);
-  const bool useXInput = g_app.cfg.GetBool("input_xinput_mode", false);
+  RefreshJoystickDropdown();
+  const bool autoXInput = (!g_app.joysticks.empty() && g_app.selectedJoy >= 0 &&
+                           g_app.joysticks[g_app.selectedJoy].isGameController &&
+                           g_app.joysticks[g_app.selectedJoy].numAxes >= 5);
+  const bool useXInput = g_app.cfg.GetBool("input_xinput_mode", autoXInput);
   SendMessageW(g_app.rdDirectInput, BM_SETCHECK, useXInput ? BST_UNCHECKED : BST_CHECKED, 0);
   SendMessageW(g_app.rdXInput, BM_SETCHECK, useXInput ? BST_CHECKED : BST_UNCHECKED, 0);
-  RefreshJoystickDropdown();
+  LoadSelectedGamepadIntoUi();
 
   // Tab 3: Ses
   const int volPct = std::clamp(
@@ -1029,6 +1065,38 @@ void ApplyGraphicsPreset(int level) {
     SendMessageW(g_app.chkVsync, BM_SETCHECK, BST_CHECKED, 0);
 }
 
+struct PadHotspot {
+  int uiBtnIdx;
+  bool isCircle;
+  int x0, y0, x1, y1;  // for rect/roundrect OR cx, cy, r, 0 for circle
+  const wchar_t* label;
+};
+
+constexpr PadHotspot kPadHotspots[] = {
+    {1,  false, 40,  56,  94,  72,  L"LB (Sol \u00dcst / L1)"},
+    {0,  false, 40,  38,  94,  56,  L"LT (Sol Tetik / L2)"},
+    {13, false, 186, 56,  240, 72,  L"RB (Sa\u011f \u00dcst / R1)"},
+    {12, false, 186, 38,  240, 56,  L"RT (Sa\u011f Tetik / R2)"},
+    {14, true,  210, 82,  12,  0,   L"Y (\u00dcst Tu\u015f)"},
+    {15, true,  192, 100, 12,  0,   L"X (Sol Tu\u015f)"},
+    {16, true,  210, 118, 12,  0,   L"A (Alt Tu\u015f)"},
+    {17, true,  228, 100, 12,  0,   L"B (Sa\u011f Tu\u015f)"},
+    {11, true,  105, 101, 10,  0,   L"Back / Select"},
+    {23, true,  175, 101, 10,  0,   L"Start / Men\u00fc"},
+    // Left stick quadrants: Up(6), Left(7), Down(8), Right(9)
+    {6,  false, 57,  82,  77,  102, L"Sol Analog Yukar\u0131"},
+    {7,  false, 42,  97,  62,  117, L"Sol Analog Sol"},
+    {8,  false, 57,  112, 77,  132, L"Sol Analog A\u015fa\u011f\u0131"},
+    {9,  false, 72,  97,  92,  117, L"Sol Analog Sa\u011f"},
+    // D-Pad quadrants: Up(6), Left(7), Down(8), Right(9)
+    {6,  false, 96,  128, 114, 146, L"D-Pad Yukar\u0131"},
+    {7,  false, 82,  142, 100, 160, L"D-Pad Sol"},
+    {8,  false, 96,  156, 114, 174, L"D-Pad A\u015fa\u011f\u0131"},
+    {9,  false, 110, 142, 128, 160, L"D-Pad Sa\u011f"},
+    // Right stick -> Calibrate
+    {10, true,  171, 151, 22,  0,   L"Sa\u011f Analog (Kalibre Et)"},
+};
+
 void PollJoystickLive() {
   if (!g_sdlReady) {
     return;
@@ -1046,6 +1114,54 @@ void PollJoystickLive() {
     return;
 
   if (!g_app.listeningRaw) {
+    // Compute live pressed mask over diagram hotspots (mapped raw buttons, axes & D-Pad)
+    uint32_t mask = 0;
+    const unsigned char hat = (joy.numHats > 0) ? SDL_JoystickGetHat(joy.handle, 0) : 0;
+    for (int h = 0; h < static_cast<int>(std::size(kPadHotspots)); ++h) {
+      bool down = false;
+      if (h == 14) {
+        down = (hat & SDL_HAT_UP) != 0;
+      } else if (h == 15) {
+        down = (hat & SDL_HAT_LEFT) != 0;
+      } else if (h == 16) {
+        down = (hat & SDL_HAT_DOWN) != 0;
+      } else if (h == 17) {
+        down = (hat & SDL_HAT_RIGHT) != 0;
+      } else if (h == 18) {
+        for (int a = 2; a < std::min(joy.numAxes, 4); ++a) {
+          if (std::abs(static_cast<int>(SDL_JoystickGetAxis(joy.handle, a)) -
+                       static_cast<int>(joy.axisRest[a])) > 12000) {
+            down = true;
+          }
+        }
+      } else {
+        const auto& bdef = kPadButtons[kPadHotspots[h].uiBtnIdx];
+        if (bdef.role == PadUiRole::RawSlot) {
+          const int raw = g_app.rawMapping[bdef.controllerSlot];
+          int axis = 0;
+          int sign = 0;
+          if (stickinput::DecodeAxisBinding(raw, &axis, &sign)) {
+            if (axis >= 0 && axis < joy.numAxes && axis < kJoystickMaxAxes) {
+              const int diff = static_cast<int>(SDL_JoystickGetAxis(joy.handle, axis)) -
+                               static_cast<int>(joy.axisRest[axis]);
+              down = (diff * sign) > 11000;
+            }
+          } else if (raw >= 0 && raw < joy.numButtons) {
+            down = SDL_JoystickGetButton(joy.handle, raw) != 0;
+          }
+        }
+      }
+      if (down) {
+        mask |= (1u << h);
+      }
+    }
+    if (mask != g_app.livePressedMask) {
+      g_app.livePressedMask = mask;
+      if (g_app.padCanvas) {
+        InvalidateRect(g_app.padCanvas, nullptr, FALSE);
+      }
+    }
+
     short x = joy.numAxes > 0 ? SDL_JoystickGetAxis(joy.handle, 0) : 0;
     short y = joy.numAxes > 1 ? SDL_JoystickGetAxis(joy.handle, 1) : 0;
     std::wstring pressed;
@@ -1056,10 +1172,8 @@ void PollJoystickLive() {
         pressed += nb;
       }
     }
-    if (joy.numHats > 0) {
-      unsigned char hat = SDL_JoystickGetHat(joy.handle, 0);
-      if (hat != 0)
-        pressed += L" Hat";
+    if (joy.numHats > 0 && hat != 0) {
+      pressed += L" Hat";
     }
     if (g_app.hoveredHotspot < 0) {
       wchar_t liveMsg[160];
@@ -1109,38 +1223,6 @@ void PollJoystickLive() {
   }
 }
 
-struct PadHotspot {
-  int uiBtnIdx;
-  bool isCircle;
-  int x0, y0, x1, y1;  // for rect/roundrect OR cx, cy, r, 0 for circle
-  const wchar_t* label;
-};
-
-constexpr PadHotspot kPadHotspots[] = {
-    {1,  false, 40,  56,  94,  72,  L"LB (Sol \u00dcst / L1)"},
-    {0,  false, 40,  38,  94,  56,  L"LT (Sol Tetik / L2)"},
-    {13, false, 186, 56,  240, 72,  L"RB (Sa\u011f \u00dcst / R1)"},
-    {12, false, 186, 38,  240, 56,  L"RT (Sa\u011f Tetik / R2)"},
-    {14, true,  210, 82,  12,  0,   L"Y (\u00dcst Tu\u015f)"},
-    {15, true,  192, 100, 12,  0,   L"X (Sol Tu\u015f)"},
-    {16, true,  210, 118, 12,  0,   L"A (Alt Tu\u015f)"},
-    {17, true,  228, 100, 12,  0,   L"B (Sa\u011f Tu\u015f)"},
-    {11, true,  105, 101, 10,  0,   L"Back / Select"},
-    {23, true,  175, 101, 10,  0,   L"Start / Men\u00fc"},
-    // Left stick quadrants: Up(6), Left(7), Down(8), Right(9)
-    {6,  false, 57,  82,  77,  102, L"Sol Analog Yukar\u0131"},
-    {7,  false, 42,  97,  62,  117, L"Sol Analog Sol"},
-    {8,  false, 57,  112, 77,  132, L"Sol Analog A\u015fa\u011f\u0131"},
-    {9,  false, 72,  97,  92,  117, L"Sol Analog Sa\u011f"},
-    // D-Pad quadrants: Up(6), Left(7), Down(8), Right(9)
-    {6,  false, 96,  128, 114, 146, L"D-Pad Yukar\u0131"},
-    {7,  false, 82,  142, 100, 160, L"D-Pad Sol"},
-    {8,  false, 96,  156, 114, 174, L"D-Pad A\u015fa\u011f\u0131"},
-    {9,  false, 110, 142, 128, 160, L"D-Pad Sa\u011f"},
-    // Right stick -> Calibrate
-    {10, true,  171, 151, 22,  0,   L"Sa\u011f Analog (Kalibre Et)"},
-};
-
 int HitTestPadHotspot(int x, int y) {
   for (int i = 0; i < static_cast<int>(std::size(kPadHotspots)); ++i) {
     const auto& hs = kPadHotspots[i];
@@ -1157,7 +1239,8 @@ int HitTestPadHotspot(int x, int y) {
   return -1;
 }
 
-void DrawTranslucentCyanHighlight(HDC hdcDst, const PadHotspot& hs, BYTE alpha) {
+void DrawTranslucentCyanHighlight(HDC hdcDst, const PadHotspot& hs, BYTE alpha,
+                                  bool liveGlow = false) {
   const int rx = hs.isCircle ? (hs.x0 - hs.x1) : hs.x0;
   const int ry = hs.isCircle ? (hs.y0 - hs.x1) : hs.y0;
   const int rw = hs.isCircle ? (hs.x1 * 2) : (hs.x1 - hs.x0);
@@ -1179,8 +1262,12 @@ void DrawTranslucentCyanHighlight(HDC hdcDst, const PadHotspot& hs, BYTE alpha) 
 
   if (bits) {
     auto* px = reinterpret_cast<unsigned int*>(bits);
-    const unsigned int fillPix = (255u << 24) | (24u << 16) | (176u << 8) | 255u;    // 0xAARRGGBB bright PES cyan/blue
-    const unsigned int borderPix = (255u << 24) | (0u << 16) | (120u << 8) | 235u;
+    const unsigned int fillPix = liveGlow
+                                     ? ((255u << 24) | (64u << 16) | (255u << 8) | 128u)
+                                     : ((255u << 24) | (24u << 16) | (176u << 8) | 255u);
+    const unsigned int borderPix = liveGlow
+                                       ? ((255u << 24) | (255u << 16) | (255u << 8) | 255u)
+                                       : ((255u << 24) | (0u << 16) | (120u << 8) | 235u);
     for (int py = 0; py < rh; ++py) {
       for (int pxX = 0; pxX < rw; ++pxX) {
         if (hs.isCircle) {
@@ -1300,6 +1387,16 @@ LRESULT CALLBACK PadCanvasProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         DeleteDC(bmpDc);
       }
 
+      // Light up any controller buttons physically pressed right now!
+      int firstLiveIdx = -1;
+      for (int i = 0; i < static_cast<int>(std::size(kPadHotspots)); ++i) {
+        if ((g_app.livePressedMask & (1u << i)) != 0) {
+          DrawTranslucentCyanHighlight(memDc, kPadHotspots[i], 215, true);
+          if (firstLiveIdx < 0)
+            firstLiveIdx = i;
+        }
+      }
+
       const int activeIdx = g_app.hoveredHotspot;
       if (activeIdx >= 0 && activeIdx < static_cast<int>(std::size(kPadHotspots))) {
         DrawTranslucentCyanHighlight(memDc, kPadHotspots[activeIdx], 155);
@@ -1313,11 +1410,11 @@ LRESULT CALLBACK PadCanvasProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         }
       }
 
-      if (activeIdx >= 0) {
-        const auto& hs = kPadHotspots[activeIdx];
+      if (activeIdx >= 0 || firstLiveIdx >= 0) {
+        const auto& hs = kPadHotspots[(activeIdx >= 0) ? activeIdx : firstLiveIdx];
         SetBkMode(memDc, OPAQUE);
-        SetBkColor(memDc, RGB(230, 245, 255));
-        SetTextColor(memDc, RGB(12, 72, 145));
+        SetBkColor(memDc, (activeIdx >= 0) ? RGB(230, 245, 255) : RGB(220, 255, 232));
+        SetTextColor(memDc, (activeIdx >= 0) ? RGB(12, 72, 145) : RGB(10, 115, 55));
         HFONT oldF = reinterpret_cast<HFONT>(SelectObject(memDc, g_app.boldFont));
         RECT tr = {10, ch - 26, cw - 10, ch - 6};
         DrawTextW(memDc, hs.label, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1824,6 +1921,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
           g_app.cfg.EraseWithPrefix("input_gamepad_" + CurrentPadId() + "_");
           LoadSelectedGamepadIntoUi();
           SetWindowTextW(g_app.lblPadLive, L"Varsay\u0131lan kol ayarlar\u0131na d\u00f6n\u00fcld\u00fc.");
+          break;
+
+        case IDC_RD_DIRECTINPUT:
+        case IDC_RD_XINPUT:
+          if (code == BN_CLICKED) {
+            g_app.cfg.EraseWithPrefix("input_gamepad_" + CurrentPadId() + "_");
+            LoadSelectedGamepadIntoUi();
+            SetWindowTextW(g_app.lblPadLive,
+                           id == IDC_RD_DIRECTINPUT
+                               ? L"Evrensel DirectInput profili y\u00fcklendi."
+                               : L"Evrensel XInput profili y\u00fcklendi.");
+          }
           break;
 
         case IDC_CB_FUNC_SEL:

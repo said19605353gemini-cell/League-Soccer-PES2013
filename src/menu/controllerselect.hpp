@@ -20,6 +20,8 @@ public:
 
   void ConfirmSelection();
   void SetImagePositions();
+  void PublishLocalChoiceIfChanged(bool force = false);
+  void SyncRemoteVisual();
 
   virtual void Process();
   virtual void ProcessKeyboardEvent(KeyboardEvent* event);
@@ -28,11 +30,21 @@ public:
 
 protected:
   std::vector<SideSelection> sides;
+  std::vector<Gui2Caption*> localControllerLabels;
+  Gui2Image* remoteControllerImage = nullptr;
+  Gui2Caption* remoteControllerLabel = nullptr;
   std::vector<unsigned long> delay;
   bool inGame;
   bool onlineFlow = false;
   bool autoAssignedPlayerOne = false;
   bool prevMouseDown = false;
+  int lastPublishedSide = 99;
+  int lastPublishedDeviceType = -1;
+  int lastRenderedRemoteSide = 99;
+  int lastRenderedRemoteDevType = -1;
+  unsigned long lastOnlineSync_ms = 0;
+  unsigned long lastOnlinePoll_ms = 0;
+  uint64_t lastOnlineStateVer = 0;
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;
 };

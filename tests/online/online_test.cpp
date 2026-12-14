@@ -210,3 +210,22 @@ TEST(OnlineTest, LocalSideAndControllerIndexArePerInstanceAndClamped) {
   EXPECT_EQ(sess.GetLocalSideSelection(), 1);
   EXPECT_EQ(sess.GetLocalControllerIndex(), 0);
 }
+
+TEST(OnlineTest, SideSyncPacketRoundTripPreservesSideAndDeviceType) {
+  for (int side = -1; side <= 1; ++side) {
+    for (int dev = 0; dev <= 1; ++dev) {
+      online::OnlineInputPacket tx;
+      tx.type = online::OnlineInputPacket::kTypeSideSync;
+      tx.sequence = 123;
+      tx.teamId = (side + 1) | ((dev & 0xFF) << 4);
+      std::vector<uint8_t> bytes;
+      online::SerializePacket(tx, bytes);
+
+      online::OnlineInputPacket rx;
+      ASSERT_TRUE(online::DeserializePacket(bytes.data(), bytes.size(), rx));
+      EXPECT_EQ(rx.type, online::OnlineInputPacket::kTypeSideSync);
+      EXPECT_EQ((rx.teamId & 0xF) - 1, side);
+      EXPECT_EQ((rx.teamId >> 4) & 0xFF, dev);
+    }
+  }
+}
