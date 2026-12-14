@@ -16,7 +16,7 @@
 #include <atomic>
 #include <map>
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include "base/math/vector3.hpp"
 #include "defines.hpp"
@@ -53,7 +53,13 @@ public:
   Vector3 GetMouseRelativePos() const;
 
   // Clamped to the slots this manager tracks; SDL may report more devices.
-  int GetJoystickCount() { return std::min(SDL_NumJoysticks(), _JOYSTICK_MAX); }
+  int GetJoystickCount() {
+    int count = 0;
+    if (SDL_JoystickID* ids = SDL_GetJoysticks(&count)) {
+      SDL_free(ids);
+    }
+    return std::min(count, _JOYSTICK_MAX);
+  }
   // Clears held keys/buttons, e.g. when the window loses focus and the
   // matching release events will never arrive.
   void ReleaseAllInputs();
@@ -92,7 +98,7 @@ protected:
   bool mousePressed[32];
 
   SDL_Joystick* joystick[_JOYSTICK_MAX];
-  SDL_GameController* gameController[_JOYSTICK_MAX];
+  SDL_Gamepad* gameController[_JOYSTICK_MAX];
   // Stable mapping: joystickInstanceNow[slot] holds the SDL instance ID that
   // currently occupies each dense slot (see note below on why slots are used).
   SDL_JoystickID joystickInstanceNow[_JOYSTICK_MAX];

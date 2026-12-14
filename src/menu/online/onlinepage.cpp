@@ -24,8 +24,8 @@ SDL_Rect PctToPx(SDL_Surface* dst, float xPct, float yPct, float wPct, float hPc
 }
 
 char TranslateKeyToAscii(SDL_Keycode key, bool shift, bool caps) {
-  if (key >= SDLK_a && key <= SDLK_z) {
-    char base = static_cast<char>('a' + (key - SDLK_a));
+  if (key >= SDLK_A && key <= SDLK_Z) {
+    char base = static_cast<char>('a' + (key - SDLK_A));
     return (shift != caps) ? static_cast<char>(base - 'a' + 'A') : base;
   }
   if (key >= SDLK_0 && key <= SDLK_9) {
@@ -1128,16 +1128,16 @@ void OnlinePage::ProcessWindowingEvent(WindowingEvent* event) {
 
 void OnlinePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   const SDL_Keymod mod = SDL_GetModState();
-  const bool shift = (mod & KMOD_SHIFT) != 0;
-  const bool caps = (mod & KMOD_CAPS) != 0;
-  const bool ctrl = (mod & KMOD_CTRL) != 0;
+  const bool shift = (mod & SDL_KMOD_SHIFT) != 0;
+  const bool caps = (mod & SDL_KMOD_CAPS) != 0;
+  const bool ctrl = (mod & SDL_KMOD_CTRL) != 0;
 
   bool handled = false;
   for (SDL_Keycode key : event->GetKeyRepeated()) {
     if (!event->GetKeyRepeated(key))
       continue;
 
-    if (ctrl && key == SDLK_v) {
+    if (ctrl && key == SDLK_V) {
       char* clip = SDL_GetClipboardText();
       if (clip) {
         for (const char* p = clip; *p; ++p) {

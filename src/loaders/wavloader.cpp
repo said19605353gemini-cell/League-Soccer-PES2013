@@ -3,7 +3,7 @@
 #include <limits>
 #include <memory>
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include "base/log.hpp"
 
@@ -21,9 +21,9 @@ void WAVLoader::Load(const std::string& filename,
     Log(e_FatalError, "WAVLoader", "Load", "Could not load " + filename + ": " + SDL_GetError());
     return;
   }
-  std::unique_ptr<Uint8, decltype(&SDL_FreeWAV)> ownedSamples(samples, SDL_FreeWAV);
+  std::unique_ptr<Uint8, void (*)(void*)> ownedSamples(samples, SDL_free);
   const int bits = SDL_AUDIO_BITSIZE(spec.format);
-  if ((spec.format != AUDIO_U8 && spec.format != AUDIO_S16LSB) ||
+  if ((spec.format != SDL_AUDIO_U8 && spec.format != SDL_AUDIO_S16LE) ||
       (spec.channels != 1 && spec.channels != 2) || spec.freq <= 0 || byteCount == 0 ||
       byteCount > static_cast<Uint32>((std::numeric_limits<int>::max)()) ||
       byteCount % (spec.channels * (bits / 8)) != 0) {

@@ -1165,22 +1165,22 @@ void KeyboardPage::ApplyPreset(bool wasdLayout) {
   }
 
   const SDL_Keycode wasdMap[18] = {
-      SDLK_w,       // Up
-      SDLK_d,       // Right
-      SDLK_s,       // Down
-      SDLK_a,       // Left
-      SDLK_i,       // LongPass / Through
-      SDLK_l,       // HighPass / Cross
-      SDLK_k,       // ShortPass
-      SDLK_j,       // Shot
-      SDLK_i,       // KeeperRush
-      SDLK_l,       // Sliding
-      SDLK_k,       // Pressure
-      SDLK_j,       // TeamPressure
-      SDLK_u,       // Switch
-      SDLK_h,       // Special
+      SDLK_W,       // Up
+      SDLK_D,       // Right
+      SDLK_S,       // Down
+      SDLK_A,       // Left
+      SDLK_I,       // LongPass / Through
+      SDLK_L,       // HighPass / Cross
+      SDLK_K,       // ShortPass
+      SDLK_J,       // Shot
+      SDLK_I,       // KeeperRush
+      SDLK_L,       // Sliding
+      SDLK_K,       // Pressure
+      SDLK_J,       // TeamPressure
+      SDLK_U,       // Switch
+      SDLK_H,       // Special
       SDLK_RSHIFT,  // Sprint
-      SDLK_o,       // Dribble
+      SDLK_O,       // Dribble
       SDLK_SPACE,   // Select
       SDLK_RETURN   // Start
   };
@@ -2661,18 +2661,21 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       resolutions.push_back(res);
   }
 #else
-  int display = 0;
-  int modes = SDL_GetNumDisplayModes(display);
-  for (int i = 0; i < modes; ++i) {
-    SDL_DisplayMode mode = {SDL_PIXELFORMAT_UNKNOWN, 0, 0, 0, 0};
-    SDL_GetDisplayMode(display, i, &mode);
-    Resolution res;
-    res.x = mode.w;
-    res.y = mode.h;
-    res.bpp = SDL_BITSPERPIXEL(mode.format);
-    res.fullscreen = false;
-    if (Is16By9Resolution(res.x, res.y) && !CheckDuplicate(resolutions, res.x, res.y))
-      resolutions.push_back(res);
+  SDL_DisplayID display = SDL_GetPrimaryDisplay();
+  int modes = 0;
+  SDL_DisplayMode** modeList = SDL_GetFullscreenDisplayModes(display, &modes);
+  if (modeList) {
+    for (int i = 0; i < modes; ++i) {
+      if (!modeList[i]) continue;
+      Resolution res;
+      res.x = modeList[i]->w;
+      res.y = modeList[i]->h;
+      res.bpp = SDL_BITSPERPIXEL(modeList[i]->format);
+      res.fullscreen = false;
+      if (Is16By9Resolution(res.x, res.y) && !CheckDuplicate(resolutions, res.x, res.y))
+        resolutions.push_back(res);
+    }
+    SDL_free(modeList);
   }
 #endif
 

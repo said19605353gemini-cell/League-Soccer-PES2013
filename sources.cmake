@@ -1,9 +1,12 @@
 set(BASE_HEADERS
+        src/base/std_compat.hpp
         src/base/log.hpp
         src/base/exception.hpp
         src/base/utils.hpp
         src/base/properties.hpp
         src/base/sdl_surface.hpp
+        src/base/stb_image_sdl.hpp
+        src/base/stb_ttf.hpp
         )
 
 set(BASE_GEOMETRY_HEADERS
@@ -33,6 +36,8 @@ set(BASE_MATH_SOURCES
 set(BASE_SOURCES
         src/base/exception.cpp
         src/base/sdl_surface.cpp
+        src/base/stb_image_sdl.cpp
+        src/base/stb_ttf.cpp
         src/base/utils.cpp
         src/base/properties.cpp
         src/base/log.cpp
@@ -151,12 +156,10 @@ set(SYSTEMS_AUDIO_SOURCES
         src/systems/audio/audio_object.cpp
         )
 
-if(OpenAL_FOUND)
-  list(APPEND SYSTEMS_AUDIO_RENDERING_HEADERS
-       src/systems/audio/rendering/openal_renderer.hpp)
-  list(APPEND SYSTEMS_AUDIO_SOURCES
-       src/systems/audio/rendering/openal_renderer.cpp)
-endif()
+list(APPEND SYSTEMS_AUDIO_RENDERING_HEADERS
+     src/systems/audio/rendering/miniaudio_renderer.hpp)
+list(APPEND SYSTEMS_AUDIO_SOURCES
+     src/systems/audio/rendering/miniaudio_renderer.cpp)
 
 set(LOADERS_HEADERS
         src/loaders/aseloader.hpp

@@ -14,7 +14,7 @@
 #define SDL_MAIN_HANDLED
 #endif
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -104,7 +104,7 @@ fs::path ResolveUiArtDir(const fs::path& gameDir) {
 
 bool InitSdlStatic() {
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-  if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) == 0) {
+  if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD)) {
     g_sdlReady = true;
     return true;
   }
@@ -113,7 +113,7 @@ bool InitSdlStatic() {
 }
 
 struct JoystickEntry {
-  int deviceIndex = 0;
+  int deviceIndex = 0;  // SDL3 SDL_JoystickID
   std::string name;
   std::string guid;
   std::string identifier;
@@ -567,7 +567,7 @@ void ShowActiveTab(int tabIdx) {
 void CloseOpenedJoysticks() {
   for (auto& j : g_app.joysticks) {
     if (j.handle) {
-      SDL_JoystickClose(j.handle);
+      SDL_CloseJoystick(j.handle);
       j.handle = nullptr;
     }
   }
@@ -580,43 +580,48 @@ void EnumerateJoysticks() {
     return;
 
   SDL_PumpEvents();
-  SDL_JoystickUpdate();
-  const int count = SDL_NumJoysticks();
+  SDL_UpdateJoysticks();
+  int count = 0;
+  SDL_JoystickID* ids = SDL_GetJoysticks(&count);
   std::map<std::string, int> guidCounts;
 
-  for (int i = 0; i < count; ++i) {
+  for (int i = 0; ids && i < count; ++i) {
+    const SDL_JoystickID joyId = ids[i];
     JoystickEntry entry;
-    entry.deviceIndex = i;
-    const char* name = SDL_JoystickNameForIndex(i);
+    entry.deviceIndex = static_cast<int>(joyId);
+    const char* name = SDL_GetJoystickNameForID(joyId);
     entry.name = name ? name : "USB Joystick";
     char guidBuf[33] = {0};
-    SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guidBuf, sizeof(guidBuf));
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(joyId), guidBuf, sizeof(guidBuf));
     entry.guid = guidBuf;
     const int dup = guidCounts[entry.guid]++;
     entry.identifier = deviceidentity::GamepadIdentifier(entry.guid, dup);
-    entry.isGameController = (SDL_IsGameController(i) == SDL_TRUE);
-    // Resolve both universal profiles BEFORE opening raw SDL_Joystick handle.
-    universalpad::ResolveUniversalGamepadRawDefaults(i, entry.name.c_str(), 6, 12,
+    entry.isGameController = SDL_IsGamepad(joyId);
+    universalpad::ResolveUniversalGamepadRawDefaults(entry.deviceIndex, entry.name.c_str(), 6, 12,
                                                      entry.defaultRawXInput, false);
-    universalpad::ResolveUniversalGamepadRawDefaults(i, entry.name.c_str(), 4, 12,
+    universalpad::ResolveUniversalGamepadRawDefaults(entry.deviceIndex, entry.name.c_str(), 4, 12,
                                                      entry.defaultRawDirectInput, true);
 
-    entry.handle = SDL_JoystickOpen(i);
+    entry.handle = SDL_OpenJoystick(joyId);
     if (entry.handle) {
-      entry.numAxes = SDL_JoystickNumAxes(entry.handle);
-      entry.numButtons = SDL_JoystickNumButtons(entry.handle);
-      entry.numHats = SDL_JoystickNumHats(entry.handle);
-      SDL_JoystickUpdate();
+      entry.numAxes = SDL_GetNumJoystickAxes(entry.handle);
+      entry.numButtons = SDL_GetNumJoystickButtons(entry.handle);
+      entry.numHats = SDL_GetNumJoystickHats(entry.handle);
+      SDL_UpdateJoysticks();
       for (int a = 0; a < entry.numAxes && a < kJoystickMaxAxes; ++a) {
-        const short rawVal = SDL_JoystickGetAxis(entry.handle, a);
+        const short rawVal = SDL_GetJoystickAxis(entry.handle, a);
         entry.axisRest[a] = (std::abs(rawVal) < 6000) ? 0 : rawVal;
       }
       if (!entry.isGameController) {
         universalpad::ResolveUniversalGamepadRawDefaults(
-            i, entry.name.c_str(), entry.numAxes, entry.numButtons, entry.defaultRawXInput, false);
+            entry.deviceIndex, entry.name.c_str(), entry.numAxes, entry.numButtons,
+            entry.defaultRawXInput, false);
       }
     }
     g_app.joysticks.push_back(entry);
+  }
+  if (ids) {
+    SDL_free(ids);
   }
 }
 
@@ -772,7 +777,8 @@ void RefreshKeyboardList() {
     const std::string scKey = "input_keyboard_sc_" + std::to_string(i);
     if (g_app.cfg.Exists(scKey.c_str()) && g_sdlReady) {
       const int sc = g_app.cfg.GetInt(scKey.c_str(), 0);
-      const SDL_Keycode kc = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sc));
+      const SDL_Keycode kc =
+          SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sc), SDL_KMOD_NONE, false);
       if (const char* nm = SDL_GetKeyName(kc)) {
         if (nm[0] != '\0')
           label = Utf8ToWide(nm);
@@ -1102,8 +1108,12 @@ void PollJoystickLive() {
     return;
   }
   SDL_PumpEvents();
-  SDL_JoystickUpdate();
-  if (SDL_NumJoysticks() != static_cast<int>(g_app.joysticks.size())) {
+  SDL_UpdateJoysticks();
+  int curJoyCount = 0;
+  if (SDL_JoystickID* curIds = SDL_GetJoysticks(&curJoyCount)) {
+    SDL_free(curIds);
+  }
+  if (curJoyCount != static_cast<int>(g_app.joysticks.size())) {
     RefreshJoystickDropdown();
   }
   if (g_app.selectedJoy < 0 || g_app.selectedJoy >= static_cast<int>(g_app.joysticks.size())) {
@@ -1116,7 +1126,7 @@ void PollJoystickLive() {
   if (!g_app.listeningRaw) {
     // Compute live pressed mask over diagram hotspots (mapped raw buttons, axes & D-Pad)
     uint32_t mask = 0;
-    const unsigned char hat = (joy.numHats > 0) ? SDL_JoystickGetHat(joy.handle, 0) : 0;
+    const unsigned char hat = (joy.numHats > 0) ? SDL_GetJoystickHat(joy.handle, 0) : 0;
     for (int h = 0; h < static_cast<int>(std::size(kPadHotspots)); ++h) {
       bool down = false;
       if (h == 14) {
@@ -1129,7 +1139,7 @@ void PollJoystickLive() {
         down = (hat & SDL_HAT_RIGHT) != 0;
       } else if (h == 18) {
         for (int a = 2; a < std::min(joy.numAxes, 4); ++a) {
-          if (std::abs(static_cast<int>(SDL_JoystickGetAxis(joy.handle, a)) -
+          if (std::abs(static_cast<int>(SDL_GetJoystickAxis(joy.handle, a)) -
                        static_cast<int>(joy.axisRest[a])) > 12000) {
             down = true;
           }
@@ -1142,12 +1152,12 @@ void PollJoystickLive() {
           int sign = 0;
           if (stickinput::DecodeAxisBinding(raw, &axis, &sign)) {
             if (axis >= 0 && axis < joy.numAxes && axis < kJoystickMaxAxes) {
-              const int diff = static_cast<int>(SDL_JoystickGetAxis(joy.handle, axis)) -
+              const int diff = static_cast<int>(SDL_GetJoystickAxis(joy.handle, axis)) -
                                static_cast<int>(joy.axisRest[axis]);
               down = (diff * sign) > 11000;
             }
           } else if (raw >= 0 && raw < joy.numButtons) {
-            down = SDL_JoystickGetButton(joy.handle, raw) != 0;
+            down = SDL_GetJoystickButton(joy.handle, raw) != 0;
           }
         }
       }
@@ -1162,11 +1172,11 @@ void PollJoystickLive() {
       }
     }
 
-    short x = joy.numAxes > 0 ? SDL_JoystickGetAxis(joy.handle, 0) : 0;
-    short y = joy.numAxes > 1 ? SDL_JoystickGetAxis(joy.handle, 1) : 0;
+    short x = joy.numAxes > 0 ? SDL_GetJoystickAxis(joy.handle, 0) : 0;
+    short y = joy.numAxes > 1 ? SDL_GetJoystickAxis(joy.handle, 1) : 0;
     std::wstring pressed;
     for (int b = 0; b < joy.numButtons && b < kJoystickMaxButtons; ++b) {
-      if (SDL_JoystickGetButton(joy.handle, b)) {
+      if (SDL_GetJoystickButton(joy.handle, b)) {
         wchar_t nb[16];
         swprintf_s(nb, L" D%d", b);
         pressed += nb;
@@ -1194,14 +1204,14 @@ void PollJoystickLive() {
 
   int detected = -9999;
   for (int b = 0; b < joy.numButtons && b < kJoystickMaxButtons; ++b) {
-    if (SDL_JoystickGetButton(joy.handle, b)) {
+    if (SDL_GetJoystickButton(joy.handle, b)) {
       detected = b;
       break;
     }
   }
   if (detected == -9999) {
     for (int a = 0; a < joy.numAxes && a < kJoystickMaxAxes; ++a) {
-      const int cur = SDL_JoystickGetAxis(joy.handle, a);
+      const int cur = SDL_GetJoystickAxis(joy.handle, a);
       const int base = (a < static_cast<int>(g_app.initialAxesSnapshot.size()))
                            ? g_app.initialAxesSnapshot[a]
                            : 0;
@@ -1831,9 +1841,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_app.initialAxesSnapshot.clear();
             if (j.handle) {
               SDL_PumpEvents();
-              SDL_JoystickUpdate();
+              SDL_UpdateJoysticks();
               for (int a = 0; a < j.numAxes && a < kJoystickMaxAxes; ++a)
-                g_app.initialAxesSnapshot.push_back(SDL_JoystickGetAxis(j.handle, a));
+                g_app.initialAxesSnapshot.push_back(SDL_GetJoystickAxis(j.handle, a));
             }
             g_app.listeningRaw = true;
             g_app.listeningRawSlot = def.controllerSlot;
@@ -1855,9 +1865,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 g_app.joysticks[g_app.selectedJoy].handle) {
               const auto& j = g_app.joysticks[g_app.selectedJoy];
               const std::string prefix = "input_gamepad_" + j.identifier + "_calibration_";
-              SDL_JoystickUpdate();
+              SDL_UpdateJoysticks();
               for (int a = 0; a < j.numAxes && a < kJoystickMaxAxes; ++a) {
-                short v = SDL_JoystickGetAxis(j.handle, a);
+                short v = SDL_GetJoystickAxis(j.handle, a);
                 float rest = stickinput::DefaultAxisRest(static_cast<float>(v));
                 g_app.cfg.Set((prefix + std::to_string(a) + "_min").c_str(), -32768.0f);
                 g_app.cfg.Set((prefix + std::to_string(a) + "_max").c_str(), 32767.0f);

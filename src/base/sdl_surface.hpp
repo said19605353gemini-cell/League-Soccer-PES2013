@@ -1,15 +1,16 @@
 #ifndef _hpp_sdl_surface
 #define _hpp_sdl_surface
 
-#include <cmath>
+#include <SDL3/SDL.h>
 
-#include "SDL2/SDL2_gfxPrimitives.h"
-#include "SDL2/SDL_endian.h"
-#include "SDL2/SDL_image.h"
+#include <cmath>
 
 namespace blunted {
 
 class Triangle;
+
+constexpr int SMOOTHING_OFF = 0;
+constexpr int SMOOTHING_ON = 1;
 
 #if SDL_BYTEORDER == SDL_BIG_ENDIAN
 static const Uint32 r_mask = 0xFF000000;
@@ -23,19 +24,8 @@ static const Uint32 b_mask = 0x00FF0000;
 static const Uint32 a_mask = 0xFF000000;
 #endif
 
-#if SDL_BYTEORDER == SDL_BIG_ENDIAN
-static const Uint8 r_mask8 = 0xC0;
-static const Uint8 g_mask8 = 0x80;
-static const Uint8 b_mask8 = 0x40;
-static const Uint8 a_mask8 = 0x00;
-#else
-static const Uint8 r_mask8 = 0x00;
-static const Uint8 g_mask8 = 0x40;
-static const Uint8 b_mask8 = 0x80;
-static const Uint8 a_mask8 = 0xC0;
-#endif
-
 SDL_Surface* CreateSDLSurface(int width, int height);
+SDL_Surface* zoomSurface(SDL_Surface* src, double zoomx, double zoomy, int smooth);
 void sdl_putpixel(SDL_Surface* surface, int x, int y, Uint32 pixel);
 Uint32 sdl_getpixel(const SDL_Surface* surface, int x, int y);
 void sdl_line(SDL_Surface* surface, int x1, int y1, int x2, int y2, Uint32 color);
@@ -45,7 +35,6 @@ void sdl_alphablit(SDL_Surface* src, SDL_Rect* srcrect, SDL_Surface* dst, SDL_Re
 void sdl_flipsurface(SDL_Surface* surface);
 
 // only works on 32-bits surfaces
-// might have endian problems
 void sdl_setsurfacealpha(SDL_Surface* surface, int alpha);
 
 }  // namespace blunted

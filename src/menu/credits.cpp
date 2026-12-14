@@ -86,13 +86,12 @@ void CreditsPage::InitCreditsContents() {
   AddCredit("QT cross-platform application and UI framework");
 
   AddSubHeader("programs/libraries/code used:");
-  AddCredit("GNU C++ compiler + mingw32");
-  AddCredit("Boost C++ libraries");
-  AddCredit("OpenGL - open graphics library");
-  AddCredit("OpenAL - open audio library");
-  AddCredit("SDL - simple directmedia layer");
-  AddCredit("GLEE - OpenGL Easy Extension library");
-  AddCredit("sqlite3 - database");
+  AddCredit("C++20 Standard Library");
+  AddCredit("OpenGL + GLAD");
+  AddCredit("miniaudio - audio playback engine");
+  AddCredit("SDL3 - simple directmedia layer");
+  AddCredit("stb_image & stb_truetype");
+  AddCredit("sqlite3 - embedded database");
   AddCredit("FastApprox by Paul Mineiro");
   AddCredit("Dev-C++ IDE");
   AddCredit("Sublime Text - best editor ever");

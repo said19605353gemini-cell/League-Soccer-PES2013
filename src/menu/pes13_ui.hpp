@@ -1,8 +1,8 @@
 #ifndef _HPP_MENU_PES13_UI
 #define _HPP_MENU_PES13_UI
 
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_ttf.h>
+#include <SDL3/SDL.h>
+#include "base/stb_ttf.hpp"
 
 #include <functional>
 #include <string>
@@ -43,7 +43,7 @@ inline bool HitRect(const MouseState& m, float x, float y, float w, float h) {
 std::string ResolveDbImage(const std::string& relativePath);
 
 // Caches loaded RGBA images (with 48 MB LRU bound) converted to match target surface pixel format.
-SDL_Surface* LoadCachedSurface(const std::string& path, const SDL_PixelFormat* targetFmt);
+SDL_Surface* LoadCachedSurface(const std::string& path, SDL_PixelFormat targetFmt);
 
 // Frees cached UI surfaces and rendered text glyphs (called before entering 3D matches).
 void ClearSurfaceCache();

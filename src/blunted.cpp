@@ -1,6 +1,6 @@
 #include "blunted.hpp"
 
-#include "SDL2/SDL_ttf.h"
+#include "base/stb_ttf.hpp"
 #include "base/log.hpp"
 #include "base/properties.hpp"
 #include "base/utils.hpp"
@@ -28,15 +28,6 @@
 #include "scene/resources/surface.hpp"
 #include "systems/isystem.hpp"
 #include "utils/console.hpp"
-
-namespace boost {
-void assertion_failed(char const* expr, char const* function, char const* file, long line) {
-  char errorString[256];
-  std::snprintf(errorString, sizeof(errorString), "%s @ line %li: %s %s\n", file, line, function,
-                expr);
-  blunted::Log(blunted::e_FatalError, "boost", "assertion_failed", errorString);
-}
-}  // namespace boost
 
 namespace blunted {
 

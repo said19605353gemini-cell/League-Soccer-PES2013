@@ -15,7 +15,7 @@ HIDKeyboard::~HIDKeyboard() {}
 SDL_Keycode HIDKeyboard::DefaultKey(int buttonFunction) {
   if (buttonFunction < 0 || buttonFunction >= e_ButtonFunction_Size)
     return SDLK_UNKNOWN;
-  const SDL_Keycode key = SDL_GetKeyFromScancode(defaultKeyScancodes[buttonFunction]);
+  const SDL_Keycode key = SDL_GetKeyFromScancode(defaultKeyScancodes[buttonFunction], SDL_KMOD_NONE, false);
   return key != SDLK_UNKNOWN ? key : defaultKeyIDs[buttonFunction];
 }
 
@@ -33,8 +33,8 @@ void HIDKeyboard::LoadConfig() {
     SDL_Keycode key = SDLK_UNKNOWN;
     if (GetConfiguration()->Exists(scancodeKey.c_str())) {
       const int scancode = GetConfiguration()->GetInt(scancodeKey.c_str(), 0);
-      if (scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_NUM_SCANCODES)
-        key = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(scancode));
+      if (scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT)
+        key = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(scancode), SDL_KMOD_NONE, false);
     }
     if (key == SDLK_UNKNOWN && GetConfiguration()->Exists(keycodeKey.c_str()))
       key = (SDL_Keycode)GetConfiguration()->GetInt(keycodeKey.c_str(), SDLK_UNKNOWN);
@@ -46,7 +46,7 @@ void HIDKeyboard::SaveConfig() {
   std::unique_lock<std::mutex> blah(mutex);
   for (int i = 0; i < e_ButtonFunction_Size; i++) {
     GetConfiguration()->SetInt(("input_keyboard_sc_" + int_to_str(i)).c_str(),
-                               SDL_GetScancodeFromKey(functionMapping[i]));
+                               SDL_GetScancodeFromKey(functionMapping[i], nullptr));
     // Keycode too, for older builds reading the same config.
     GetConfiguration()->SetInt(("input_keyboard_" + int_to_str(i)).c_str(), functionMapping[i]);
   }

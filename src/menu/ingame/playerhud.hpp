@@ -1,7 +1,7 @@
 #ifndef _HPP_GUI2_VIEW_PLAYERHUD
 #define _HPP_GUI2_VIEW_PLAYERHUD
 
-#include <SDL2/SDL_ttf.h>
+#include "base/stb_ttf.hpp"
 
 #include "utils/gui2/view.hpp"
 #include "utils/gui2/widgets/caption.hpp"

@@ -4,8 +4,8 @@
 
 #include <cmath>
 
-#include <SDL2/SDL.h>
-#include <SDL2/SDL2_rotozoom.h>
+#include <SDL3/SDL.h>
+#include "base/sdl_surface.hpp"
 
 #include "../../gamedefines.hpp"
 #include "../../onthepitch/match.hpp"

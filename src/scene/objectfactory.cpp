@@ -66,7 +66,7 @@ boost::intrusive_ptr<Object> ObjectFactory::CreateObject(const std::string& name
   } else {
     Log(e_FatalError, "ObjectFactory", "CreateObject",
         "Object type " + int_to_str(objectType) + " not found in prototype registry");
-    return 0;
+    return nullptr;
   }
 }
 

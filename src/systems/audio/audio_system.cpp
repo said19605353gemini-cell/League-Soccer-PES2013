@@ -7,8 +7,8 @@
 #include "rendering/audio_messages.hpp"
 #include "rendering/null_audio_renderer.hpp"
 
-#ifdef GF_USE_OPENAL
-#include "rendering/openal_renderer.hpp"
+#ifdef GF_USE_MINIAUDIO
+#include "rendering/miniaudio_renderer.hpp"
 #endif
 
 namespace blunted {
@@ -26,22 +26,22 @@ void AudioSystem::Initialize(const Properties& config) {
                                                      audioSoundBufferResourceManager);
 
   const std::string requestedRenderer = config.Get("audio_renderer",
-#ifdef GF_USE_OPENAL
-                                                   "openal"
+#ifdef GF_USE_MINIAUDIO
+                                                   "miniaudio"
 #else
                                                    "null"
 #endif
   );
 
-#ifdef GF_USE_OPENAL
-  if (requestedRenderer == "openal") {
-    rendererTask = new OpenALRenderer();
+#ifdef GF_USE_MINIAUDIO
+  if (requestedRenderer == "miniaudio" || requestedRenderer == "openal") {
+    rendererTask = new MiniaudioRenderer();
   } else
 #endif
   {
-    if (requestedRenderer == "openal") {
+    if (requestedRenderer == "miniaudio" || requestedRenderer == "openal") {
       Log(e_Warning, "AudioSystem", "Initialize",
-          "OpenAL support is unavailable in this build, falling back to silent audio");
+          "Miniaudio support is unavailable in this build, falling back to silent audio");
     } else if (requestedRenderer != "null") {
       Log(e_Warning, "AudioSystem", "Initialize",
           "Unknown audio renderer '" + requestedRenderer + "', using silent audio");

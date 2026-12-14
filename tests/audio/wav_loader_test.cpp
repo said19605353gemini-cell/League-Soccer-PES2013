@@ -170,7 +170,7 @@ TEST(Ktx2Loader, DecodesZlibRgbAndRgbaWithMipChainAndPngFallback) {
   ASSERT_NE(sdlSurf, nullptr);
   EXPECT_EQ(sdlSurf->w, 2);
   EXPECT_EQ(sdlSurf->h, 2);
-  EXPECT_EQ(sdlSurf->format->BytesPerPixel, 3);
+  EXPECT_EQ(SDL_BYTESPERPIXEL(sdlSurf->format), 3);
   const uint8_t* px = static_cast<const uint8_t*>(sdlSurf->pixels);
   EXPECT_EQ(px[0], 10);
   EXPECT_EQ(px[1], 20);
@@ -210,7 +210,7 @@ TEST(Ktx2Loader, DecodesZlibRgbAndRgbaWithMipChainAndPngFallback) {
   ASSERT_NE(rgbaSurf, nullptr);
   EXPECT_EQ(rgbaSurf->w, 4);
   EXPECT_EQ(rgbaSurf->h, 4);
-  EXPECT_EQ(rgbaSurf->format->BytesPerPixel, 4);
+  EXPECT_EQ(SDL_BYTESPERPIXEL(rgbaSurf->format), 4);
   const uint8_t* rpx = static_cast<const uint8_t*>(rgbaSurf->pixels);
   EXPECT_EQ(rpx[0], 11);
   EXPECT_EQ(rpx[3], 44);

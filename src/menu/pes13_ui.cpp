@@ -1,7 +1,5 @@
 #include "pes13_ui.hpp"
 
-#include <SDL2/SDL_image.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,7 +10,7 @@
 
 #include "../loaders/ktx2loader.hpp"
 #include "../main.hpp"
-#include "SDL2/SDL2_rotozoom.h"
+#include "base/sdl_surface.hpp"
 #include "utils/textrenderlock.hpp"
 
 namespace blunted {
@@ -40,7 +38,7 @@ constexpr size_t kMaxTextCacheEntries = 192u;
 struct LruSurfaceItem {
   std::string key;
   SDL_Surface* surf = nullptr;
-  Uint32 fmt = 0;
+  SDL_PixelFormat fmt = SDL_PIXELFORMAT_UNKNOWN;
   size_t bytes = 0;
 };
 
@@ -82,8 +80,7 @@ SDL_Color SkinColorRGB(int skinColor) {
 SDL_Surface* FlipSurfaceHorizontal(SDL_Surface* src) {
   if (!src)
     return nullptr;
-  SDL_Surface* flipped = SDL_CreateRGBSurfaceWithFormat(
-      0, src->w, src->h, src->format->BitsPerPixel, src->format->format);
+  SDL_Surface* flipped = SDL_CreateSurface(src->w, src->h, src->format);
   if (!flipped)
     return nullptr;
   SDL_LockSurface(src);
@@ -109,15 +106,15 @@ MouseState PollMouse(Gui2WindowManager* wm, bool& prevLeftDown) {
   MouseState m;
   if (!wm)
     return m;
-  int mxPx = 0, myPx = 0;
-  const Uint32 btns = SDL_GetMouseState(&mxPx, &myPx);
-  const bool leftDown = (btns & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+  float mxPx = 0.0f, myPx = 0.0f;
+  const SDL_MouseButtonFlags btns = SDL_GetMouseState(&mxPx, &myPx);
+  const bool leftDown = (btns & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
 
   int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
   wm->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
   if (w0 > 0 && h0 > 0) {
-    m.x = static_cast<float>(mxPx - x0) * 100.0f / static_cast<float>(w0);
-    m.y = static_cast<float>(myPx - y0) * 100.0f / static_cast<float>(h0);
+    m.x = (mxPx - static_cast<float>(x0)) * 100.0f / static_cast<float>(w0);
+    m.y = (myPx - static_cast<float>(y0)) * 100.0f / static_cast<float>(h0);
     m.inBounds = (m.x >= 0.0f && m.x <= 100.0f && m.y >= 0.0f && m.y <= 100.0f);
   }
   m.leftDown = leftDown;
@@ -158,7 +155,7 @@ void ClearSurfaceCache() {
   std::lock_guard<std::mutex> lock(st.mtx);
   for (auto& item : st.surfLru) {
     if (item.surf)
-      SDL_FreeSurface(item.surf);
+      SDL_DestroySurface(item.surf);
   }
   st.surfLru.clear();
   st.surfMap.clear();
@@ -166,23 +163,25 @@ void ClearSurfaceCache() {
 
   for (auto& t : st.textLru) {
     if (t.fg)
-      SDL_FreeSurface(t.fg);
+      SDL_DestroySurface(t.fg);
     if (t.shadow)
-      SDL_FreeSurface(t.shadow);
+      SDL_DestroySurface(t.shadow);
   }
   st.textLru.clear();
   st.textMap.clear();
 }
 
-SDL_Surface* LoadCachedSurface(const std::string& path, const SDL_PixelFormat* targetFmt) {
-  if (!targetFmt || path.empty())
+SDL_Surface* LoadCachedSurface(const std::string& path, SDL_PixelFormat targetFmt) {
+  if (path.empty())
     return nullptr;
+  const SDL_PixelFormat wantFmt =
+      (targetFmt != SDL_PIXELFORMAT_UNKNOWN) ? targetFmt : SDL_PIXELFORMAT_RGBA32;
 
   UiCacheState& st = GetUiCache();
   {
     std::lock_guard<std::mutex> lock(st.mtx);
     auto it = st.surfMap.find(path);
-    if (it != st.surfMap.end() && it->second->surf && it->second->fmt == targetFmt->format) {
+    if (it != st.surfMap.end() && it->second->surf && it->second->fmt == wantFmt) {
       st.surfLru.splice(st.surfLru.begin(), st.surfLru, it->second);
       return it->second->surf;
     }
@@ -196,8 +195,8 @@ SDL_Surface* LoadCachedSurface(const std::string& path, const SDL_PixelFormat* t
   if (!raw)
     return nullptr;
 
-  SDL_Surface* conv = SDL_ConvertSurface(raw, targetFmt, 0);
-  SDL_FreeSurface(raw);
+  SDL_Surface* conv = SDL_ConvertSurface(raw, wantFmt);
+  SDL_DestroySurface(raw);
   if (!conv)
     return nullptr;
   SDL_SetSurfaceBlendMode(conv, SDL_BLENDMODE_BLEND);
@@ -210,7 +209,7 @@ SDL_Surface* LoadCachedSurface(const std::string& path, const SDL_PixelFormat* t
   if (existing != st.surfMap.end()) {
     st.surfBytes -= existing->second->bytes;
     if (existing->second->surf)
-      SDL_FreeSurface(existing->second->surf);
+      SDL_DestroySurface(existing->second->surf);
     st.surfLru.erase(existing->second);
     st.surfMap.erase(existing);
   }
@@ -219,12 +218,12 @@ SDL_Surface* LoadCachedSurface(const std::string& path, const SDL_PixelFormat* t
     auto backIt = std::prev(st.surfLru.end());
     st.surfBytes -= backIt->bytes;
     if (backIt->surf)
-      SDL_FreeSurface(backIt->surf);
+      SDL_DestroySurface(backIt->surf);
     st.surfMap.erase(backIt->key);
     st.surfLru.erase(backIt);
   }
 
-  st.surfLru.push_front({path, conv, targetFmt->format, entryBytes});
+  st.surfLru.push_front({path, conv, wantFmt, entryBytes});
   st.surfMap[path] = st.surfLru.begin();
   st.surfBytes += entryBytes;
   return conv;
@@ -249,8 +248,8 @@ void DrawOnImage(Gui2Image* image, const std::function<void(SDL_Surface* dst)>& 
 void ClearSurface(SDL_Surface* dst, Uint8 r, Uint8 g, Uint8 b, Uint8 a) {
   if (!dst)
     return;
-  const Uint32 col = SDL_MapRGBA(dst->format, r, g, b, a);
-  SDL_FillRect(dst, nullptr, col);
+  const Uint32 col = SDL_MapSurfaceRGBA(dst, r, g, b, a);
+  SDL_FillSurfaceRect(dst, nullptr, col);
 }
 
 void FillRectAlpha(SDL_Surface* dst, SDL_Rect r, Uint8 cr, Uint8 cg, Uint8 cb, Uint8 a) {
@@ -267,25 +266,25 @@ void FillRectAlpha(SDL_Surface* dst, SDL_Rect r, Uint8 cr, Uint8 cg, Uint8 cb, U
     return;
 
   if (a == 255) {
-    SDL_FillRect(dst, &clipped, SDL_MapRGBA(dst->format, cr, cg, cb, 255));
+    SDL_FillSurfaceRect(dst, &clipped, SDL_MapSurfaceRGBA(dst, cr, cg, cb, 255));
     return;
   }
 
   SDL_LockSurface(dst);
   const float sa = static_cast<float>(a) / 255.0f;
   const float invSa = 1.0f - sa;
-  const SDL_PixelFormat* fmt = dst->format;
+  const SDL_PixelFormatDetails* fmt = SDL_GetPixelFormatDetails(dst->format);
   for (int y = clipped.y; y < y2; ++y) {
     Uint32* row =
         reinterpret_cast<Uint32*>(static_cast<Uint8*>(dst->pixels) + y * dst->pitch);
     for (int x = clipped.x; x < x2; ++x) {
       Uint8 dr = 0, dg = 0, db = 0, da = 0;
-      SDL_GetRGBA(row[x], fmt, &dr, &dg, &db, &da);
+      SDL_GetRGBA(row[x], fmt, nullptr, &dr, &dg, &db, &da);
       const Uint8 nr = static_cast<Uint8>(cr * sa + dr * invSa);
       const Uint8 ng = static_cast<Uint8>(cg * sa + dg * invSa);
       const Uint8 nb = static_cast<Uint8>(cb * sa + db * invSa);
       const Uint8 na = static_cast<Uint8>(std::min(255, static_cast<int>(a + da * invSa)));
-      row[x] = SDL_MapRGBA(fmt, nr, ng, nb, na);
+      row[x] = SDL_MapRGBA(fmt, nullptr, nr, ng, nb, na);
     }
   }
   SDL_UnlockSurface(dst);
@@ -375,7 +374,7 @@ void BlitImage(SDL_Surface* dst, const std::string& path, SDL_Rect dstRect, bool
   }
 
   SDL_SetSurfaceAlphaMod(src, alphaMod);
-  SDL_BlitScaled(src, nullptr, dst, &target);
+  SDL_BlitSurfaceScaled(src, nullptr, dst, &target, SDL_SCALEMODE_LINEAR);
   SDL_SetSurfaceAlphaMod(src, 255);
 }
 
@@ -395,22 +394,21 @@ void BlitSubImage(SDL_Surface* dst, const std::string& path, SDL_Rect srcRect, S
 
   if (!flipX) {
     SDL_SetSurfaceAlphaMod(src, alphaMod);
-    SDL_BlitScaled(src, &srcRect, dst, &dstRect);
+    SDL_BlitSurfaceScaled(src, &srcRect, dst, &dstRect, SDL_SCALEMODE_LINEAR);
     SDL_SetSurfaceAlphaMod(src, 255);
   } else {
-    SDL_Surface* sub = SDL_CreateRGBSurfaceWithFormat(
-        0, srcRect.w, srcRect.h, src->format->BitsPerPixel, src->format->format);
+    SDL_Surface* sub = SDL_CreateSurface(srcRect.w, srcRect.h, src->format);
     if (!sub)
       return;
     SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
     SDL_BlitSurface(src, &srcRect, sub, nullptr);
     SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_BLEND);
     SDL_Surface* flipped = FlipSurfaceHorizontal(sub);
-    SDL_FreeSurface(sub);
+    SDL_DestroySurface(sub);
     if (flipped) {
       SDL_SetSurfaceAlphaMod(flipped, alphaMod);
-      SDL_BlitScaled(flipped, nullptr, dst, &dstRect);
-      SDL_FreeSurface(flipped);
+      SDL_BlitSurfaceScaled(flipped, nullptr, dst, &dstRect, SDL_SCALEMODE_LINEAR);
+      SDL_DestroySurface(flipped);
     }
   }
 }
@@ -446,7 +444,7 @@ void DrawTextUTF8(SDL_Surface* dst, TTF_Font* font, const std::string& text, int
       SDL_Surface* raw = TTF_RenderUTF8_Blended(font, text.c_str(), col);
       if (!raw || raw->h <= 0 || raw->w <= 0) {
         if (raw)
-          SDL_FreeSurface(raw);
+          SDL_DestroySurface(raw);
         return;
       }
 
@@ -457,7 +455,7 @@ void DrawTextUTF8(SDL_Surface* dst, TTF_Font* font, const std::string& text, int
       scale = std::max(0.08f, scale);
 
       scaledFg = zoomSurface(raw, scale, scale, SMOOTHING_ON);
-      SDL_FreeSurface(raw);
+      SDL_DestroySurface(raw);
       if (!scaledFg)
         return;
       SDL_SetSurfaceBlendMode(scaledFg, SDL_BLENDMODE_BLEND);
@@ -467,7 +465,7 @@ void DrawTextUTF8(SDL_Surface* dst, TTF_Font* font, const std::string& text, int
             TTF_RenderUTF8_Blended(font, text.c_str(), SDL_Color{6, 10, 18, 220});
         if (shadRaw) {
           scaledShad = zoomSurface(shadRaw, scale, scale, SMOOTHING_ON);
-          SDL_FreeSurface(shadRaw);
+          SDL_DestroySurface(shadRaw);
           if (scaledShad)
             SDL_SetSurfaceBlendMode(scaledShad, SDL_BLENDMODE_BLEND);
         }
@@ -478,9 +476,9 @@ void DrawTextUTF8(SDL_Surface* dst, TTF_Font* font, const std::string& text, int
     auto existing = st.textMap.find(cacheKey);
     if (existing != st.textMap.end()) {
       if (scaledFg)
-        SDL_FreeSurface(scaledFg);
+        SDL_DestroySurface(scaledFg);
       if (scaledShad)
-        SDL_FreeSurface(scaledShad);
+        SDL_DestroySurface(scaledShad);
       st.textLru.splice(st.textLru.begin(), st.textLru, existing->second);
       cachedFg = existing->second->fg;
       cachedShad = existing->second->shadow;
@@ -488,9 +486,9 @@ void DrawTextUTF8(SDL_Surface* dst, TTF_Font* font, const std::string& text, int
       while (st.textLru.size() >= kMaxTextCacheEntries) {
         auto backIt = std::prev(st.textLru.end());
         if (backIt->fg)
-          SDL_FreeSurface(backIt->fg);
+          SDL_DestroySurface(backIt->fg);
         if (backIt->shadow)
-          SDL_FreeSurface(backIt->shadow);
+          SDL_DestroySurface(backIt->shadow);
         st.textMap.erase(backIt->key);
         st.textLru.erase(backIt);
       }
@@ -714,11 +712,13 @@ SDL_Color BilinearSampleUV(SDL_Surface* surf, float u, float v) {
   const float fx = u - x0;
   const float fy = v - y0;
 
+  const SDL_PixelFormatDetails* fmt = SDL_GetPixelFormatDetails(surf->format);
+  const int bpp = SDL_BYTESPERPIXEL(surf->format);
   auto getPx = [&](int x, int y, Uint8& r, Uint8& g, Uint8& b) {
     const Uint8* row = static_cast<const Uint8*>(surf->pixels) + y * surf->pitch;
-    const Uint32 px = *reinterpret_cast<const Uint32*>(row + x * surf->format->BytesPerPixel);
+    const Uint32 px = *reinterpret_cast<const Uint32*>(row + x * bpp);
     Uint8 a = 255;
-    SDL_GetRGBA(px, surf->format, &r, &g, &b, &a);
+    SDL_GetRGBA(px, fmt, nullptr, &r, &g, &b, &a);
   };
 
   Uint8 r00, g00, b00, r10, g10, b10, r01, g01, b01, r11, g11, b11;
@@ -738,20 +738,18 @@ SDL_Color BilinearSampleUV(SDL_Surface* surf, float u, float v) {
 void BlendPixelAA(SDL_Surface* dst, int x, int y, SDL_Color c, float cov) {
   if (!dst || cov <= 0.005f || x < 0 || y < 0 || x >= dst->w || y >= dst->h)
     return;
-  if (x < dst->clip_rect.x || y < dst->clip_rect.y ||
-      x >= dst->clip_rect.x + dst->clip_rect.w || y >= dst->clip_rect.y + dst->clip_rect.h)
-    return;
 
   const float a = std::clamp(cov * (c.a / 255.0f), 0.0f, 1.0f);
-  Uint8* p = static_cast<Uint8*>(dst->pixels) + y * dst->pitch + x * dst->format->BytesPerPixel;
+  const SDL_PixelFormatDetails* fmt = SDL_GetPixelFormatDetails(dst->format);
+  Uint8* p = static_cast<Uint8*>(dst->pixels) + y * dst->pitch + x * SDL_BYTESPERPIXEL(dst->format);
   Uint32* px = reinterpret_cast<Uint32*>(p);
   Uint8 dr, dg, db, da;
-  SDL_GetRGBA(*px, dst->format, &dr, &dg, &db, &da);
+  SDL_GetRGBA(*px, fmt, nullptr, &dr, &dg, &db, &da);
   const Uint8 nr = static_cast<Uint8>(std::clamp(std::lround(dr + (c.r - dr) * a), 0L, 255L));
   const Uint8 ng = static_cast<Uint8>(std::clamp(std::lround(dg + (c.g - dg) * a), 0L, 255L));
   const Uint8 nb = static_cast<Uint8>(std::clamp(std::lround(db + (c.b - db) * a), 0L, 255L));
   const Uint8 na = static_cast<Uint8>(std::max<int>(da, static_cast<int>(a * 255.0f)));
-  *px = SDL_MapRGBA(dst->format, nr, ng, nb, na);
+  *px = SDL_MapRGBA(fmt, nullptr, nr, ng, nb, na);
 }
 
 SDL_Color ShadeColor(SDL_Color c, float lum) {
@@ -841,7 +839,7 @@ SDL_Color SampleKitPrimaryColor(const std::string& kitPngPath) {
   const std::string resolved = ResolveAssetPath(kitPngPath);
   if (resolved.empty())
     return {232, 236, 244, 255};
-  SDL_Surface* kitSurf = LoadCachedSurface(resolved, nullptr);
+  SDL_Surface* kitSurf = LoadCachedSurface(resolved, SDL_PIXELFORMAT_RGBA32);
   if (!kitSurf)
     return {232, 236, 244, 255};
   const SDL_Color chest = BilinearSampleUV(kitSurf, 0.19f, 0.19f);

@@ -101,7 +101,7 @@ static LONG WINAPI CustomCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
 #ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
 #endif
-#include "SDL2/SDL_ttf.h"
+#include "base/stb_ttf.hpp"
 #include "base/log.hpp"
 #include "base/math/bluntmath.hpp"
 #include "base/utils.hpp"
@@ -111,6 +111,7 @@ static LONG WINAPI CustomCrashHandler(EXCEPTION_POINTERS* pExceptionInfo) {
 #include "managers/resourcemanagerpool.hpp"
 #include "managers/scenemanager.hpp"
 #include "managers/systemmanager.hpp"
+#include "menu/pes13_ui.hpp"
 #include "scene/objectfactory.hpp"
 #include "scene/scene2d/scene2d.hpp"
 #include "scene/scene3d/scene3d.hpp"
@@ -397,7 +398,7 @@ static void ApplyMenuJoyButtons(HIDGamepad* gamepad) {
 }
 
 void AddGamepad(int deviceIndex, int gamepadID) {
-  if (deviceIndex < 0 || deviceIndex >= SDL_NumJoysticks())
+  if (deviceIndex <= 0 || gamepadID < 0)
     return;
   HIDGamepad* gamepad = new HIDGamepad(deviceIndex, gamepadID);
   controllers.push_back(gamepad);
@@ -425,19 +426,14 @@ static std::vector<HIDGamepad*> retiredGamepads;
 static std::mutex removedControllersMutex;
 static std::vector<int> removedControllerIndices;
 
-// Device index of an SDL virtual joystick used by smoke tests, or -1.
-static int smokeVirtualGamepadIndex = -1;
+static SDL_JoystickID smokeVirtualGamepadId = 0;
 
 bool DetachSmokeVirtualGamepad() {
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-  if (smokeVirtualGamepadIndex < 0)
+  if (smokeVirtualGamepadId == 0)
     return false;
-  const bool detached = SDL_JoystickDetachVirtual(smokeVirtualGamepadIndex) == 0;
-  smokeVirtualGamepadIndex = -1;
+  const bool detached = SDL_DetachVirtualJoystick(smokeVirtualGamepadId);
+  smokeVirtualGamepadId = 0;
   return detached;
-#else
-  return false;
-#endif
 }
 
 std::vector<int> TakeRemovedControllerIndices() {
@@ -733,14 +729,15 @@ int main(int argc, const char** argv) {
   // handling run against a real HIDGamepad without hardware. It arrives
   // through the normal device-added event, like a pad connected at runtime.
   if (config->GetBool("menu_smoke_virtual_gamepad", false)) {
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-    smokeVirtualGamepadIndex =
-        SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, 6, 15, 1);
+    SDL_VirtualJoystickDesc desc{};
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = 6;
+    desc.nbuttons = 15;
+    desc.nhats = 1;
+    smokeVirtualGamepadId = SDL_AttachVirtualJoystick(&desc);
     printf("[menu-smoke] Virtual gamepad attached: %s\n",
-           smokeVirtualGamepadIndex >= 0 ? "yes" : SDL_GetError());
-#else
-    printf("[menu-smoke] Virtual gamepad attached: unsupported SDL version\n");
-#endif
+           smokeVirtualGamepadId != 0 ? "yes" : SDL_GetError());
   }
 
   gameSequence = std::shared_ptr<TaskSequence>(new TaskSequence("game", timeStep_ms, false));
@@ -814,6 +811,7 @@ int main(int argc, const char** argv) {
   }
   controllers.clear();
 
+  pes13::ClearSurfaceCache();
   TTF_CloseFont(defaultFont);         // todo: better timed closefont?
   TTF_CloseFont(defaultOutlineFont);  // todo: better timed closefont?
 

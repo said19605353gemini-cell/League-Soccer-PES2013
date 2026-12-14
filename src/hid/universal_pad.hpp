@@ -1,7 +1,7 @@
 #ifndef _HPP_HID_UNIVERSAL_PAD
 #define _HPP_HID_UNIVERSAL_PAD
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cctype>
@@ -40,12 +40,12 @@ inline bool NameIndicatesDirectInputPad(const char* name) {
 }
 
 // Resolves universal physical raw button/axis bindings for any connected gamepad.
-// 1) Queries SDL_GameController mappings when recognized (Xbox, DualShock, DualSense, Switch, etc.).
-// 2) Falls back cleanly to standard XInput (6 axes) or standard DirectInput USB gamepad defaults.
-inline void ResolveUniversalGamepadRawDefaults(int deviceIndex, const char* deviceName,
+// Uses SDL3 Joystick/Gamepad instance ID.
+inline void ResolveUniversalGamepadRawDefaults(int instanceIdInt, const char* deviceName,
                                                int numAxes, int numButtons,
                                                int outRaw[e_ControllerButton_Size],
                                                bool forceDirectInput = false) {
+  const SDL_JoystickID joyId = static_cast<SDL_JoystickID>(instanceIdInt);
   const int xinputDefaults[e_ControllerButton_Size] = {
       stickinput::EncodeAxisBinding(1, -1),  // Up (Y-)
       stickinput::EncodeAxisBinding(0, 1),   // Right (X+)
@@ -80,13 +80,13 @@ inline void ResolveUniversalGamepadRawDefaults(int deviceIndex, const char* devi
       9                                      // Start
   };
 
-  if ((numAxes <= 0 || numButtons <= 0) && deviceIndex >= 0) {
-    if (SDL_Joystick* tmpJoy = SDL_JoystickOpen(deviceIndex)) {
+  if ((numAxes <= 0 || numButtons <= 0) && joyId != 0) {
+    if (SDL_Joystick* tmpJoy = SDL_OpenJoystick(joyId)) {
       if (numAxes <= 0)
-        numAxes = SDL_JoystickNumAxes(tmpJoy);
+        numAxes = SDL_GetNumJoystickAxes(tmpJoy);
       if (numButtons <= 0)
-        numButtons = SDL_JoystickNumButtons(tmpJoy);
-      SDL_JoystickClose(tmpJoy);
+        numButtons = SDL_GetNumJoystickButtons(tmpJoy);
+      SDL_CloseJoystick(tmpJoy);
     }
   }
 
@@ -100,49 +100,95 @@ inline void ResolveUniversalGamepadRawDefaults(int deviceIndex, const char* devi
     outRaw[i] = base[i];
   }
 
-  if (forceDirectInput || deviceIndex < 0 || !SDL_IsGameController(deviceIndex)) {
+  if (forceDirectInput || joyId == 0 || !SDL_IsGamepad(joyId)) {
     return;
   }
 
-  SDL_GameController* gc = SDL_GameControllerOpen(deviceIndex);
-  if (!gc) {
+  SDL_Gamepad* gp = SDL_OpenGamepad(joyId);
+  if (!gp) {
     return;
   }
 
-  auto mapAxis = [&](SDL_GameControllerAxis gcAxis, int sign, int slot) {
-    SDL_GameControllerButtonBind bind = SDL_GameControllerGetBindForAxis(gc, gcAxis);
-    if (bind.bindType == SDL_CONTROLLER_BINDTYPE_AXIS && bind.value.axis >= 0 &&
-        bind.value.axis < kMaxPadAxes) {
-      outRaw[slot] = stickinput::EncodeAxisBinding(bind.value.axis, sign);
-    }
-  };
-  auto mapBtn = [&](SDL_GameControllerButton gcBtn, int slot) {
-    SDL_GameControllerButtonBind bind = SDL_GameControllerGetBindForButton(gc, gcBtn);
-    if (bind.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && bind.value.button >= 0 &&
-        bind.value.button < kMaxPadButtons) {
-      outRaw[slot] = bind.value.button;
-    } else if (bind.bindType == SDL_CONTROLLER_BINDTYPE_AXIS && bind.value.axis >= 0 &&
-               bind.value.axis < kMaxPadAxes) {
-      outRaw[slot] = stickinput::EncodeAxisBinding(bind.value.axis, 1);
-    }
-  };
+  int bindCount = 0;
+  SDL_GamepadBinding** bindings = SDL_GetGamepadBindings(gp, &bindCount);
+  if (bindings) {
+    auto applySlot = [&](const SDL_GamepadBinding* b, int raw) {
+      if (b->output_type == SDL_GAMEPAD_BINDTYPE_AXIS) {
+        switch (b->output.axis.axis) {
+          case SDL_GAMEPAD_AXIS_LEFTY:
+            if (b->input_type == SDL_GAMEPAD_BINDTYPE_AXIS) {
+              const int ax = b->input.axis.axis;
+              if (ax >= 0 && ax < kMaxPadAxes) {
+                outRaw[e_ControllerButton_Up] = stickinput::EncodeAxisBinding(ax, -1);
+                outRaw[e_ControllerButton_Down] = stickinput::EncodeAxisBinding(ax, 1);
+              }
+            }
+            break;
+          case SDL_GAMEPAD_AXIS_LEFTX:
+            if (b->input_type == SDL_GAMEPAD_BINDTYPE_AXIS) {
+              const int ax = b->input.axis.axis;
+              if (ax >= 0 && ax < kMaxPadAxes) {
+                outRaw[e_ControllerButton_Left] = stickinput::EncodeAxisBinding(ax, -1);
+                outRaw[e_ControllerButton_Right] = stickinput::EncodeAxisBinding(ax, 1);
+              }
+            }
+            break;
+          case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
+            outRaw[e_ControllerButton_L2] = raw;
+            break;
+          case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
+            outRaw[e_ControllerButton_R2] = raw;
+            break;
+          default:
+            break;
+        }
+      } else if (b->output_type == SDL_GAMEPAD_BINDTYPE_BUTTON) {
+        switch (b->output.button) {
+          case SDL_GAMEPAD_BUTTON_NORTH:
+            outRaw[e_ControllerButton_Y] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_EAST:
+            outRaw[e_ControllerButton_B] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_SOUTH:
+            outRaw[e_ControllerButton_A] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_WEST:
+            outRaw[e_ControllerButton_X] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+            outRaw[e_ControllerButton_L1] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+            outRaw[e_ControllerButton_R1] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_BACK:
+            outRaw[e_ControllerButton_Select] = raw;
+            break;
+          case SDL_GAMEPAD_BUTTON_START:
+            outRaw[e_ControllerButton_Start] = raw;
+            break;
+          default:
+            break;
+        }
+      }
+    };
 
-  mapAxis(SDL_CONTROLLER_AXIS_LEFTY, -1, e_ControllerButton_Up);
-  mapAxis(SDL_CONTROLLER_AXIS_LEFTX, 1, e_ControllerButton_Right);
-  mapAxis(SDL_CONTROLLER_AXIS_LEFTY, 1, e_ControllerButton_Down);
-  mapAxis(SDL_CONTROLLER_AXIS_LEFTX, -1, e_ControllerButton_Left);
-  mapBtn(SDL_CONTROLLER_BUTTON_Y, e_ControllerButton_Y);
-  mapBtn(SDL_CONTROLLER_BUTTON_B, e_ControllerButton_B);
-  mapBtn(SDL_CONTROLLER_BUTTON_A, e_ControllerButton_A);
-  mapBtn(SDL_CONTROLLER_BUTTON_X, e_ControllerButton_X);
-  mapBtn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, e_ControllerButton_L1);
-  mapAxis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1, e_ControllerButton_L2);
-  mapBtn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, e_ControllerButton_R1);
-  mapAxis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1, e_ControllerButton_R2);
-  mapBtn(SDL_CONTROLLER_BUTTON_BACK, e_ControllerButton_Select);
-  mapBtn(SDL_CONTROLLER_BUTTON_START, e_ControllerButton_Start);
+    for (int i = 0; i < bindCount; ++i) {
+      const SDL_GamepadBinding* b = bindings[i];
+      if (!b) continue;
+      if (b->input_type == SDL_GAMEPAD_BINDTYPE_BUTTON && b->input.button >= 0 &&
+          b->input.button < kMaxPadButtons) {
+        applySlot(b, b->input.button);
+      } else if (b->input_type == SDL_GAMEPAD_BINDTYPE_AXIS && b->input.axis.axis >= 0 &&
+                 b->input.axis.axis < kMaxPadAxes) {
+        applySlot(b, stickinput::EncodeAxisBinding(b->input.axis.axis, 1));
+      }
+    }
+    SDL_free(bindings);
+  }
 
-  SDL_GameControllerClose(gc);
+  SDL_CloseGamepad(gp);
 }
 
 }  // namespace universalpad

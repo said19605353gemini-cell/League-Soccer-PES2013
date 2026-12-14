@@ -1325,7 +1325,7 @@ bool MainMenuPage::GoImportDB() {
 }
 
 void MainMenuPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  if (event->GetKeyOnce(SDLK_m)) {
+  if (event->GetKeyOnce(SDLK_M)) {
     windowManager->PlayClickSound();
     if (GetGameTask() && GetGameTask()->GetMenuScene())
       GetGameTask()->GetMenuScene()->NextTrack();

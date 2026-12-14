@@ -1652,7 +1652,7 @@ void Match::Process() {
   }
 
   if (IsAcademyMode()) {
-    const bool rNow = UserEventManager::GetInstance().GetKeyboardState(SDLK_r);
+    const bool rNow = UserEventManager::GetInstance().GetKeyboardState(SDLK_R);
     if (rNow && !academyPrevResetKey) {
       ResetAcademyScenario();
     }

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include <SDL2/SDL_image.h>
+#include <SDL3/SDL.h>
 
 #include "../gamedefines.hpp"
 #include "../main.hpp"
@@ -733,8 +733,8 @@ bool Team::GetShirtColour(int num, kitclash::Colour& colour) const {
   SDL_Surface* loaded = LoadAnyImageSurface(filename);
   if (!loaded)
     return false;
-  SDL_Surface* image = SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0);
-  SDL_FreeSurface(loaded);
+  SDL_Surface* image = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+  SDL_DestroySurface(loaded);
   if (!image)
     return false;
 
@@ -756,7 +756,7 @@ bool Team::GetShirtColour(int num, kitclash::Colour& colour) const {
     }
   }
   SDL_UnlockSurface(image);
-  SDL_FreeSurface(image);
+  SDL_DestroySurface(image);
   if (count == 0)
     return false;
   colour = {static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count),

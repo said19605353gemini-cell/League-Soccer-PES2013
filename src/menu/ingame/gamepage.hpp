@@ -1,7 +1,7 @@
 #ifndef _HPP_MENU_GAME
 #define _HPP_MENU_GAME
 
-#include <boost/signals2.hpp>
+#include "defines.hpp"
 
 #include "utils/gui2/page.hpp"
 #include "utils/gui2/widgets/caption.hpp"

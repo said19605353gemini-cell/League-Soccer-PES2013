@@ -24,13 +24,14 @@ const int kXboxLeftTriggerBinding = stickinput::EncodeAxisBinding(4, 1);
 HIDGamepad::HIDGamepad(int deviceIndex, int gamepadID)
     : deviceIndex(deviceIndex), gamepadID(gamepadID) {
   deviceType = e_HIDeviceType_Gamepad;
-  const char* joyName = SDL_JoystickNameForIndex(deviceIndex);
+  const SDL_JoystickID joyId = static_cast<SDL_JoystickID>(deviceIndex);
+  const char* joyName = SDL_GetJoystickNameForID(joyId);
   displayName = joyName ? joyName : "Gamepad";
 
   // Key saved settings by the device's GUID, not its connection order. Two
   // identical pads get "-2", "-3"... in the order they are connected.
   char guidText[33] = {0};
-  SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(deviceIndex), guidText, sizeof(guidText));
+  SDL_GUIDToString(SDL_GetJoystickGUIDForID(joyId), guidText, sizeof(guidText));
   for (int duplicate = 0;; duplicate++) {
     identifier = deviceidentity::GamepadIdentifier(guidText, duplicate);
     bool taken = false;

@@ -11,20 +11,14 @@
 
 #include "opengl_renderer3d.hpp"
 
-#ifdef __APPLE__
-#define GL_SILENCE_DEPRECATION
-#include <OpenGL/gl3.h>
-#include <OpenGL/gl3ext.h>
-#else
-#include <SDL2/SDL_opengl.h>
-#endif
+#include <glad/glad.h>
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <vector>
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include "../resources/texture.hpp"
 #include "base/geometry/aabb.hpp"
@@ -32,6 +26,7 @@
 #include "base/log.hpp"
 #include "base/math/bluntmath.hpp"
 #include "base/sdl_surface.hpp"
+#include "base/stb_image_sdl.hpp"
 #include "base/utils.hpp"
 #include "loaders/ktx2loader.hpp"
 
@@ -82,10 +77,10 @@ SDL_Surface* CreateFallbackNoiseSurface() {
   }
 
   SDL_LockSurface(surface);
-  sdl_putpixel(surface, 0, 0, SDL_MapRGB(surface->format, 96, 96, 96));
-  sdl_putpixel(surface, 1, 0, SDL_MapRGB(surface->format, 160, 160, 160));
-  sdl_putpixel(surface, 0, 1, SDL_MapRGB(surface->format, 192, 192, 192));
-  sdl_putpixel(surface, 1, 1, SDL_MapRGB(surface->format, 128, 128, 128));
+  sdl_putpixel(surface, 0, 0, SDL_MapSurfaceRGB(surface, 96, 96, 96));
+  sdl_putpixel(surface, 1, 0, SDL_MapSurfaceRGB(surface, 160, 160, 160));
+  sdl_putpixel(surface, 0, 1, SDL_MapSurfaceRGB(surface, 192, 192, 192));
+  sdl_putpixel(surface, 1, 1, SDL_MapSurfaceRGB(surface, 128, 128, 128));
   SDL_UnlockSurface(surface);
 
   return surface;
@@ -129,7 +124,7 @@ void OpenGLRenderer3D::CaptureFrame() {
   lastCaptureTime = now;
 
   int width = 0, height = 0;
-  SDL_GL_GetDrawableSize(window, &width, &height);
+  SDL_GetWindowSizeInPixels(window, &width, &height);
   if (width <= 0 || height <= 0)
     return;
   std::error_code error;
@@ -139,8 +134,7 @@ void OpenGLRenderer3D::CaptureFrame() {
     captureDirectory.clear();
     return;
   }
-  SDL_Surface* surface =
-      SDL_CreateRGBSurfaceWithFormat(0, width, height, 24, SDL_PIXELFORMAT_RGB24);
+  SDL_Surface* surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGB24);
   if (!surface) {
     Log(e_Warning, "OpenGLRenderer3D", "CaptureFrame", SDL_GetError());
     captureDirectory.clear();
@@ -170,13 +164,13 @@ void OpenGLRenderer3D::CaptureFrame() {
   const std::string filename =
       (std::filesystem::path(captureDirectory) / ("frame-" + int_to_str(captureCount++) + ".png"))
           .string();
-  if (IMG_SavePNG(surface, filename.c_str()) != 0) {
-    Log(e_Warning, "OpenGLRenderer3D", "CaptureFrame", IMG_GetError());
+  if (!SaveSurfacePngSTB(surface, filename)) {
+    Log(e_Warning, "OpenGLRenderer3D", "CaptureFrame", GetStbImageError());
     captureDirectory.clear();
   } else {
     Log(e_Notice, "OpenGLRenderer3D", "CaptureFrame", filename);
   }
-  SDL_FreeSurface(surface);
+  SDL_DestroySurface(surface);
 }
 
 void OpenGLRenderer3D::SetMatrix(const std::string& shaderUniformName, const Matrix4& matrix) {
@@ -641,11 +635,9 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
   SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
 #endif
 #ifdef WIN32
-  // Windows: allow SDL window creation from a non-main thread and handle DPI correctly
-  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
   SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 #endif
-  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
+  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
 
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -674,10 +666,11 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
 
   // #endif
 
-  window = SDL_CreateWindow("League Soccer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width,
-                            height,
-                            SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_SHOWN |
-                                (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+  SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen) {
+    winFlags |= SDL_WINDOW_FULLSCREEN;
+  }
+  window = SDL_CreateWindow("League Soccer", width, height, winFlags);
   if (!window) {
     Log(e_FatalError, "OpenGLRenderer3D", "CreateContext",
         "Failed to create SDL window: " + std::string(SDL_GetError()));
@@ -695,13 +688,20 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
     return false;
   }
 
-#ifdef __APPLE__
   SDL_GL_MakeCurrent(window, context);
-#endif
+
+  if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+    Log(e_FatalError, "OpenGLRenderer3D", "CreateContext", "Failed to initialize GLAD OpenGL loader");
+    SDL_GL_DestroyContext(context);
+    context = nullptr;
+    SDL_DestroyWindow(window);
+    window = nullptr;
+    return false;
+  }
 
   int drawable_w = width;
   int drawable_h = height;
-  SDL_GL_GetDrawableSize(window, &drawable_w, &drawable_h);
+  SDL_GetWindowSizeInPixels(window, &drawable_w, &drawable_h);
   if (drawable_w != width || drawable_h != height) {
     Log(e_Notice, "OpenGLRenderer3D", "CreateContext",
         "HiDPI display detected: logical " + std::to_string(width) + "x" + std::to_string(height) +
@@ -710,34 +710,39 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
     this->context_height = drawable_h;
   }
 
-  //    *reinterpret_cast<void**>(&(mapping.func)) =
-  //    SDL_GL_GetProcAddress(#func); *reinterpret_cast<void**>(&(mapping.func))
-  //    = (void*) func;
 #define SDL_PROC(ret, func, params)                                               \
   do {                                                                            \
-    *reinterpret_cast<void**>(&(mapping.func)) = SDL_GL_GetProcAddress(#func);    \
+    mapping.func = ::func;                                                        \
+    if (!mapping.func) {                                                          \
+      *reinterpret_cast<void**>(&(mapping.func)) =                                \
+          reinterpret_cast<void*>(SDL_GL_GetProcAddress(#func));                  \
+    }                                                                             \
     if (!mapping.func) {                                                          \
       Log(e_FatalError, "OpenGLRenderer3D", "CreateContext",                      \
           "Couldn't load GL function " #func ": " + std::string(SDL_GetError())); \
-      SDL_GL_DeleteContext(context);                                              \
+      SDL_GL_DestroyContext(context);                                             \
       context = nullptr;                                                          \
       SDL_DestroyWindow(window);                                                  \
       window = nullptr;                                                           \
       return false;                                                               \
     }                                                                             \
   } while (0);
-#define SDL_PROC_OPTIONAL(ret, func, params) \
-  *reinterpret_cast<void**>(&(mapping.func)) = SDL_GL_GetProcAddress(#func);
+#define SDL_PROC_OPTIONAL(ret, func, params)                                      \
+  mapping.func = ::func;                                                          \
+  if (!mapping.func) {                                                            \
+    *reinterpret_cast<void**>(&(mapping.func)) =                                  \
+        reinterpret_cast<void*>(SDL_GL_GetProcAddress(#func));                    \
+  }
 #include "sdl_glfuncs.h"
 #undef SDL_PROC_OPTIONAL
 #undef SDL_PROC
   if (!mapping.glDrawArraysInstanced) {
     *reinterpret_cast<void**>(&(mapping.glDrawArraysInstanced)) =
-        SDL_GL_GetProcAddress("glDrawArraysInstancedARB");
+        reinterpret_cast<void*>(SDL_GL_GetProcAddress("glDrawArraysInstancedARB"));
   }
   if (!mapping.glVertexAttribDivisor) {
     *reinterpret_cast<void**>(&(mapping.glVertexAttribDivisor)) =
-        SDL_GL_GetProcAddress("glVertexAttribDivisorARB");
+        reinterpret_cast<void*>(SDL_GL_GetProcAddress("glVertexAttribDivisorARB"));
   }
 
   std::string glVersionString = (char*)mapping.glGetString(GL_VERSION);
@@ -804,29 +809,22 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
 #endif
 
 #ifdef WIN32
-  int swapIntervalResult = -1;
   if (vsync) {
-    swapIntervalResult = SDL_GL_SetSwapInterval(-1);
-    if (swapIntervalResult != 0)
-      swapIntervalResult = SDL_GL_SetSwapInterval(1);
+    if (!SDL_GL_SetSwapInterval(-1))
+      SDL_GL_SetSwapInterval(1);
   } else {
-    swapIntervalResult = SDL_GL_SetSwapInterval(0);
+    SDL_GL_SetSwapInterval(0);
   }
-  (void)swapIntervalResult;
 #endif
 
 #ifdef __linux__
   // VK TODO: investigate it
-  bool success = false;  // glXSwapIntervalSGI(-1); // anti-tear blah
-  // if (!success) mapping.glXSwapIntervalSGI(1);
-  // if (!success) printf("ANTI TEAR NOT SUPPORTED\n\n\n\n\n");
+  bool success = false;
 #endif
 
-  // SDL_ShowCursor(SDL_DISABLE); // todo: make customizable
-  // SDL_WarpMouse(1280 * 3, 1024);
   largest_supported_anisotropy = 1.0f;
   anisotropySupported = (glVersion[0] > 4 || (glVersion[0] == 4 && glVersion[1] >= 6) ||
-                         SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic") == SDL_TRUE);
+                         SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic"));
   if (anisotropySupported) {
     const GLenum maxAnisoEnum =
         (glVersion[0] > 4 || (glVersion[0] == 4 && glVersion[1] >= 6))
@@ -876,7 +874,7 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
   if (!noise) {
     Log(e_FatalError, "OpenGLRenderer3D", "CreateContext",
         "Unable to create the post-process noise texture");
-    SDL_GL_DeleteContext(context);
+    SDL_GL_DestroyContext(context);
     context = nullptr;
     SDL_DestroyWindow(window);
     window = nullptr;
@@ -886,7 +884,7 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
   noiseTexID = CreateTexture(e_InternalPixelFormat_RGB8, e_PixelFormat_RGB, noise->w, noise->h,
                              false, true, false, false, false);
   UpdateTexture(noiseTexID, noise, false, false);
-  SDL_FreeSurface(noise);
+  SDL_DestroySurface(noise);
 
   // create buffers for overlay and simple quad rendering to use shaders instead of fixed pipeline
   InitializeOverlayAndQuadBuffers();
@@ -924,7 +922,7 @@ void OpenGLRenderer3D::Exit() {
   CleanupCrowdBuffers();
 
   if (context) {
-    SDL_GL_DeleteContext(context);
+    SDL_GL_DestroyContext(context);
     context = nullptr;
   }
   if (window) {
@@ -2988,14 +2986,6 @@ void OpenGLRenderer3D::operator()() {
 
   SDL_Init(SDL_INIT_VIDEO);
 
-  int flags = IMG_INIT_JPG | IMG_INIT_PNG;
-  int inited = IMG_Init(flags);
-
-  if ((inited & flags) != flags) {
-    printf("IMG_Init: Failed to init required jpg and png support!\n");
-    printf("IMG_Init: %s\n", IMG_GetError());
-  }
-
   // Explicitly show and bring the window to front now that the render thread is running
   if (window) {
     SDL_ShowWindow(window);
@@ -3009,24 +2999,19 @@ void OpenGLRenderer3D::operator()() {
     // process messages
 
     while (SDL_PollEvent(&event)) {
-      // context losing/gaining focus
-      if (event.type == SDL_WINDOWEVENT) {
-        if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-          contextIsActive = false;
-          // Releases that happen while unfocused are never delivered; drop
-          // held keys/buttons so nothing stays "pressed" after Alt-Tab.
-          UserEventManager::GetInstance().ReleaseAllInputs();
-        } else if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-          contextIsActive = true;
-        }
+      if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        contextIsActive = false;
+        UserEventManager::GetInstance().ReleaseAllInputs();
+      } else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        contextIsActive = true;
       }
 
       switch (event.type) {
-        case SDL_QUIT:
+        case SDL_EVENT_QUIT:
           EnvironmentManager::GetInstance().SignalQuit();
           break;
-        case SDL_KEYDOWN:
-          switch (event.key.keysym.sym) {
+        case SDL_EVENT_KEY_DOWN:
+          switch (event.key.key) {
             case SDLK_F12:
               EnvironmentManager::GetInstance().SignalQuit();
               break;
@@ -3041,16 +3026,13 @@ void OpenGLRenderer3D::operator()() {
       // Presses only count while focused, but releases and device hot-plug
       // must always be processed or state goes stale (stuck keys, phantom pads).
       const bool alwaysForward =
-          event.type == SDL_KEYUP || event.type == SDL_JOYBUTTONUP ||
-          event.type == SDL_MOUSEBUTTONUP || event.type == SDL_JOYDEVICEADDED ||
-          event.type == SDL_JOYDEVICEREMOVED || event.type == SDL_KEYMAPCHANGED;
+          event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_JOYSTICK_BUTTON_UP ||
+          event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_JOYSTICK_ADDED ||
+          event.type == SDL_EVENT_JOYSTICK_REMOVED || event.type == SDL_EVENT_KEYMAP_CHANGED;
       if (contextIsActive || alwaysForward) {
         UserEventManager::GetInstance().InputSDLEvent(event);
       }
     }
-
-    // todo: manual joy handling? see joy init in usereventmanager
-    // SDL_JoystickUpdate();
 
     bool isMessage;
     boost::intrusive_ptr<Command> message = messageQueue.WaitForMessage(isMessage, 1);
@@ -3063,7 +3045,6 @@ void OpenGLRenderer3D::operator()() {
 
   Exit();
 
-  IMG_Quit();
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
 
   Log(e_Notice, "OpenGLRenderer3D", "operator()()", "Shutting down OpenGLRenderer3D thread");

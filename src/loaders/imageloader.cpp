@@ -1,6 +1,7 @@
 #include "imageloader.hpp"
 
 #include "base/log.hpp"
+#include "base/stb_image_sdl.hpp"
 #include "ktx2loader.hpp"
 
 namespace blunted {
@@ -16,7 +17,7 @@ void ImageLoader::Load(const std::string& filename,
   bool hasAlpha = false;
   SDL_Surface* surface = LoadAnyImageSurface(filename, true, &mips, &hasAlpha);
   if (!surface) {
-    Log(e_FatalError, "ImageLoader", "Load", "Could not load " + filename + ": " + IMG_GetError());
+    Log(e_FatalError, "ImageLoader", "Load", "Could not load " + filename + ": " + GetStbImageError());
   }
   resource->GetResource()->SetData(surface);
   if (!mips.empty()) {

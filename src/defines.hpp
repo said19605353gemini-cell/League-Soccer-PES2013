@@ -12,9 +12,6 @@
 #endif
 
 #include <algorithm>
-#include <boost/intrusive_ptr.hpp>
-#include <boost/signals2.hpp>
-#include <boost/signals2/slot.hpp>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -34,6 +31,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "base/std_compat.hpp"
 
 // MSVC's CRT provides the "safe" _s variants of some C standard library
 // functions (fopen_s, strcpy_s, ...) as part of C11 Annex K. glibc / libc++

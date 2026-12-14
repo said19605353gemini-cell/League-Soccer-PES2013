@@ -94,7 +94,7 @@ SDL_PROC(void,glDeleteFramebuffers,(  GLsizei n,    const GLuint * framebuffers)
 
 SDL_PROC(void,glBindFramebuffer,(GLenum target,    GLuint framebuffer))
 
-SDL_PROC(void,glUnmapBuffer,(GLenum target))
+SDL_PROC(GLboolean,glUnmapBuffer,(GLenum target))
 
 SDL_PROC(void,glLinkProgram,(GLuint program))
 SDL_PROC(void,glUseProgram,(GLuint program))
@@ -107,7 +107,7 @@ SDL_PROC(void,glRenderbufferStorage,(GLenum target,    GLenum internalformat,   
 SDL_PROC(void,glBindRenderbuffer,(GLenum target,    GLuint renderbuffer))
 
 SDL_PROC(void,glDrawBuffers,(GLsizei n,    const GLenum *bufs))
-SDL_PROC(void,glShaderSource,(GLuint shader,    GLsizei count,    const GLchar **string,    const GLint *length))
+SDL_PROC(void,glShaderSource,(GLuint shader,    GLsizei count,    const GLchar * const *string,    const GLint *length))
 SDL_PROC(void,glCompileShader,(GLuint shader))
 SDL_PROC(GLint,glGetUniformLocation,(GLuint program,const GLchar *name))
 SDL_PROC(void,glUniform1i,(GLint location,    GLint v0))

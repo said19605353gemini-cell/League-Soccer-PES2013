@@ -12,7 +12,7 @@
 #ifndef _HPP_GUI2_GUI2TASK
 #define _HPP_GUI2_GUI2TASK
 
-#include <SDL2/SDL_ttf.h>
+#include "base/stb_ttf.hpp"
 
 #include "menurepeat.hpp"
 #include "scene/scene2d/scene2d.hpp"

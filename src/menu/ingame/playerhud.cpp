@@ -185,7 +185,7 @@ void Gui2PlayerHUD::RenderOverheadCursorBitmap(int teamIndex, const std::string&
   }
 
   SDL_LockSurface(dst);
-  const Uint32 clearPx = SDL_MapRGBA(dst->format, 0, 0, 0, 0);
+  const Uint32 clearPx = SDL_MapSurfaceRGBA(dst, 0, 0, 0, 0);
   Uint32* px = static_cast<Uint32*>(dst->pixels);
   const int pitchWords = dst->pitch / 4;
   for (int y = 0; y < dst->h; ++y) {
@@ -213,15 +213,15 @@ void Gui2PlayerHUD::RenderOverheadCursorBitmap(int teamIndex, const std::string&
                                  {1, 0},   {-1, 1}, {0, 1},  {1, 1}};
       for (int o = 0; o < 8; ++o) {
         SDL_Rect r{tx + offsets[o][0], ty + offsets[o][1], drawW, drawH};
-        SDL_BlitScaled(outlineSurf, nullptr, dst, &r);
+        SDL_BlitSurfaceScaled(outlineSurf, nullptr, dst, &r, SDL_SCALEMODE_LINEAR);
       }
       SDL_Rect mainR{tx, ty, drawW, drawH};
-      SDL_BlitScaled(fgSurf, nullptr, dst, &mainR);
+      SDL_BlitSurfaceScaled(fgSurf, nullptr, dst, &mainR, SDL_SCALEMODE_LINEAR);
     }
     if (outlineSurf)
-      SDL_FreeSurface(outlineSurf);
+      SDL_DestroySurface(outlineSurf);
     if (fgSurf)
-      SDL_FreeSurface(fgSurf);
+      SDL_DestroySurface(fgSurf);
   }
 
   // Thin horizontal PES 2013 glowing cursor bar directly under the name
@@ -249,7 +249,7 @@ void Gui2PlayerHUD::RenderOverheadCursorBitmap(int teamIndex, const std::string&
         const Uint8 cr = (dy == 0 && xFade > 0.6f) ? static_cast<Uint8>(std::min(255, br + 95)) : br;
         const Uint8 cg = (dy == 0 && xFade > 0.6f) ? static_cast<Uint8>(std::min(255, bg + 50)) : bg;
         const Uint8 cb = (dy == 0 && xFade > 0.6f) ? static_cast<Uint8>(std::min(255, bb + 40)) : bb;
-        px[py * pitchWords + x] = SDL_MapRGBA(dst->format, cr, cg, cb, a);
+        px[py * pitchWords + x] = SDL_MapSurfaceRGBA(dst, cr, cg, cb, a);
       }
     }
   }

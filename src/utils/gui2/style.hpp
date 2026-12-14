@@ -1,7 +1,7 @@
 #ifndef _HPP_GUI2_STYLE
 #define _HPP_GUI2_STYLE
 
-#include "SDL2/SDL_ttf.h"
+#include "base/stb_ttf.hpp"
 #include "base/math/vector3.hpp"
 
 namespace blunted {

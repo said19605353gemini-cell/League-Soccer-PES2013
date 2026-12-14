@@ -3,7 +3,6 @@
 #include <cmath>
 #include <utility>
 
-#include "SDL2/SDL2_rotozoom.h"
 #include "base/log.hpp"
 
 namespace blunted {
@@ -13,15 +12,15 @@ Surface::Surface() : surface(0) {}
 Surface::~Surface() {
   ClearMipChain();
   if (surface) {
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
     surface = 0;
   }
 }
 
 Surface::Surface(const Surface& src)
     : surface(nullptr), mipChain(src.mipChain), mipChainAlpha(src.mipChainAlpha) {
-  if (src.surface && src.surface->format) {
-    this->surface = SDL_ConvertSurface(src.surface, src.surface->format, 0);
+  if (src.surface && src.surface->format != SDL_PIXELFORMAT_UNKNOWN) {
+    this->surface = SDL_ConvertSurface(src.surface, src.surface->format);
     assert(this->surface);
   }
 }
@@ -33,7 +32,7 @@ SDL_Surface* Surface::GetData() {
 void Surface::SetData(SDL_Surface* surface) {
   ClearMipChain();
   if (this->surface)
-    SDL_FreeSurface(this->surface);
+    SDL_DestroySurface(this->surface);
   this->surface = surface;
 }
 
@@ -67,10 +66,10 @@ void Surface::Resize(int x, int y) {
   if (!newSurf)
     return;
   ClearMipChain();
-  SDL_FreeSurface(this->surface);
+  SDL_DestroySurface(this->surface);
   if (buggyZoomSurface) {
-    this->surface = SDL_ConvertSurface(newSurf, newSurf->format, 0);
-    SDL_FreeSurface(newSurf);
+    this->surface = SDL_ConvertSurface(newSurf, newSurf->format);
+    SDL_DestroySurface(newSurf);
   } else {
     this->surface = newSurf;
   }

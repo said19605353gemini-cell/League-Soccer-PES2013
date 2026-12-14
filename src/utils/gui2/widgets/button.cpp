@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "SDL2/SDL2_rotozoom.h"
+#include "base/sdl_surface.hpp"
 
 namespace blunted {
 

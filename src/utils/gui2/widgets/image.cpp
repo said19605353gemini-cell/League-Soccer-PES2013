@@ -14,7 +14,7 @@
 #include <cmath>
 
 #include "../windowmanager.hpp"
-#include "SDL2/SDL2_rotozoom.h"
+#include "base/sdl_surface.hpp"
 #include "base/log.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "scene/objectfactory.hpp"
@@ -164,7 +164,7 @@ void Gui2Image::SetZoom(float zoomx, float zoomy) {
 
   targetSurfaceRes->resourceMutex.unlock();
 
-  SDL_FreeSurface(imageSurf);
+  SDL_DestroySurface(imageSurf);
 
   image->OnChange();
 }

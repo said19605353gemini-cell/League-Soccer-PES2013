@@ -83,7 +83,7 @@ boost::intrusive_ptr<Resource<Texture>> UploadMaterialSurface(
     SDL_Surface* image = surfRes ? surfRes->GetData() : nullptr;
     if (image) {
       tex->GetResource()->SetRenderer3D(renderer3D);
-      const bool alpha = SDL_ISPIXELFORMAT_ALPHA(image->format->format);
+      const bool alpha = SDL_ISPIXELFORMAT_ALPHA(image->format);
       const e_InternalPixelFormat internalFmt =
           srgb ? (alpha ? e_InternalPixelFormat_SRGBA8 : e_InternalPixelFormat_SRGB8)
                : (alpha ? e_InternalPixelFormat_RGBA8 : e_InternalPixelFormat_RGB8);

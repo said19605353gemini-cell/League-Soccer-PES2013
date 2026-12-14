@@ -34,7 +34,7 @@ UserEventManager::UserEventManager() {
   for (int j = 0; j < _JOYSTICK_MAX; j++) {
     joystick[j] = nullptr;
     gameController[j] = nullptr;
-    joystickInstanceNow[j] = -1;
+    joystickInstanceNow[j] = 0;
     for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++) {
       joyButtonPressed[j][i] = false;
     }
@@ -49,37 +49,44 @@ UserEventManager::UserEventManager() {
     }
   }
 
-  // init the joy and gamecontroller subsystems!
-  SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
+  // init the joy and gamepad subsystems!
+  SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
 
-  // Load community SDL_GameControllerDB mappings if present (zlib / permissive license)
-  int numMappings = SDL_GameControllerAddMappingsFromFile("data/gamecontrollerdb.txt");
+  // Load community gamepad mappings if present (zlib / permissive license)
+  int numMappings = SDL_AddGamepadMappingsFromFile("data/gamecontrollerdb.txt");
   if (numMappings > 0) {
     printf("[userevent] Loaded %d gamecontroller mappings from data/gamecontrollerdb.txt\n",
            numMappings);
   }
 
-  for (int i = 0; i < SDL_NumJoysticks() && i < _JOYSTICK_MAX; i++) {
-    joystick[i] = SDL_JoystickOpen(i);
-    if (SDL_IsGameController(i)) {
-      gameController[i] = SDL_GameControllerOpen(i);
+  int joyCount = 0;
+  if (SDL_JoystickID* joyIds = SDL_GetJoysticks(&joyCount)) {
+    int slot = 0;
+    for (int i = 0; i < joyCount && slot < _JOYSTICK_MAX; i++) {
+      const SDL_JoystickID joyId = joyIds[i];
+      joystick[slot] = SDL_OpenJoystick(joyId);
+      if (SDL_IsGamepad(joyId)) {
+        gameController[slot] = SDL_OpenGamepad(joyId);
+      }
+      if (joystick[slot]) {
+        joystickInstanceNow[slot] = joyId;
+        AddGamepad(static_cast<int>(joyId), slot);
+        ++slot;
+      }
     }
-    if (joystick[i]) {
-      joystickInstanceNow[i] = SDL_JoystickInstanceID(joystick[i]);
-      AddGamepad(i, i);
-    }
+    SDL_free(joyIds);
   }
-  SDL_JoystickEventState(SDL_ENABLE);
+  SDL_SetJoystickEventsEnabled(true);
 }
 
 UserEventManager::~UserEventManager() {
   for (int i = 0; i < _JOYSTICK_MAX; i++) {
     if (gameController[i]) {
-      SDL_GameControllerClose(gameController[i]);
+      SDL_CloseGamepad(gameController[i]);
       gameController[i] = nullptr;
     }
     if (joystick[i]) {
-      SDL_JoystickClose(joystick[i]);
+      SDL_CloseJoystick(joystick[i]);
       joystick[i] = nullptr;
     }
   }
@@ -89,27 +96,24 @@ void UserEventManager::Exit() {}
 
 void UserEventManager::InputSDLEvent(const SDL_Event& event) {
   switch (event.type) {
-    case SDL_JOYDEVICEADDED: {
-      if (FindJoystickSlot(SDL_JoystickGetDeviceInstanceID(event.jdevice.which)) >= 0)
+    case SDL_EVENT_JOYSTICK_ADDED: {
+      const SDL_JoystickID joyId = event.jdevice.which;
+      if (FindJoystickSlot(joyId) >= 0)
         break;
 
-      // SDL_JOYDEVICEADDED reports the *device index* for the new joystick,
-      // suitable for SDL_JoystickOpen(). Allocate the next free dense slot and
-      // remember the joystick's stable instance ID there.
-      printf("[userevent] Gamepad connected: %d\n", event.jdevice.which);
-      SDL_Joystick* joy = SDL_JoystickOpen(event.jdevice.which);
+      printf("[userevent] Gamepad connected: %u\n", static_cast<unsigned int>(joyId));
+      SDL_Joystick* joy = SDL_OpenJoystick(joyId);
       if (!joy)
         break;
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int slot = FindFreeJoystickSlot();
       if (slot < 0) {
-        SDL_JoystickClose(joy);
+        SDL_CloseJoystick(joy);
         break;
       }
       joystick[slot] = joy;
-      gameController[slot] =
-          SDL_IsGameController(event.jdevice.which) ? SDL_GameControllerOpen(event.jdevice.which) : nullptr;
-      joystickInstanceNow[slot] = SDL_JoystickInstanceID(joy);
+      gameController[slot] = SDL_IsGamepad(joyId) ? SDL_OpenGamepad(joyId) : nullptr;
+      joystickInstanceNow[slot] = joyId;
       for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++)
         joyButtonPressed[slot][i] = false;
       for (int i = 0; i < _JOYSTICK_MAXAXES; i++) {
@@ -121,74 +125,70 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       lock.unlock();
       // Constructing the HIDGamepad reloads its config, which re-enters the
       // UserEventManager (SetJoystickAxisCalibration), so add it unlocked.
-      AddGamepad(event.jdevice.which, slot);
+      AddGamepad(static_cast<int>(joyId), slot);
       break;
     }
-    case SDL_JOYDEVICEREMOVED: {
-      // SDL_JOYDEVICEREMOVED reports the *instance ID* (not a device index).
-      // Resolve it back to our dense slot, close the handle, drop it from the
-      // controller list, then pack the remaining joysticks down so the slots
-      // stay densely 0..count-1 (this is what avoids the index renumbering bug
-      // that previously left stale device indices pointing at the wrong data).
-      printf("[userevent] Gamepad disconnected: %d\n", event.jdevice.which);
+    case SDL_EVENT_JOYSTICK_REMOVED: {
+      printf("[userevent] Gamepad disconnected: %u\n",
+             static_cast<unsigned int>(event.jdevice.which));
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int slot = FindJoystickSlot(event.jdevice.which);
       if (slot < 0)
         break;
       if (gameController[slot]) {
-        SDL_GameControllerClose(gameController[slot]);
+        SDL_CloseGamepad(gameController[slot]);
         gameController[slot] = nullptr;
       }
       if (joystick[slot]) {
-        SDL_JoystickClose(joystick[slot]);
+        SDL_CloseJoystick(joystick[slot]);
         joystick[slot] = nullptr;
       }
-      joystickInstanceNow[slot] = -1;
+      joystickInstanceNow[slot] = 0;
       lock.unlock();
       RemoveGamepad(slot);
       lock.lock();
       CompactJoystickSlots(slot);
       break;
     }
-    case SDL_KEYDOWN:
+    case SDL_EVENT_KEY_DOWN:
       // OS auto-repeat must not refresh the press time: menus implement their
       // own repeat from the moment the key first went down.
       if (event.key.repeat)
         break;
       keyPressedMutex.lock();
-      keyPressed[event.key.keysym.sym].pressTime_ms =
+      keyPressed[event.key.key].pressTime_ms =
           EnvironmentManager::GetInstance().GetTime_ms();
-      lastKeyTime_ms = keyPressed[event.key.keysym.sym].pressTime_ms;
+      lastKeyTime_ms = keyPressed[event.key.key].pressTime_ms;
       keyPressedMutex.unlock();
       break;
-    case SDL_KEYMAPCHANGED:
+    case SDL_EVENT_KEYMAP_CHANGED:
       keymapGeneration++;
       break;
-    case SDL_KEYUP:
+    case SDL_EVENT_KEY_UP:
       keyPressedMutex.lock();
-      keyPressed.erase(event.key.keysym.sym);
+      keyPressed.erase(event.key.key);
       keyPressedMutex.unlock();
       break;
-    case SDL_MOUSEBUTTONDOWN:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
       mousePressedMutex.lock();
       if (event.button.button >= 0 && event.button.button < 32)
         mousePressed[event.button.button] = true;
       mousePressedMutex.unlock();
       break;
-    case SDL_MOUSEBUTTONUP:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
       mousePressedMutex.lock();
       if (event.button.button >= 0 && event.button.button < 32)
         mousePressed[event.button.button] = false;
       mousePressedMutex.unlock();
       break;
-    case SDL_JOYAXISMOTION: {
+    case SDL_EVENT_JOYSTICK_AXIS_MOTION: {
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int joyID = FindJoystickSlot(event.jaxis.which);
       if (joyID >= 0 && event.jaxis.axis < _JOYSTICK_MAXAXES)
         joyAxis[joyID][event.jaxis.axis] = event.jaxis.value;
       break;
     }
-    case SDL_JOYHATMOTION: {
+    case SDL_EVENT_JOYSTICK_HAT_MOTION: {
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int joyID = FindJoystickSlot(event.jhat.which);
       if (joyID >= 0 && event.jhat.hat == 0) {
@@ -201,14 +201,14 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       }
       break;
     }
-    case SDL_JOYBUTTONDOWN: {
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN: {
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int joyID = FindJoystickSlot(event.jbutton.which);
       if (joyID >= 0 && event.jbutton.button < _JOYSTICK_MAXBUTTONS)
         joyButtonPressed[joyID][event.jbutton.button] = true;
       break;
     }
-    case SDL_JOYBUTTONUP: {
+    case SDL_EVENT_JOYSTICK_BUTTON_UP: {
       std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
       int joyID = FindJoystickSlot(event.jbutton.which);
       if (joyID >= 0 && event.jbutton.button < _JOYSTICK_MAXBUTTONS)
@@ -228,7 +228,7 @@ int UserEventManager::FindJoystickSlot(SDL_JoystickID instance) const {
 
 int UserEventManager::FindFreeJoystickSlot() const {
   for (int s = 0; s < _JOYSTICK_MAX; s++) {
-    if (joystickInstanceNow[s] == -1)
+    if (joystickInstanceNow[s] == 0)
       return s;
   }
   return -1;
@@ -251,7 +251,7 @@ void UserEventManager::CompactJoystickSlots(int removedSlot) {
   int top = _JOYSTICK_MAX - 1;
   joystick[top] = nullptr;
   gameController[top] = nullptr;
-  joystickInstanceNow[top] = -1;
+  joystickInstanceNow[top] = 0;
   for (int i = 0; i < _JOYSTICK_MAXBUTTONS; i++)
     joyButtonPressed[top][i] = false;
   for (int i = 0; i < _JOYSTICK_MAXAXES; i++) {
@@ -271,16 +271,14 @@ bool UserEventManager::SetJoystickRumble(int joyID, float low_frequency, float h
   const float hi = std::max(0.0f, std::min(1.0f, high_frequency));
   const Uint16 lo16 = static_cast<Uint16>(lo * 65535.0f);
   const Uint16 hi16 = static_cast<Uint16>(hi * 65535.0f);
-#if SDL_VERSION_ATLEAST(2, 0, 9)
   if (gameController[joyID]) {
-    if (SDL_GameControllerRumble(gameController[joyID], lo16, hi16, duration_ms) == 0) {
+    if (SDL_RumbleGamepad(gameController[joyID], lo16, hi16, duration_ms)) {
       return true;
     }
   }
   if (joystick[joyID]) {
-    return SDL_JoystickRumble(joystick[joyID], lo16, hi16, duration_ms) == 0;
+    return SDL_RumbleJoystick(joystick[joyID], lo16, hi16, duration_ms);
   }
-#endif
   return false;
 }
 
@@ -349,7 +347,7 @@ bool UserEventManager::GetJoystickAxisInitialState(int joyID, int axisID, float*
     return false;
   std::unique_lock<std::mutex> lock(joyButtonPressedMutex);
   Sint16 initial = 0;
-  if (!joystick[joyID] || !SDL_JoystickGetAxisInitialState(joystick[joyID], axisID, &initial))
+  if (!joystick[joyID] || !SDL_GetJoystickAxisInitialState(joystick[joyID], axisID, &initial))
     return false;
   *state = initial;
   return true;
@@ -365,7 +363,7 @@ bool UserEventManager::GetMouseButtonState(int sdlButtonID) const {
 Vector3 UserEventManager::GetMouseRelativePos() const {
   Vector3 mousePos;
   mousePos.coords[2] = 0;
-  int x, y;
+  float x = 0.0f, y = 0.0f;
   SDL_GetRelativeMouseState(&x, &y);
   mousePos.coords[0] = x;
   mousePos.coords[1] = y;

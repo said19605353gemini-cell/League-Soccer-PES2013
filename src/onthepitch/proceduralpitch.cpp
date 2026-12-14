@@ -110,8 +110,8 @@ Uint32 GetPitchDiffuseColor(SDL_Surface* pitchSurf, float xCoord, float yCoord) 
   g = clamp(g * (1.0f - overlay_alpha) + overlay.coords[1] * overlay_alpha, 0.0f, 255.0f);
   b = clamp(b * (1.0f - overlay_alpha) + overlay.coords[2] * overlay_alpha, 0.0f, 255.0f);
 
-  Uint32 color = SDL_MapRGB(pitchSurf->format, static_cast<Uint8>(r), static_cast<Uint8>(g),
-                            static_cast<Uint8>(b));
+  Uint32 color = SDL_MapSurfaceRGB(pitchSurf, static_cast<Uint8>(r), static_cast<Uint8>(g),
+                                   static_cast<Uint8>(b));
   return color;
 }
 
@@ -130,8 +130,8 @@ inline Uint32 GetPitchSpecularColor(SDL_Surface* pitchSurf, float xCoord, float 
       base +
       pitchsampling::BilinearSample(perlinTex, perlX, perlY, perlinTexW, perlinTexH) * noisefac;
 
-  Uint32 color = SDL_MapRGB(pitchSurf->format, static_cast<Uint8>(noise), static_cast<Uint8>(noise),
-                            static_cast<Uint8>(noise));
+  Uint32 color = SDL_MapSurfaceRGB(pitchSurf, static_cast<Uint8>(noise), static_cast<Uint8>(noise),
+                                   static_cast<Uint8>(noise));
   return color;
 }
 
@@ -184,9 +184,9 @@ Uint32 GetPitchNormalColor(SDL_Surface* pitchSurf, float xCoord, float yCoord,
   normal.coords[1] = normal.coords[1] * 0.5f + 0.5f;
   normal.coords[2] = normal.coords[2] * 0.5f + 0.5f;
 
-  Uint32 color = SDL_MapRGB(pitchSurf->format, static_cast<Uint8>(normal.coords[0] * 255.0f),
-                            static_cast<Uint8>(normal.coords[1] * 255.0f),
-                            static_cast<Uint8>(normal.coords[2] * 255.0f));
+  Uint32 color = SDL_MapSurfaceRGB(pitchSurf, static_cast<Uint8>(normal.coords[0] * 255.0f),
+                                   static_cast<Uint8>(normal.coords[1] * 255.0f),
+                                   static_cast<Uint8>(normal.coords[2] * 255.0f));
   return color;
 }
 
@@ -206,8 +206,8 @@ void ConvertCoord(int resX, int resY, float x1, float y1, signed int offsetW, si
     y = resY - y - 1;
 }
 
-void BmpRect(SDL_PixelFormat* pixelFormat, Uint32* bitmap, int resX, int resY, float x1, float y1,
-             float x2, float y2, signed int offsetW, signed int offsetH) {
+void BmpRect(const SDL_PixelFormatDetails* pixelFormat, Uint32* bitmap, int resX, int resY,
+             float x1, float y1, float x2, float y2, signed int offsetW, signed int offsetH) {
   float rx1, ry1;
   ConvertCoord(resX, resY, x1, y1, offsetW, offsetH, rx1, ry1);
   float rx2, ry2;
@@ -227,18 +227,19 @@ void BmpRect(SDL_PixelFormat* pixelFormat, Uint32* bitmap, int resX, int resY, f
   for (int xi = int(ceil(rx1)); xi <= int(floor(rx2)); xi++) {
     for (int yi = int(ceil(ry1)); yi <= int(floor(ry2)); yi++) {
       Uint8 r, g, b;
-      SDL_GetRGB(bitmap[yi * resX + xi], pixelFormat, &r, &g, &b);
+      SDL_GetRGB(bitmap[yi * resX + xi], pixelFormat, nullptr, &r, &g, &b);
       r = static_cast<Uint8>(r * 0.5f + 100.0f);
       g = static_cast<Uint8>(g * 0.5f + 100.0f);
       b = static_cast<Uint8>(b * 0.5f + 100.0f);
-      Uint32 lineColor = SDL_MapRGB(pixelFormat, r, g, b);
+      Uint32 lineColor = SDL_MapRGB(pixelFormat, nullptr, r, g, b);
       bitmap[yi * resX + xi] = lineColor;
     }
   }
 }
 
-void BmpArc(SDL_PixelFormat* pixelFormat, Uint32* bitmap, int resX, int resY, float x1, float y1,
-            float radius, radian begin, radian end, signed int offsetW, signed int offsetH) {
+void BmpArc(const SDL_PixelFormatDetails* pixelFormat, Uint32* bitmap, int resX, int resY,
+            float x1, float y1, float radius, radian begin, radian end, signed int offsetW,
+            signed int offsetH) {
   int steps = static_cast<int>(resX * 0.03f * radius);  // hackish approximation ;)
   radian step = fabs(end - begin) / (float)steps;
   float currentRad = begin;
@@ -254,18 +255,18 @@ void BmpArc(SDL_PixelFormat* pixelFormat, Uint32* bitmap, int resX, int resY, fl
     ry = int(round(ryf));
     if (rx >= 0 && rx < resX && ry >= 0 && ry < resY) {
       Uint8 r, g, b;
-      SDL_GetRGB(bitmap[ry * resX + rx], pixelFormat, &r, &g, &b);
+      SDL_GetRGB(bitmap[ry * resX + rx], pixelFormat, nullptr, &r, &g, &b);
       r = static_cast<Uint8>(r * 0.5f + 100.0f);
       g = static_cast<Uint8>(g * 0.5f + 100.0f);
       b = static_cast<Uint8>(b * 0.5f + 100.0f);
-      Uint32 color = SDL_MapRGB(pixelFormat, r, g, b);
+      Uint32 color = SDL_MapRGB(pixelFormat, nullptr, r, g, b);
       bitmap[ry * resX + rx] = color;
     }
     currentRad += step;
   }
 }
 
-void DrawLines(SDL_PixelFormat* pixelFormat, Uint32* diffuseBitmap, int resX, int resY,
+void DrawLines(const SDL_PixelFormatDetails* pixelFormat, Uint32* diffuseBitmap, int resX, int resY,
                signed int offsetW, signed int offsetH) {
   // only draw lowerright section, other sections are mirrored through offsetW and offsetH
 
@@ -414,7 +415,7 @@ void CreateChunk(int i, int resX, int resY, int resSpecularX, int resSpecularY, 
                                                 resX, resY, false, false, true, true);
   pitchDiffuseTex->GetResource()->UpdateTexture(pitchDiffuseSurf, false, true);
   pitchDiffuseTex->resourceMutex.unlock();
-  SDL_FreeSurface(pitchDiffuseSurf);
+  SDL_DestroySurface(pitchDiffuseSurf);
 
   pitchSpecularTex->resourceMutex.lock();
   pitchSpecularTex->GetResource()->DeleteTexture();
@@ -423,7 +424,7 @@ void CreateChunk(int i, int resX, int resY, int resSpecularX, int resSpecularY, 
                                                  true);
   pitchSpecularTex->GetResource()->UpdateTexture(pitchSpecularSurf, false, true);
   pitchSpecularTex->resourceMutex.unlock();
-  SDL_FreeSurface(pitchSpecularSurf);
+  SDL_DestroySurface(pitchSpecularSurf);
 
   pitchNormalTex->resourceMutex.lock();
   pitchNormalTex->GetResource()->DeleteTexture();
@@ -431,7 +432,7 @@ void CreateChunk(int i, int resX, int resY, int resSpecularX, int resSpecularY, 
                                                resNormalX, resNormalY, false, false, true, true);
   pitchNormalTex->GetResource()->UpdateTexture(pitchNormalSurf, false, true);
   pitchNormalTex->resourceMutex.unlock();
-  SDL_FreeSurface(pitchNormalSurf);
+  SDL_DestroySurface(pitchNormalSurf);
 
   if (Verbose())
     printf("3\n");
@@ -440,7 +441,7 @@ void CreateChunk(int i, int resX, int resY, int resSpecularX, int resSpecularY, 
 void GeneratePitch(int resX, int resY, int resSpecularX, int resSpecularY, int resNormalX,
                    int resNormalY) {
   SDL_Surface* seamless = LoadAnyImageSurface("media/textures/pitch/seamlessgrass08.ktx2");
-  SDL_PixelFormat seamlessFormat = *seamless->format;
+  const SDL_PixelFormatDetails* seamlessFormat = SDL_GetPixelFormatDetails(seamless->format);
   seamlessTexW = seamless->w;
   seamlessTexH = seamless->h;
   seamlessTex = new Vector3[seamlessTexW * seamlessTexH];
@@ -448,14 +449,14 @@ void GeneratePitch(int resX, int resY, int resSpecularX, int resSpecularY, int r
     for (int y = 0; y < seamlessTexH; y++) {
       Uint32 pixel = sdl_getpixel(seamless, x, y);
       Uint8 r, g, b;
-      SDL_GetRGB(pixel, &seamlessFormat, &r, &g, &b);
+      SDL_GetRGB(pixel, seamlessFormat, nullptr, &r, &g, &b);
       seamlessTex[y * seamless->w + x] = Vector3(r, g, b);
     }
   }
-  SDL_FreeSurface(seamless);
+  SDL_DestroySurface(seamless);
 
   SDL_Surface* overlay = LoadAnyImageSurface("media/textures/pitch/overlay.ktx2");
-  SDL_PixelFormat overlayFormat = *overlay->format;
+  const SDL_PixelFormatDetails* overlayFormat = SDL_GetPixelFormatDetails(overlay->format);
   overlayTexW = overlay->w;
   overlayTexH = overlay->h;
   overlayTex = new Vector3[overlayTexW * overlayTexH];
@@ -464,13 +465,13 @@ void GeneratePitch(int resX, int resY, int resSpecularX, int resSpecularY, int r
     for (int y = 0; y < overlayTexH; y++) {
       Uint32 pixel = sdl_getpixel(overlay, x, y);
       Uint8 r, g, b, a;
-      SDL_GetRGBA(pixel, &overlayFormat, &r, &g, &b, &a);
+      SDL_GetRGBA(pixel, overlayFormat, nullptr, &r, &g, &b, &a);
       overlayTex[y * overlay->w + x] = Vector3(r, g, b);
       overlay_alphaTex[y * overlay->w + x] = a / 255.0f;
       // printf("alpha: %f\n", overlay_alphaTex[y * overlay->w + x]);
     }
   }
-  SDL_FreeSurface(overlay);
+  SDL_DestroySurface(overlay);
 
   float scale = 0.06f;
 

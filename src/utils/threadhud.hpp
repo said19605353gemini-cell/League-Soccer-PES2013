@@ -1,7 +1,7 @@
 #ifndef _HPP_UTILS_THREADHUD
 #define _HPP_UTILS_THREADHUD
 
-#include <SDL2/SDL_ttf.h>
+#include "base/stb_ttf.hpp"
 
 #include "managers/resourcemanager.hpp"
 #include "scene/objects/image2d.hpp"

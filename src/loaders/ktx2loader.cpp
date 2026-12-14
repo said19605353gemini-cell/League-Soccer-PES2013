@@ -1,6 +1,5 @@
 #include "ktx2loader.hpp"
 
-#include <SDL2/SDL_image.h>
 #include <zlib.h>
 
 #include <algorithm>
@@ -11,6 +10,7 @@
 #include <fstream>
 
 #include "base/log.hpp"
+#include "base/stb_image_sdl.hpp"
 
 namespace blunted {
 
@@ -209,10 +209,9 @@ bool LoadKtx2File(const std::string& filename, bool includeMipChain, SDL_Surface
     return false;
   }
 
-  const Uint32 sdlFmt = hasAlpha ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGB24;
+  const SDL_PixelFormat sdlFmt = hasAlpha ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGB24;
   SDL_Surface* surf =
-      SDL_CreateRGBSurfaceWithFormat(0, static_cast<int>(pixelWidth), static_cast<int>(pixelHeight),
-                                     hasAlpha ? 32 : 24, sdlFmt);
+      SDL_CreateSurface(static_cast<int>(pixelWidth), static_cast<int>(pixelHeight), sdlFmt);
   if (!surf)
     return false;
 
@@ -240,7 +239,7 @@ bool LoadKtx2File(const std::string& filename, bool includeMipChain, SDL_Surface
       mip.height = mh;
       if (!DecodeMipPayload(bytes, off, blen, ulen, superScheme, expected, mip.pixels)) {
         outMipChain->clear();
-        SDL_FreeSurface(surf);
+        SDL_DestroySurface(surf);
         return false;
       }
       outMipChain->push_back(std::move(mip));
@@ -266,9 +265,7 @@ SDL_Surface* LoadAnyImageSurface(const std::string& filename, bool includeMipCha
       return surf;
   }
 
-  SDL_Surface* surf = IMG_Load(resolved.c_str());
-  if (surf && outHasAlpha)
-    *outHasAlpha = SDL_ISPIXELFORMAT_ALPHA(surf->format->format);
+  SDL_Surface* surf = LoadImageSurfaceSTB(resolved, outHasAlpha);
   if (outMipChain)
     outMipChain->clear();
   return surf;

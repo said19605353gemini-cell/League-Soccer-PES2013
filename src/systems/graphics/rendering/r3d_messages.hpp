@@ -140,13 +140,13 @@ public:
     // this->source = SDL_CreateRGBSurfaceFrom(source->pixels, source->w, source->h, 0,
     // source->pitch, 0, 0, 0, 0);
     // use this hax instead. really SDL, no deep surface copy function? pfff
-    this->source = SDL_ConvertSurface(source, source->format, 0);
+    this->source = SDL_ConvertSurface(source, source->format);
     // assert(source->pixels != this->source->pixels);
   }
 
   virtual ~Renderer3DMessage_ResizeTexture() {
     if (source) {
-      SDL_FreeSurface(source);
+      SDL_DestroySurface(source);
       source = nullptr;
     }
   }
@@ -157,7 +157,7 @@ protected:
       static_cast<Renderer3D*>(caller)->ResizeTexture(textureID, source, internalPixelFormat,
                                                       pixelFormat, alpha, mipmaps);
 
-      SDL_FreeSurface(source);
+      SDL_DestroySurface(source);
       source = nullptr;
     }
 
@@ -182,13 +182,13 @@ public:
     // this->source = SDL_CreateRGBSurfaceFrom(source->pixels, source->w, source->h, 0,
     // source->pitch, 0, 0, 0, 0);
     // use this hax instead. really SDL, no deep surface copy function? pfff
-    this->source = SDL_ConvertSurface(source, source->format, 0);
+    this->source = SDL_ConvertSurface(source, source->format);
     // assert(source->pixels != this->source->pixels);
   }
 
   virtual ~Renderer3DMessage_UpdateTexture() {
     if (source) {
-      SDL_FreeSurface(source);
+      SDL_DestroySurface(source);
       source = nullptr;
     }
   }
@@ -198,7 +198,7 @@ protected:
     if (source) {
       static_cast<Renderer3D*>(caller)->UpdateTexture(textureID, source, alpha, mipmaps);
 
-      SDL_FreeSurface(this->source);
+      SDL_DestroySurface(this->source);
       this->source = nullptr;
     }
 
@@ -218,8 +218,8 @@ public:
                                           e_PixelFormat pixelFormat, bool alpha)
       : Command("r3dmsg_UploadTextureWithMips"),
         textureID(textureID),
-        source(baseImage && baseImage->format
-                   ? SDL_ConvertSurface(baseImage, baseImage->format, 0)
+        source(baseImage && baseImage->format != SDL_PIXELFORMAT_UNKNOWN
+                   ? SDL_ConvertSurface(baseImage, baseImage->format)
                    : nullptr),
         mips(std::move(mips)),
         internalPixelFormat(internalPixelFormat),
@@ -227,7 +227,7 @@ public:
         alpha(alpha) {}
   virtual ~Renderer3DMessage_UploadTextureWithMips() {
     if (source) {
-      SDL_FreeSurface(source);
+      SDL_DestroySurface(source);
       source = nullptr;
     }
   }
@@ -238,7 +238,7 @@ protected:
       static_cast<Renderer3D*>(caller)->UploadTextureWithMips(textureID, source, mips,
                                                               internalPixelFormat, pixelFormat,
                                                               alpha);
-      SDL_FreeSurface(source);
+      SDL_DestroySurface(source);
       source = nullptr;
     }
     return true;

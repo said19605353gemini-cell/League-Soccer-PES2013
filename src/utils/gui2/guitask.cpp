@@ -100,7 +100,7 @@ void Gui2Task::ProcessEvents() {
           needsWindowingEvent = true;
         } else if (pressedKey == SDLK_TAB) {
           const SDL_Keymod mods = SDL_GetModState();
-          if (mods & KMOD_SHIFT) {
+          if (mods & SDL_KMOD_SHIFT) {
             wEvent->SetTabPrev();
           } else {
             wEvent->SetTabNext();

@@ -71,7 +71,7 @@ void Texture::ResizeTexture(SDL_Surface* image, e_InternalPixelFormat internalPi
   assert(renderer3D);
   assert(textureID != -1);
 
-  bool _alpha = SDL_ISPIXELFORMAT_ALPHA(image->format->format);
+  bool _alpha = SDL_ISPIXELFORMAT_ALPHA(image->format);
   boost::intrusive_ptr<Renderer3DMessage_ResizeTexture> resizeTexture(
       new Renderer3DMessage_ResizeTexture(textureID, image, internalPixelFormat, pixelFormat,
                                           _alpha, mipmaps));
@@ -83,7 +83,7 @@ void Texture::UpdateTexture(SDL_Surface* image, bool alpha, bool mipmaps) {
   assert(renderer3D);
   assert(textureID != -1);
 
-  bool _alpha = SDL_ISPIXELFORMAT_ALPHA(image->format->format);
+  bool _alpha = SDL_ISPIXELFORMAT_ALPHA(image->format);
   boost::intrusive_ptr<Renderer3DMessage_UpdateTexture> updateTexture(
       new Renderer3DMessage_UpdateTexture(textureID, image, _alpha, mipmaps));
   renderer3D->messageQueue.PushMessage(updateTexture);
@@ -98,7 +98,7 @@ void Texture::UploadMipChain(SDL_Surface* image, const std::vector<Surface::MipL
 
   if (!image)
     return;
-  bool _alpha = alpha || SDL_ISPIXELFORMAT_ALPHA(image->format->format);
+  bool _alpha = alpha || SDL_ISPIXELFORMAT_ALPHA(image->format);
   boost::intrusive_ptr<Renderer3DMessage_UploadTextureWithMips> uploadMsg(
       new Renderer3DMessage_UploadTextureWithMips(textureID, image, mips, internalPixelFormat,
                                                   pixelFormat, _alpha));

@@ -14,10 +14,6 @@
 
 #include "interface_renderer3d.hpp"
 
-#ifdef WIN32
-#include <SDL2/SDL_syswm.h>
-#endif
-
 namespace blunted {
 
 class OpenGLRenderer3D : public Renderer3D {
@@ -220,10 +216,6 @@ protected:
   int crowdVertexCount = 0;
   int crowdInstanceCount = 0;
 };
-
-#ifdef WIN32
-static SDL_SysWMinfo wmInfo;
-#endif
 
 }  // namespace blunted
 

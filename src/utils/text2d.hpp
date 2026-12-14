@@ -3,9 +3,9 @@
 #ifndef _HPP_UTILS_TEXT2D
 #define _HPP_UTILS_TEXT2D
 // VK: TODO: Remove this deprecated class from compilation and from the project
-#include <SDL2/SDL_ttf.h>
+#include "base/stb_ttf.hpp"
 
-#include "SDL2/SDL.h"
+#include <SDL3/SDL.h>
 #include "defines.hpp"
 #include "scene/objects/image2d.hpp"
 #include "scene/scene2d/scene2d.hpp"

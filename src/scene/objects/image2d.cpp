@@ -110,12 +110,12 @@ void Image2D::PutPixel(int x, int y, const Vector3& color, int alpha) {
   SDL_LockSurface(surface);
 
   Uint32 color32;
-  if (SDL_ISPIXELFORMAT_ALPHA(surface->format->format))
-    color32 = SDL_MapRGBA(surface->format, int(floor(color.coords[0])), int(floor(color.coords[1])),
-                          int(floor(color.coords[2])), alpha);
+  if (SDL_ISPIXELFORMAT_ALPHA(surface->format))
+    color32 = SDL_MapSurfaceRGBA(surface, int(floor(color.coords[0])), int(floor(color.coords[1])),
+                                 int(floor(color.coords[2])), alpha);
   else
-    color32 = SDL_MapRGB(surface->format, int(floor(color.coords[0])), int(floor(color.coords[1])),
-                         int(floor(color.coords[2])));
+    color32 = SDL_MapSurfaceRGB(surface, int(floor(color.coords[0])), int(floor(color.coords[1])),
+                                int(floor(color.coords[2])));
 
   assert(x < surface->w && y < surface->h);
   sdl_putpixel(surface, x, y, color32);
@@ -133,7 +133,7 @@ Vector3 Image2D::GetPixel(int x, int y) const {
   SDL_Surface* surface = image->GetResource()->GetData();
   Uint32 color = sdl_getpixel(surface, x, y);
   Uint8 r, g, b;
-  SDL_GetRGB(color, surface->format, &r, &g, &b);
+  SDL_GetRGB(color, SDL_GetPixelFormatDetails(surface->format), nullptr, &r, &g, &b);
   Vector3 returnValue(r, g, b);
 
   image->resourceMutex.unlock();
@@ -166,7 +166,7 @@ void Image2D::Blur(int radius) const {
           if (x + xsub >= 0 && x + xsub < surface->w && y + ysub >= 0 && y + ysub < surface->h) {
             Uint32 color32 = sdl_getpixel(surface, x + xsub, y + ysub);
             Uint8 r, g, b;
-            SDL_GetRGB(color32, surface->format, &r, &g, &b);
+            SDL_GetRGB(color32, SDL_GetPixelFormatDetails(surface->format), nullptr, &r, &g, &b);
             color += Vector3(r, g, b);
             counter++;
           }
@@ -176,12 +176,12 @@ void Image2D::Blur(int radius) const {
       color = color / counter;
 
       Uint32 color32;
-      if (SDL_ISPIXELFORMAT_ALPHA(surface->format->format))
-        color32 = SDL_MapRGBA(surface->format, int(floor(color.coords[0])),
-                              int(floor(color.coords[1])), int(floor(color.coords[2])), 255);
+      if (SDL_ISPIXELFORMAT_ALPHA(surface->format))
+        color32 = SDL_MapSurfaceRGBA(surface, int(floor(color.coords[0])),
+                                     int(floor(color.coords[1])), int(floor(color.coords[2])), 255);
       else
-        color32 = SDL_MapRGB(surface->format, int(floor(color.coords[0])),
-                             int(floor(color.coords[1])), int(floor(color.coords[2])));
+        color32 = SDL_MapSurfaceRGB(surface, int(floor(color.coords[0])),
+                                    int(floor(color.coords[1])), int(floor(color.coords[2])));
       sdl_putpixel(target, x, y, color32);
     }
   }
@@ -202,12 +202,12 @@ void Image2D::DrawLine(const Line& line, const Vector3& color, int alpha) {
   SDL_LockSurface(surface);
 
   Uint32 color32;
-  if (SDL_ISPIXELFORMAT_ALPHA(surface->format->format))
-    color32 = SDL_MapRGBA(surface->format, int(floor(color.coords[0])), int(floor(color.coords[1])),
-                          int(floor(color.coords[2])), alpha);
+  if (SDL_ISPIXELFORMAT_ALPHA(surface->format))
+    color32 = SDL_MapSurfaceRGBA(surface, int(floor(color.coords[0])), int(floor(color.coords[1])),
+                                 int(floor(color.coords[2])), alpha);
   else
-    color32 = SDL_MapRGB(surface->format, int(floor(color.coords[0])), int(floor(color.coords[1])),
-                         int(floor(color.coords[2])));
+    color32 = SDL_MapSurfaceRGB(surface, int(floor(color.coords[0])), int(floor(color.coords[1])),
+                                int(floor(color.coords[2])));
 
   sdl_line(surface, line.GetVertex(0).coords[0], line.GetVertex(0).coords[1],
            line.GetVertex(1).coords[0], line.GetVertex(1).coords[1], color32);
@@ -246,12 +246,12 @@ void Image2D::DrawRectangle(int x, int y, int w, int h, const Vector3& color, in
   // SDL_LockSurface(surface);
 
   Uint32 color32;
-  if (SDL_ISPIXELFORMAT_ALPHA(surface->format->format))
-    color32 = SDL_MapRGBA(surface->format, int(floor(color.coords[0])), int(floor(color.coords[1])),
-                          int(floor(color.coords[2])), alpha);
+  if (SDL_ISPIXELFORMAT_ALPHA(surface->format))
+    color32 = SDL_MapSurfaceRGBA(surface, int(floor(color.coords[0])), int(floor(color.coords[1])),
+                                 int(floor(color.coords[2])), alpha);
   else
-    color32 = SDL_MapRGB(surface->format, int(floor(color.coords[0])), int(floor(color.coords[1])),
-                         int(floor(color.coords[2])));
+    color32 = SDL_MapSurfaceRGB(surface, int(floor(color.coords[0])), int(floor(color.coords[1])),
+                                int(floor(color.coords[2])));
 
   sdl_rectangle_filled(surface, x, y, w, h, color32);
 
@@ -294,16 +294,16 @@ void Image2D::DrawSimpleText(const std::string& caption, int x, int y, TTF_Font*
                              int alpha) {  // todo: alpha doesn't work properly yet
 
   SDL_Color sdlColor = {(unsigned char)(color.coords[0]), (unsigned char)(color.coords[1]),
-                        (unsigned char)(color.coords[2]), 0};
+                        (unsigned char)(color.coords[2]), 255};
   SDL_Surface* sdlText = nullptr;
   {
     std::lock_guard<std::recursive_mutex> textLock(TextRenderMutex());
     sdlText = TTF_RenderUTF8_Blended(font, caption.c_str(), sdlColor);
   }
+  if (!sdlText)
+    return;
   if (alpha != 255)
     sdl_setsurfacealpha(sdlText, alpha);
-
-  assert(sdlText);
 
   subjectMutex.lock();
   image->resourceMutex.lock();
@@ -324,7 +324,7 @@ void Image2D::DrawSimpleText(const std::string& caption, int x, int y, TTF_Font*
   image->resourceMutex.unlock();
   subjectMutex.unlock();
 
-  SDL_FreeSurface(sdlText);
+  SDL_DestroySurface(sdlText);
 }
 
 void Image2D::Poke(e_SystemType targetSystemType) {

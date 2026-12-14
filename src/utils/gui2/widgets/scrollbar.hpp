@@ -2,7 +2,7 @@
 #define _HPP_GUI2_VIEW_SCROLLBAR
 
 #include "../view.hpp"
-#include "SDL2/SDL_ttf.h"
+#include "base/stb_ttf.hpp"
 #include "scene/objects/image2d.hpp"
 
 namespace blunted {

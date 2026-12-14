@@ -1,8 +1,6 @@
 include(FetchContent)
 include(GoogleTest)
 
-find_package(SQLite3 REQUIRED)
-
 if(GAMEPLAYFOOTBALL_STATIC_CRT)
   set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
 else()
@@ -148,7 +146,6 @@ add_executable(gameplayfootball_career_tests
 
 target_include_directories(gameplayfootball_career_tests PRIVATE
   ${PROJECT_SOURCE_DIR}/src
-  ${GF_BOOST_INCLUDE_DIRS}
   ${SQLite3_INCLUDE_DIRS}
 )
 
@@ -165,12 +162,7 @@ gtest_discover_tests(gameplayfootball_career_tests
 if(TARGET blunted2)
   add_executable(gameplayfootball_audio_tests audio/wav_loader_test.cpp)
   gf_target_includes(gameplayfootball_audio_tests)
-  target_link_libraries(gameplayfootball_audio_tests PRIVATE blunted2 GTest::gtest_main)
-  if(GF_SDL2_TARGET)
-    target_link_libraries(gameplayfootball_audio_tests PRIVATE ${GF_SDL2_TARGET})
-  else()
-    target_link_libraries(gameplayfootball_audio_tests PRIVATE ${SDL2_LIBRARIES})
-  endif()
+  target_link_libraries(gameplayfootball_audio_tests PRIVATE blunted2 ${GF_SDL3_TARGET} GTest::gtest_main)
   # Share the game's runtime DLL directory on Windows.
   set_target_properties(gameplayfootball_audio_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -179,12 +171,7 @@ if(TARGET blunted2)
 
   add_executable(gameplayfootball_ui_events_tests menu/gui2_events_test.cpp)
   gf_target_includes(gameplayfootball_ui_events_tests)
-  target_link_libraries(gameplayfootball_ui_events_tests PRIVATE blunted2 GTest::gtest_main)
-  if(GF_SDL2_TARGET)
-    target_link_libraries(gameplayfootball_ui_events_tests PRIVATE ${GF_SDL2_TARGET})
-  else()
-    target_link_libraries(gameplayfootball_ui_events_tests PRIVATE ${SDL2_LIBRARIES})
-  endif()
+  target_link_libraries(gameplayfootball_ui_events_tests PRIVATE blunted2 ${GF_SDL3_TARGET} GTest::gtest_main)
   set_target_properties(gameplayfootball_ui_events_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
   gtest_discover_tests(gameplayfootball_ui_events_tests

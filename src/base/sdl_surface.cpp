@@ -1,28 +1,41 @@
 #include "sdl_surface.hpp"
 
+#include <algorithm>
+#include <cstring>
+
 #include "geometry/triangle.hpp"
 
 namespace blunted {
 
 SDL_Surface* CreateSDLSurface(int width, int height) {
-  return SDL_CreateRGBSurface(SDL_SWSURFACE | SDL_RLEACCEL, width, height, 32, r_mask, g_mask,
-                              b_mask, a_mask);
+  return SDL_CreateSurface(std::max(1, width), std::max(1, height), SDL_PIXELFORMAT_RGBA32);
+}
+
+SDL_Surface* zoomSurface(SDL_Surface* src, double zoomx, double zoomy, int smooth) {
+  if (!src || src->w <= 0 || src->h <= 0) {
+    return nullptr;
+  }
+  const int dstW = std::max(1, static_cast<int>(std::lround(static_cast<double>(src->w) * zoomx)));
+  const int dstH = std::max(1, static_cast<int>(std::lround(static_cast<double>(src->h) * zoomy)));
+  SDL_Surface* scaled =
+      SDL_ScaleSurface(src, dstW, dstH, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+  if (scaled) {
+    SDL_SetSurfaceBlendMode(scaled, SDL_BLENDMODE_BLEND);
+  }
+  return scaled;
 }
 
 void sdl_putpixel(SDL_Surface* surface, int x, int y, Uint32 pixel) {
-  int bpp = surface->format->BytesPerPixel;
-  // Here p is the address to the pixel we want to set
-  Uint8* p = (Uint8*)surface->pixels + y * surface->pitch + x * bpp;
+  const int bpp = SDL_BYTESPERPIXEL(surface->format);
+  Uint8* p = static_cast<Uint8*>(surface->pixels) + y * surface->pitch + x * bpp;
 
   switch (bpp) {
     case 1:
-      *p = pixel;
+      *p = static_cast<Uint8>(pixel);
       break;
-
     case 2:
-      *(Uint16*)p = pixel;
+      *reinterpret_cast<Uint16*>(p) = static_cast<Uint16>(pixel);
       break;
-
     case 3:
       if (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
         p[0] = (pixel >> 16) & 0xff;
@@ -34,120 +47,67 @@ void sdl_putpixel(SDL_Surface* surface, int x, int y, Uint32 pixel) {
         p[2] = (pixel >> 16) & 0xff;
       }
       break;
-
     case 4:
-      *(Uint32*)p = pixel;
+      *reinterpret_cast<Uint32*>(p) = pixel;
       break;
   }
 }
 
 Uint32 sdl_getpixel(const SDL_Surface* surface, int x, int y) {
-  int bpp = surface->format->BytesPerPixel;
-  // Here p is the address to the pixel we want to retrieve
-  Uint8* p = (Uint8*)surface->pixels + y * surface->pitch + x * bpp;
+  const int bpp = SDL_BYTESPERPIXEL(surface->format);
+  const Uint8* p = static_cast<const Uint8*>(surface->pixels) + y * surface->pitch + x * bpp;
 
   switch (bpp) {
     case 1:
       return *p;
-
     case 2:
-      return *(Uint16*)p;
-
+      return *reinterpret_cast<const Uint16*>(p);
     case 3:
       if (SDL_BYTEORDER == SDL_BIG_ENDIAN)
-        return p[0] << 16 | p[1] << 8 | p[2];
+        return (p[0] << 16) | (p[1] << 8) | p[2];
       else
-        return p[0] | p[1] << 8 | p[2] << 16;
-
+        return p[0] | (p[1] << 8) | (p[2] << 16);
     case 4:
-      return *(Uint32*)p;
-
+      return *reinterpret_cast<const Uint32*>(p);
     default:
-      return 0;  // shouldn't happen, but avoids warnings
+      return 0;
   }
 }
 
-void sdl_line(SDL_Surface*, int, int, int, int, Uint32) {
-  // VK: TODO: Use SDL2 functions or remove
-  //    sge_Line(surface, x1, y1, x2, y2, color);
-  //    sge_AALine(surface, x1, y1, x2, y2, color);
-}
+void sdl_line(SDL_Surface*, int, int, int, int, Uint32) {}
 
-void sdl_triangle_filled(SDL_Surface*, const Triangle&, Uint8, Uint8, Uint8) {
-  // uses only the x, y part of the triangle
-
-  // sge: inverse-wounded triangles won't be drawn, so draw twice, both ways round. lame fix :D
-  // VK: TODO: Replace with SDL2 calls or remove
-  //    sge_FilledTrigon(surface, int(triangle.GetVertex(0).coords[0]),
-  //    int(triangle.GetVertex(0).coords[1]),
-  //                              int(triangle.GetVertex(1).coords[0]),
-  //                              int(triangle.GetVertex(1).coords[1]),
-  //                              int(triangle.GetVertex(2).coords[0]),
-  //                              int(triangle.GetVertex(2).coords[1]), r, g, b);
-  //
-  //    sge_FilledTrigon(surface, int(triangle.GetVertex(1).coords[0]),
-  //    int(triangle.GetVertex(1).coords[1]),
-  //                              int(triangle.GetVertex(0).coords[0]),
-  //                              int(triangle.GetVertex(0).coords[1]),
-  //                              int(triangle.GetVertex(2).coords[0]),
-  //                              int(triangle.GetVertex(2).coords[1]), r, g, b);
-}
+void sdl_triangle_filled(SDL_Surface*, const Triangle&, Uint8, Uint8, Uint8) {}
 
 void sdl_rectangle_filled(SDL_Surface* surface, int x, int y, int width, int height, Uint32 color) {
-  SDL_Rect rect;
-  rect.x = x;
-  rect.y = y;
-  rect.w = width;
-  rect.h = height;
-  SDL_FillRect(surface, &rect, color);
+  SDL_Rect rect{x, y, width, height};
+  SDL_FillSurfaceRect(surface, &rect, color);
 }
 
 void sdl_alphablit(SDL_Surface* src, SDL_Rect* srcrect, SDL_Surface* dst, SDL_Rect* dstrect) {
-  // http://listas.apesol.org/pipermail/sdl-libsdl.org/2002-August/029180.html
   SDL_LockSurface(src);
   SDL_LockSurface(dst);
 
-  int x, y;
+  SDL_Rect srect = srcrect ? *srcrect : SDL_Rect{0, 0, src->w, src->h};
+  SDL_Rect drect = dstrect ? *dstrect : SDL_Rect{0, 0, dst->w, dst->h};
 
-  Uint8* pdst;
-  Uint8* psrc;
+  const int srcBpp = SDL_BYTESPERPIXEL(src->format);
+  const int dstBpp = SDL_BYTESPERPIXEL(dst->format);
+  const int maxY = std::min(srect.h, drect.h);
+  const int maxX = std::min(srect.w, drect.w);
 
-  SDL_Rect srect;
-  if (srcrect) {
-    srect = SDL_Rect(*srcrect);
-  } else {
-    srect.x = 0;
-    srect.y = 0;
-    srect.w = src->w;
-    srect.h = src->h;
-  }
+  for (int y = 0; y < maxY; y++) {
+    for (int x = 0; x < maxX; x++) {
+      const Uint8* psrc = static_cast<const Uint8*>(src->pixels) +
+                          (y + srect.y) * src->pitch + (x + srect.x) * srcBpp;
+      Uint8* pdst =
+          static_cast<Uint8*>(dst->pixels) + (y + drect.y) * dst->pitch + (x + drect.x) * dstBpp;
 
-  SDL_Rect drect;
-  if (dstrect) {
-    drect = SDL_Rect(*dstrect);
-  } else {
-    drect.x = 0;
-    drect.y = 0;
-    drect.w = dst->w;
-    drect.h = dst->h;
-  }
-
-  /* loop through all pixels */
-  for (y = 0; y < (srect.h < drect.h ? srect.h : drect.h); y++) {
-    for (x = 0; x < (srect.w < drect.w ? srect.w : drect.w); x++) {
-      psrc = (Uint8*)src->pixels + (y + srect.y) * src->pitch +
-             (x + srect.x) * src->format->BytesPerPixel;
-
-      /* copy value from source to destination */
-      pdst = (Uint8*)dst->pixels + (y + drect.y) * dst->pitch +
-             (x + drect.x) * dst->format->BytesPerPixel;
-
-      float srcOpacity = psrc[3] / 256.0f;
-      float srcBias = srcOpacity;
-      pdst[0] = static_cast<Uint8>(psrc[0] * srcBias + pdst[0] * (1.0f - srcBias));
-      pdst[1] = static_cast<Uint8>(psrc[1] * srcBias + pdst[1] * (1.0f - srcBias));
-      pdst[2] = static_cast<Uint8>(psrc[2] * srcBias + pdst[2] * (1.0f - srcBias));
-      pdst[3] = static_cast<Uint8>(psrc[3] * srcBias + pdst[3] * (1.0f - srcBias));
+      const float srcOpacity = psrc[3] / 255.0f;
+      const float inv = 1.0f - srcOpacity;
+      pdst[0] = static_cast<Uint8>(psrc[0] * srcOpacity + pdst[0] * inv);
+      pdst[1] = static_cast<Uint8>(psrc[1] * srcOpacity + pdst[1] * inv);
+      pdst[2] = static_cast<Uint8>(psrc[2] * srcOpacity + pdst[2] * inv);
+      pdst[3] = static_cast<Uint8>(psrc[3] * srcOpacity + pdst[3] * inv);
     }
   }
 
@@ -156,50 +116,46 @@ void sdl_alphablit(SDL_Surface* src, SDL_Rect* srcrect, SDL_Surface* dst, SDL_Re
 }
 
 void sdl_flipsurface(SDL_Surface* surface) {
-  // tnx Sebastian Beschke!
-  SDL_Surface* result =
-      SDL_CreateRGBSurface(surface->flags, surface->w, surface->h,
-                           surface->format->BytesPerPixel * 8, surface->format->Rmask,
-                           surface->format->Gmask, surface->format->Bmask, surface->format->Amask);
-
-  Uint8* pixels = (Uint8*)surface->pixels;
-  Uint8* rpixels = (Uint8*)result->pixels;
-  Uint32 pitch = surface->pitch;
-  Uint32 pxlength = pitch * surface->h;
-
-  for (int line = 0; line < surface->h; ++line) {
-    int pos = line * pitch;
-    memcpy(&rpixels[pos], &pixels[pxlength - pos - pitch], pitch);
+  if (!surface || surface->h <= 1) {
+    return;
+  }
+  SDL_Surface* result = SDL_CreateSurface(surface->w, surface->h, surface->format);
+  if (!result) {
+    return;
   }
 
-  memcpy(&pixels[0], &rpixels[0], pxlength);
-  SDL_FreeSurface(result);
+  Uint8* pixels = static_cast<Uint8*>(surface->pixels);
+  Uint8* rpixels = static_cast<Uint8*>(result->pixels);
+  const Uint32 pitch = static_cast<Uint32>(surface->pitch);
+  const Uint32 pxlength = pitch * static_cast<Uint32>(surface->h);
+
+  for (int line = 0; line < surface->h; ++line) {
+    const Uint32 pos = static_cast<Uint32>(line) * pitch;
+    std::memcpy(&rpixels[pos], &pixels[pxlength - pos - pitch], pitch);
+  }
+
+  std::memcpy(&pixels[0], &rpixels[0], pxlength);
+  SDL_DestroySurface(result);
 }
 
 void sdl_setsurfacealpha(SDL_Surface* surface, int alpha) {
-  // original from: Warren Schwader
-  // sdl at libsdl.org
-
-  // the surface width and height
-  int width = surface->w;
-  int height = surface->h;
-
-  // the pitch of the surface. Used to determine where the next vertical line in pixels starts
-  int pitch = surface->pitch;
-  int bpp = surface->format->BytesPerPixel;
-
-  // NOTE: since we are only modifying the alpha bytes we could simply read only that byte and then
-  // add 4 to get to the next alpha byte. That approach depends on the endianess of the alpha byte
-  // and also the 32 bit pixel depth so if those things change then this code will need changing
-  // too. but we already rely on 32 bpp
+  if (!surface) {
+    return;
+  }
+  const int width = surface->w;
+  const int height = surface->h;
+  const int pitch = surface->pitch;
+  const int bpp = SDL_BYTESPERPIXEL(surface->format);
+  if (bpp < 4) {
+    return;
+  }
 
   SDL_LockSurface(surface);
+  const float factor = std::clamp(alpha, 0, 255) / 255.0f;
   for (int h = 0; h < height; h++) {
     for (int w = 0; w < width; w++) {
-      Uint8* p = (Uint8*)surface->pixels + h * pitch + w * bpp;
-      // todo: endiannes!! *update: seems to work as is.. maybe alpha is always in index 3 and only
-      // the colors are inverted?
-      p[3] = static_cast<Uint8>(clamp((p[3] / 256.0f) * (alpha / 256.0f) * 256.0f, 0.0f, 255.0f));
+      Uint8* p = static_cast<Uint8*>(surface->pixels) + h * pitch + w * bpp;
+      p[3] = static_cast<Uint8>(std::clamp(static_cast<int>(std::lround(p[3] * factor)), 0, 255));
     }
   }
   SDL_UnlockSurface(surface);

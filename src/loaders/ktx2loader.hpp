@@ -1,7 +1,7 @@
 #ifndef _HPP_LOADERS_KTX2LOADER
 #define _HPP_LOADERS_KTX2LOADER
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include <string>
 #include <vector>

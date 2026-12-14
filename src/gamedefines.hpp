@@ -1,7 +1,7 @@
 #ifndef _HPP_GAMEDEFINES
 #define _HPP_GAMEDEFINES
 
-#include <SDL2/SDL.h>  // for key ids
+#include <SDL3/SDL.h>  // for key ids
 
 #include "base/math/vector3.hpp"
 #include "defines.hpp"
@@ -64,8 +64,8 @@ using DataSet = std::deque<int>;
 #endif
 
 const SDL_Keycode defaultKeyIDs[18] = {
-    SDLK_UP, SDLK_RIGHT, SDLK_DOWN, SDLK_LEFT, SDLK_w, SDLK_a, SDLK_s, SDLK_d,  SDLK_w,
-    SDLK_a,  SDLK_s,     SDLK_d,    SDLK_q,    SDLK_z, SDLK_e, SDLK_c, SDLK_F1, SDLK_RETURN};
+    SDLK_UP, SDLK_RIGHT, SDLK_DOWN, SDLK_LEFT, SDLK_W, SDLK_A, SDLK_S, SDLK_D,  SDLK_W,
+    SDLK_A,  SDLK_S,     SDLK_D,    SDLK_Q,    SDLK_Z, SDLK_E, SDLK_C, SDLK_F1, SDLK_RETURN};
 
 // The same defaults as physical key positions, so non-QWERTY layouts get the
 // same hand position (on AZERTY the action cluster is Z/Q/S/D, not W/A/S/D).

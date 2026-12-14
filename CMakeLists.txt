@@ -6,7 +6,7 @@ endif()
 set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
-set(VERSION_MINOR 4)
+set(VERSION_MINOR 5)
 set(VERSION_PATCH 0)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
@@ -22,7 +22,7 @@ if(MSVC AND (GAMEPLAYFOOTBALL_STATIC_CRT OR VCPKG_TARGET_TRIPLET MATCHES "static
   set(GAMEPLAYFOOTBALL_STATIC_CRT ON CACHE BOOL "Use static MSVC runtime (/MT, /MTd) on Windows." FORCE)
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -57,85 +57,6 @@ if(MSVC)
   add_compile_options(/MP /wd4005 /wd4244 /wd4267 /wd4305)
 endif()
 
-function(gf_find_boost)
-  find_package(Boost CONFIG QUIET)
-  if(Boost_FOUND)
-    return()
-  endif()
-
-  # Modern vcpkg baselines don't always generate an aggregate
-  # BoostConfig.cmake merely from installing individual boost-* ports (this
-  # project only needs Boost.Signals2, which pulls in Boost.SmartPtr /
-  # intrusive_ptr as a dependency). Their toolchain instead specially
-  # intercepts find_package(Boost ... COMPONENTS ...) calls (see the vcpkg
-  # port's own documented usage: 'find_package(Boost REQUIRED COMPONENTS
-  # signals2)') and resolves each requested component against its own
-  # vcpkg-generated config package under the hood.
-  find_package(Boost QUIET COMPONENTS signals2)
-  if(TARGET Boost::signals2)
-    if(NOT TARGET Boost::headers)
-      add_library(Boost::headers ALIAS Boost::signals2)
-    endif()
-    set(Boost_FOUND TRUE PARENT_SCOPE)
-    return()
-  endif()
-
-  # Other vcpkg baselines instead expose a standalone lower-case CMake
-  # config package per component (e.g. boost_signals2-config.cmake).
-  find_package(boost_signals2 CONFIG QUIET)
-  foreach(candidate IN ITEMS Boost::signals2 boost_signals2::boost_signals2)
-    if(TARGET ${candidate})
-      if(NOT TARGET Boost::headers)
-        add_library(Boost::headers ALIAS ${candidate})
-      endif()
-      set(Boost_FOUND TRUE PARENT_SCOPE)
-      return()
-    endif()
-  endforeach()
-
-  if(POLICY CMP0167)
-    cmake_policy(SET CMP0167 OLD)
-  endif()
-  find_package(Boost QUIET)
-  if(Boost_FOUND)
-    return()
-  endif()
-
-  # Last resort: boost::signals2 and boost::intrusive_ptr are both
-  # header-only, so if every find_package(Boost ...) attempt above failed
-  # (observed with some vcpkg baselines: CMake's own bundled classic
-  # FindBoost.cmake module doesn't recognize 'signals2' as a valid
-  # COMPONENTS entry - it has no header-only exception listed for it - and
-  # gives up even though the headers are right there on disk), just locate
-  # the headers directly. vcpkg's toolchain file adds the triplet's install
-  # prefix to CMAKE_PREFIX_PATH, but pass it as an explicit HINTS too (using
-  # the VCPKG_INSTALLED_DIR/VCPKG_TARGET_TRIPLET variables the toolchain
-  # itself defines) so this doesn't depend on that propagation working.
-  message(STATUS "gf_find_boost: fallback search - VCPKG_INSTALLED_DIR=${VCPKG_INSTALLED_DIR} "
-                 "VCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET} CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}")
-  find_path(GF_BOOST_HEADER_DIR
-    NAMES boost/signals2.hpp boost/intrusive_ptr.hpp
-    HINTS
-      "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include"
-      "${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include"
-      "/opt/homebrew/include"
-      "/usr/local/include"
-  )
-  message(STATUS "gf_find_boost: header-only fallback search result: ${GF_BOOST_HEADER_DIR}")
-  if(GF_BOOST_HEADER_DIR)
-    if(NOT TARGET Boost::headers)
-      add_library(Boost::headers INTERFACE IMPORTED GLOBAL)
-      set_target_properties(Boost::headers PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${GF_BOOST_HEADER_DIR}")
-    endif()
-    set(Boost_FOUND TRUE PARENT_SCOPE)
-    return()
-  endif()
-
-  message(FATAL_ERROR
-    "Could not find Boost. Install Boost development packages or configure with a vcpkg toolchain.")
-endfunction()
-
 function(gf_pick_target out_var)
   foreach(candidate IN LISTS ARGN)
     if(TARGET ${candidate})
@@ -146,88 +67,79 @@ function(gf_pick_target out_var)
   set(${out_var} "" PARENT_SCOPE)
 endfunction()
 
-# Prefer each SDL2 package's modern CMake config (as shipped by vcpkg and
-# newer distro packages, which provides proper imported targets), but fall
-# back to the classic FindXxx.cmake modules in CMakeModules/ (which only set
-# plain _LIBRARIES/_INCLUDE_DIRS variables) for older distro packages - e.g.
-# Ubuntu 22.04's libsdl2-image-dev/libsdl2-ttf-dev - that don't ship a CMake
-# config file at all.
-# This is a macro (not a function): the classic Find modules set plain
-# variables (e.g. SDL2_IMAGE_LIBRARIES) with a bare set(), no PARENT_SCOPE,
-# so calling find_package() from inside a function() would trap those
-# variables in the function's local scope and silently drop them (they'd
-# never reach the elseif(SDL2_IMAGE_LIBRARIES)/_INCLUDE_DIRS consumers
-# below) - a macro executes in the caller's scope instead.
-macro(gf_find_sdl2_package name)
-  find_package(${name} CONFIG QUIET)
-  if(NOT ${name}_FOUND)
-    find_package(${name} REQUIRED)
-  endif()
-endmacro()
+# Embedded single-file SQLite3 amalgamation (zero external sqlite3 package)
+add_library(gf_sqlite3 STATIC
+  "${PROJECT_SOURCE_DIR}/third_party/sqlite3/sqlite3.c"
+  "${PROJECT_SOURCE_DIR}/third_party/sqlite3/sqlite3.h"
+)
+target_include_directories(gf_sqlite3 PUBLIC "${PROJECT_SOURCE_DIR}/third_party/sqlite3")
+if(WIN32)
+  target_compile_definitions(gf_sqlite3 PRIVATE SQLITE_THREADSAFE=1)
+elseif(UNIX)
+  target_link_libraries(gf_sqlite3 PRIVATE ${CMAKE_DL_LIBS} pthread)
+endif()
+add_library(SQLite::SQLite3 ALIAS gf_sqlite3)
+set(SQLite3_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/third_party/sqlite3")
 
-# Find required libraries
+set(GF_BOOST_INCLUDE_DIRS "")
+set(GF_SDL3_TARGET "")
+set(SDL3_INCLUDE_DIR "")
+set(STB_INCLUDE_DIR "")
+set(MINIAUDIO_INCLUDE_DIR "")
+set(GLAD_INCLUDE_DIR "")
+
+# Find required modern libraries
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  gf_find_boost()
   find_package(OpenGL REQUIRED)
-  gf_find_sdl2_package(SDL2)
-  gf_find_sdl2_package(SDL2_image)
-  gf_find_sdl2_package(SDL2_ttf)
-  gf_find_sdl2_package(SDL2_gfx)
-  find_package(OpenAL CONFIG QUIET)
-  if(NOT OpenAL_FOUND)
-    find_package(OpenAL QUIET)
-  endif()
-  find_package(SQLite3 REQUIRED)
+  find_package(SDL3 CONFIG REQUIRED)
+  find_package(glad CONFIG REQUIRED)
   find_package(ZLIB REQUIRED)
-else()
-  gf_find_boost()
-endif()
+  find_package(Stb MODULE QUIET)
 
-set(GF_BOOST_INCLUDE_DIRS ${Boost_INCLUDE_DIRS})
-if(NOT GF_BOOST_INCLUDE_DIRS AND Boost_INCLUDE_DIR)
-  set(GF_BOOST_INCLUDE_DIRS ${Boost_INCLUDE_DIR})
-endif()
-if(NOT GF_BOOST_INCLUDE_DIRS)
-  if(TARGET Boost::headers)
-    get_target_property(GF_BOOST_INCLUDE_DIRS Boost::headers INTERFACE_INCLUDE_DIRECTORIES)
-  elseif(TARGET Boost::boost)
-    get_target_property(GF_BOOST_INCLUDE_DIRS Boost::boost INTERFACE_INCLUDE_DIRECTORIES)
-  endif()
-endif()
-
-if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  gf_pick_target(GF_SDL2_TARGET SDL2::SDL2 SDL2::SDL2-static)
-  gf_pick_target(GF_SDL2MAIN_TARGET SDL2::SDL2main)
-  gf_pick_target(GF_SDL2_IMAGE_TARGET SDL2_image::SDL2_image SDL2_image::SDL2_image-static)
-  gf_pick_target(GF_SDL2_TTF_TARGET SDL2_ttf::SDL2_ttf SDL2_ttf::SDL2_ttf-static)
-  gf_pick_target(GF_SDL2_GFX_TARGET SDL2_gfx::SDL2_gfx SDL2_gfx::SDL2_gfx-static)
+  gf_pick_target(GF_SDL3_TARGET SDL3::SDL3-static SDL3::SDL3)
+  gf_pick_target(GF_GLAD_TARGET glad::glad)
   gf_pick_target(GF_OPENGL_TARGET OpenGL::GL)
-  gf_pick_target(GF_OPENAL_TARGET OpenAL::OpenAL)
-  # Config packages (vcpkg) often omit the classic *_INCLUDE_DIRS variables that
-  # OBJECT libraries still consume via gf_target_includes(). Pull them from the
-  # imported targets when needed.
-  foreach(_gf_inc_pair IN ITEMS
-      "GF_SDL2_TARGET;SDL2_INCLUDE_DIR"
-      "GF_SDL2_IMAGE_TARGET;SDL2_IMAGE_INCLUDE_DIRS"
-      "GF_SDL2_TTF_TARGET;SDL2_TTF_INCLUDE_DIRS"
-      "GF_SDL2_GFX_TARGET;SDL2_GFX_INCLUDE_DIRS"
-      "GF_OPENAL_TARGET;OPENAL_INCLUDE_DIR")
-    list(GET _gf_inc_pair 0 _gf_tgt_var)
-    list(GET _gf_inc_pair 1 _gf_inc_var)
-    if(${_gf_tgt_var} AND NOT ${_gf_inc_var})
-      get_target_property(_gf_tgt_inc ${${_gf_tgt_var}} INTERFACE_INCLUDE_DIRECTORIES)
-      if(_gf_tgt_inc)
-        set(${_gf_inc_var} ${_gf_tgt_inc})
-      endif()
-      unset(_gf_tgt_inc)
-    endif()
-  endforeach()
-  if(GF_OPENAL_TARGET)
-    get_target_property(_gf_openal_defs ${GF_OPENAL_TARGET} INTERFACE_COMPILE_DEFINITIONS)
-    if(_gf_openal_defs)
-      add_compile_definitions(${_gf_openal_defs})
-    endif()
-    unset(_gf_openal_defs)
+
+  if(NOT STB_INCLUDE_DIR)
+    unset(STB_INCLUDE_DIR CACHE)
+  endif()
+  if(Stb_INCLUDE_DIR)
+    set(STB_INCLUDE_DIR "${Stb_INCLUDE_DIR}")
+  else()
+    find_path(STB_INCLUDE_DIR NAMES stb_image.h stb_truetype.h)
+  endif()
+  if(NOT SDL3_INCLUDE_DIR)
+    unset(SDL3_INCLUDE_DIR CACHE)
+  endif()
+  find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h)
+  if(NOT SDL3_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/SDL3/SDL.h")
+    set(SDL3_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+  endif()
+  if(NOT GLAD_INCLUDE_DIR)
+    unset(GLAD_INCLUDE_DIR CACHE)
+  endif()
+  find_path(GLAD_INCLUDE_DIR NAMES glad/glad.h)
+  if(NOT GLAD_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/glad/glad.h")
+    set(GLAD_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+  endif()
+  if(NOT MINIAUDIO_INCLUDE_DIR)
+    unset(MINIAUDIO_INCLUDE_DIR CACHE)
+  endif()
+  find_path(MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h)
+  if(NOT MINIAUDIO_INCLUDE_DIR AND EXISTS "${STB_INCLUDE_DIR}/miniaudio.h")
+    set(MINIAUDIO_INCLUDE_DIR "${STB_INCLUDE_DIR}")
+  endif()
+  if(NOT SDL3_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not locate SDL3/SDL.h.")
+  endif()
+  if(NOT GLAD_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not locate glad/glad.h.")
+  endif()
+  if(NOT STB_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not locate stb headers (stb_image.h / stb_truetype.h).")
+  endif()
+  if(NOT MINIAUDIO_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not locate miniaudio.h.")
   endif()
 endif()
 
@@ -239,17 +151,13 @@ function(gf_target_includes tgt)
   target_include_directories(${tgt} PRIVATE
     ${PROJECT_SOURCE_DIR}/src
     ${OPENGL_INCLUDE_DIR}
-    ${SDL2_INCLUDE_DIR}
-    ${SDL2_IMAGE_INCLUDE_DIRS}
-    ${SDL2_TTF_INCLUDE_DIRS}
-    ${SDL2_GFX_INCLUDE_DIRS}
-    ${GF_BOOST_INCLUDE_DIRS}
+    ${GLAD_INCLUDE_DIR}
+    ${SDL3_INCLUDE_DIR}
+    ${STB_INCLUDE_DIR}
+    ${MINIAUDIO_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
     ${ZLIB_INCLUDE_DIRS}
   )
-  if(OpenAL_FOUND)
-    target_include_directories(${tgt} PRIVATE ${OPENAL_INCLUDE_DIR})
-  endif()
 endfunction()
 
 add_library(gf_mathlib STATIC
@@ -258,7 +166,6 @@ add_library(gf_mathlib STATIC
   ${BASE_MATH_HEADERS})
 target_include_directories(gf_mathlib PUBLIC
   ${PROJECT_SOURCE_DIR}/src
-  ${GF_BOOST_INCLUDE_DIRS}
 )
 
 add_library(gf_ballphysicslib STATIC
@@ -318,11 +225,7 @@ if(GF_HAS_EOS_SDK)
 endif()
 
 if(GAMEPLAYFOOTBALL_BUILD_GAME)
-  if(OpenAL_FOUND)
-    add_compile_definitions(GF_USE_OPENAL=1)
-  else()
-    message(STATUS "OpenAL not found; building with NullAudioRenderer fallback")
-  endif()
+  add_compile_definitions(GF_USE_MINIAUDIO=1 SDL_MAIN_HANDLED)
 
   # Compile it as multiple OBJECT libraries (note: not compiling physics,
   # as not used by gameplayfootball)
@@ -382,8 +285,8 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   gf_target_includes(blunted2)
   target_link_libraries(blunted2 PUBLIC
     ZLIB::ZLIB
-    $<IF:$<TARGET_EXISTS:SDL2_image::SDL2_image>,SDL2_image::SDL2_image,SDL2_image::SDL2_image-static>
-    $<IF:$<TARGET_EXISTS:SDL2_gfx::SDL2_gfx>,SDL2_gfx::SDL2_gfx,$<TARGET_NAME_IF_EXISTS:SDL2_gfx::SDL2_gfx-static>>
+    ${GF_SDL3_TARGET}
+    ${GF_GLAD_TARGET}
   )
 
   add_library(leaguelib ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
@@ -404,62 +307,35 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   gf_target_includes(datalib)
 
   set(LIBRARIES gamelib hidlib menulib datalib leaguelib onlinelib blunted2
-     SQLite::SQLite3)
-  if(GF_SDL2_GFX_TARGET)
-    list(APPEND LIBRARIES ${GF_SDL2_GFX_TARGET})
-  elseif(SDL2_GFX_LIBRARIES)
-    list(APPEND LIBRARIES ${SDL2_GFX_LIBRARIES})
-  endif()
-  if(GF_SDL2MAIN_TARGET AND NOT WIN32)
-    list(APPEND LIBRARIES ${GF_SDL2MAIN_TARGET})
-  endif()
-  if(GF_SDL2_TARGET)
-    list(APPEND LIBRARIES ${GF_SDL2_TARGET})
-  elseif(SDL2_LIBRARIES)
-    list(APPEND LIBRARIES ${SDL2_LIBRARIES})
-  endif()
-  if(GF_SDL2_IMAGE_TARGET)
-    list(APPEND LIBRARIES ${GF_SDL2_IMAGE_TARGET})
-  elseif(SDL2_IMAGE_LIBRARIES)
-    list(APPEND LIBRARIES ${SDL2_IMAGE_LIBRARIES})
-  endif()
-  if(GF_SDL2_TTF_TARGET)
-    list(APPEND LIBRARIES ${GF_SDL2_TTF_TARGET})
-  elseif(SDL2_TTF_LIBRARIES)
-    list(APPEND LIBRARIES ${SDL2_TTF_LIBRARIES})
-  endif()
+     SQLite::SQLite3 ZLIB::ZLIB ${GF_SDL3_TARGET} ${GF_GLAD_TARGET})
   if(GF_OPENGL_TARGET)
     list(APPEND LIBRARIES ${GF_OPENGL_TARGET})
   elseif(OPENGL_LIBRARIES)
     list(APPEND LIBRARIES ${OPENGL_LIBRARIES})
   endif()
   if(UNIX AND NOT APPLE)
-    list(APPEND LIBRARIES dl m)
-  endif()
-  if(OpenAL_FOUND)
-    if(GF_OPENAL_TARGET)
-      list(APPEND LIBRARIES ${GF_OPENAL_TARGET})
-    elseif(OPENAL_LIBRARY)
-      list(APPEND LIBRARIES ${OPENAL_LIBRARY})
-    endif()
+    list(APPEND LIBRARIES dl m pthread)
   endif()
 
-  add_executable(gameplayfootball ${CORE_SOURCES} ${CORE_HEADERS})
+  if(WIN32)
+    add_executable(gameplayfootball WIN32 ${CORE_SOURCES} ${CORE_HEADERS})
+    if(MSVC)
+      target_link_options(gameplayfootball PRIVATE "/ENTRY:mainCRTStartup")
+    endif()
+  else()
+    add_executable(gameplayfootball ${CORE_SOURCES} ${CORE_HEADERS})
+  endif()
   target_link_libraries(gameplayfootball PRIVATE ${LIBRARIES})
   target_include_directories(gameplayfootball PRIVATE
     ${PROJECT_SOURCE_DIR}/src
     ${OPENGL_INCLUDE_DIR}
-    ${SDL2_INCLUDE_DIR}
-    ${SDL2_IMAGE_INCLUDE_DIRS}
-    ${SDL2_TTF_INCLUDE_DIRS}
-    ${SDL2_GFX_INCLUDE_DIRS}
-    ${GF_BOOST_INCLUDE_DIRS}
+    ${GLAD_INCLUDE_DIR}
+    ${SDL3_INCLUDE_DIR}
+    ${STB_INCLUDE_DIR}
+    ${MINIAUDIO_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
     ${ZLIB_INCLUDE_DIRS}
   )
-  if(OpenAL_FOUND)
-    target_include_directories(gameplayfootball PRIVATE ${OPENAL_INCLUDE_DIR})
-  endif()
   
   if(APPLE)
     set_target_properties(gameplayfootball PROPERTIES
@@ -567,7 +443,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     target_include_directories(config PRIVATE
       ${PROJECT_SOURCE_DIR}/src
       ${ZLIB_INCLUDE_DIRS}
-      ${SDL2_INCLUDE_DIR}
+      ${SDL3_INCLUDE_DIR}
     )
     target_compile_definitions(config PRIVATE
       UNICODE
@@ -577,7 +453,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     target_link_libraries(config PRIVATE
       gf_mathlib
       ZLIB::ZLIB
-      $<IF:$<BOOL:${GF_SDL2_TARGET}>,${GF_SDL2_TARGET},${SDL2_LIBRARIES}>
+      ${GF_SDL3_TARGET}
       comctl32
       msimg32
       shell32

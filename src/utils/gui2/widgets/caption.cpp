@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "../windowmanager.hpp"
-#include "SDL2/SDL2_rotozoom.h"
+#include "base/sdl_surface.hpp"
 #include "utils/textrenderlock.hpp"
 
 namespace blunted {
@@ -80,8 +80,8 @@ void Gui2Caption::Redraw() {
                              caption.c_str(), textOutlineColorSDL);
 
   if (!textSurfTmp || !textOutlineSurfTmp) {
-    SDL_FreeSurface(textSurfTmp);
-    SDL_FreeSurface(textOutlineSurfTmp);
+    SDL_DestroySurface(textSurfTmp);
+    SDL_DestroySurface(textOutlineSurfTmp);
     textWidth_percent = 0.0f;
     image->DrawRectangle(0, 0, w, h, Vector3(0, 0, 0), 0);
     image->OnChange();
@@ -102,8 +102,8 @@ void Gui2Caption::Redraw() {
   renderedTextScale = zoomy;
   SDL_Surface* textOutlineSurf = zoomSurface(textOutlineSurfTmp, zoomy, zoomy, 1);
   SDL_Surface* textSurf = zoomSurface(textSurfTmp, zoomy, zoomy, 1);
-  SDL_FreeSurface(textOutlineSurfTmp);
-  SDL_FreeSurface(textSurfTmp);
+  SDL_DestroySurface(textOutlineSurfTmp);
+  SDL_DestroySurface(textSurfTmp);
 
   textWidth_percent = windowManager->GetWidthPercent(resW * zoomy);
 
@@ -120,7 +120,7 @@ void Gui2Caption::Redraw() {
   surfaceRes->resourceMutex.lock();
   SDL_Surface* surface = surfaceRes->GetResource()->GetData();
 
-  Uint32 color32 = SDL_MapRGBA(surface->format, 0, 0, 0, 0);
+  Uint32 color32 = SDL_MapSurfaceRGBA(surface, 0, 0, 0, 0);
   sdl_rectangle_filled(surface, 0, 0, surface->w, surface->h, color32);
   // printf("%i %i - %i %i - %i %i\n", surface->w, surface->h, textOutlineSurf->w,
   // textOutlineSurf->h, textSurf->w, textSurf->h);
@@ -139,8 +139,8 @@ void Gui2Caption::Redraw() {
   }
   surfaceRes->resourceMutex.unlock();
 
-  SDL_FreeSurface(textOutlineSurf);
-  SDL_FreeSurface(textSurf);
+  SDL_DestroySurface(textOutlineSurf);
+  SDL_DestroySurface(textSurf);
 
   image->OnChange();
 }

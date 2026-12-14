@@ -2,7 +2,6 @@
 #define _HPP_MENU_SETTINGS
 
 #include "../hid/ihidevice.hpp"
-#include "SDL2/SDL_keycode.h"
 #include "utils/gui2/page.hpp"
 #include "utils/gui2/widgets/button.hpp"
 #include "utils/gui2/widgets/caption.hpp"

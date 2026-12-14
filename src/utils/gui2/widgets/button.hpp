@@ -3,7 +3,7 @@
 
 #include "../view.hpp"
 #include "../windowmanager.hpp"
-#include "SDL2/SDL_ttf.h"
+#include "base/stb_ttf.hpp"
 #include "caption.hpp"
 #include "scene/objects/image2d.hpp"
 

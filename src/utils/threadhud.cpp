@@ -11,8 +11,7 @@
 namespace blunted {
 
 ThreadHud::ThreadHud(std::shared_ptr<Scene2D> scene2D) : scene2D(scene2D) {
-  font = TTF_OpenFont("media/blunted/HUD/terminus.fon", 8);
-  assert(font);
+  font = TTF_OpenFont("media/fonts/alegreya/AlegreyaSansSC-ExtraBold.ttf", 12);
 
   gui_autoPlay = true;
   gui_focusTime_ms = EnvironmentManager::GetInstance().GetTime_ms();

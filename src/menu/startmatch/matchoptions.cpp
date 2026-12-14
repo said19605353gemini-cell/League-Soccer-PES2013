@@ -884,7 +884,7 @@ void MatchOptionsPage::Process() {
 }
 
 void MatchOptionsPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  if (event->GetKeyOnce(SDLK_TAB) || event->GetKeyOnce(SDLK_m)) {
+  if (event->GetKeyOnce(SDLK_TAB) || event->GetKeyOnce(SDLK_M)) {
     windowManager->PlayClickSound();
     if (GetGameTask() && GetGameTask()->GetMenuScene())
       GetGameTask()->GetMenuScene()->NextTrack();

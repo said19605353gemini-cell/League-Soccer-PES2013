@@ -777,12 +777,12 @@ void GamePlanPage::Process() {
 }
 
 void GamePlanPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  if (event->GetKeyOnce(SDLK_f)) {
+  if (event->GetKeyOnce(SDLK_F)) {
     PerformAction(0);
     event->Accept();
     return;
   }
-  if (event->GetKeyOnce(SDLK_t)) {
+  if (event->GetKeyOnce(SDLK_T)) {
     PerformAction(1);
     event->Accept();
     return;

@@ -2,7 +2,7 @@
 #define _HPP_GUI2_VIEW_ICONSELECTOR
 
 #include "../view.hpp"
-#include "SDL2/SDL_ttf.h"
+#include "base/stb_ttf.hpp"
 #include "caption.hpp"
 #include "image.hpp"
 #include "scene/objects/image2d.hpp"

@@ -1,7 +1,7 @@
 #ifndef _HPP_HIDKEYBOARD
 #define _HPP_HIDKEYBOARD
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include "base/math/vector3.hpp"
 #include "ihidevice.hpp"
