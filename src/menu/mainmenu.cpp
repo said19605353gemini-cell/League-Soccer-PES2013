@@ -175,6 +175,14 @@ MainMenuPage::MainMenuPage(Gui2WindowManager* windowManager, const Gui2PageData&
   ClearSquadOverride();
   isSelectable = true;
 
+#ifdef GF_ANDROID_LITE
+  menuItems = {
+      {"pes13_title_match", "pes13_desc_match", "media/menu/pes13/icons/match.png", 0},
+      {"pes13_title_online", "pes13_desc_online", "media/menu/pes13/icons/online.png", 8},
+      {"pes13_title_settings", "pes13_desc_settings", "media/menu/pes13/icons/settings.png", 4},
+      {"pes13_title_quit", "pes13_desc_quit", "media/menu/pes13/icons/exit.png", 6},
+  };
+#else
   menuItems = {
       {"pes13_title_match", "pes13_desc_match", "media/menu/pes13/icons/match.png", 0},
       {"pes13_title_online", "pes13_desc_online", "media/menu/pes13/icons/online.png", 8},
@@ -188,6 +196,7 @@ MainMenuPage::MainMenuPage(Gui2WindowManager* windowManager, const Gui2PageData&
   if (!IsReleaseVersion()) {
     menuItems.push_back({"menu_import", "pes13_desc_credits", "media/menu/pes13/icons/settings.png", 7});
   }
+#endif
 
   selectedIndex = clamp(pageData.properties->GetInt("selectedButtonID"), 0,
                         static_cast<int>(menuItems.size()) - 1);
@@ -276,10 +285,12 @@ void MainMenuPage::SyncRmlMainMenu() {
   st.backHint = "B / Esc: " + TR("back");
   st.navHint = "D-Pad / Arrows";
 
+#ifndef GF_ANDROID_LITE
   CareerDatabase::GetInstance().Initialize("user/career");
   if (CareerSave* activeSave = CareerDatabase::GetInstance().GetActiveSave()) {
     st.activeCareerText = activeSave->name + " (" + activeSave->club.leagueName + ")";
   }
+#endif
 
   st.items.reserve(menuItems.size());
   for (const auto& m : menuItems) {

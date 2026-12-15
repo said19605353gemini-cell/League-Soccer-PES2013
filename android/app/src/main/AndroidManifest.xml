@@ -34,7 +34,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="League Soccer"
+        android:label="${appName}"
         android:isGame="true"
         android:appCategory="game"
         android:hardwareAccelerated="true"

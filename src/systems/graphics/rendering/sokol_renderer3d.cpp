@@ -890,7 +890,10 @@ fragment float4 fs_main(FSIn inp [[stage_in]], constant fs_crowd_params& u [[buf
 }
 )";
 #else
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) && defined(GF_ANDROID_LITE)
+#define GF_GLSL_HEADER \
+  "#version 300 es\n#define GF_MOBILE_FAST_FS 1\n#define GF_ANDROID_LITE_FS 1\nprecision highp float;\nprecision highp int;\n"
+#elif defined(__ANDROID__)
 #define GF_GLSL_HEADER \
   "#version 300 es\n#define GF_MOBILE_FAST_FS 1\nprecision highp float;\nprecision highp int;\n"
 #elif defined(__EMSCRIPTEN__)
@@ -1071,6 +1074,10 @@ void main() {
   float hemi = N.z * 0.5 + 0.5;
   vec3 ambient = mix(groundAmbientAndSpec.xyz, skyAmbientAndInt.xyz, hemi) * skyAmbientAndInt.w;
   float nDotL = max(dot(N, L), 0.0);
+#ifdef GF_ANDROID_LITE_FS
+  vec3 sunContrib = lightColorAndWet.xyz * mix(1.15, 1.05, nightFactor) * (nDotL * 0.72 + 0.28);
+  vec3 lit = albedo * (ambient + sunContrib + materialParams.y * 0.4);
+#else
   float wrapBase = max(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1e-4);
 #ifdef GF_MOBILE_FAST_FS
   float wrap = wrapBase * sqrt(wrapBase);
@@ -1101,6 +1108,7 @@ void main() {
   }
 
   vec3 lit = albedo * (ambient + sunContrib + materialParams.y * 0.4) + vec3(spec) * lightColorAndWet.xyz;
+#endif
 
   // Player ground selection rings on pitch turf
   if (v_worldPos.z < 0.08 && N.z > 0.92) {
@@ -1122,6 +1130,11 @@ void main() {
     }
   }
 
+#ifdef GF_ANDROID_LITE_FS
+  lit = clamp(lit * materialParams.z, vec3(0.0), vec3(8.0));
+  vec3 graded = lit / (1.0 + lit * 0.45);
+  fragColor = vec4(clamp(graded, 0.0, 1.0), 1.0);
+#else
   float dist = length(cameraPosAndFogScale.xyz - v_worldPos);
   float fogBase = max(dist * skyColorAndFog.w * max(cameraPosAndFogScale.w, 0.0) * 0.0085, 0.0);
 #ifdef GF_MOBILE_FAST_FS
@@ -1139,6 +1152,7 @@ void main() {
   graded = mix(vec3(lum), graded, materialParams.w);
 
   fragColor = vec4(clamp(graded, 0.0, 1.0), 1.0);
+#endif
 }
 )";
 
@@ -2287,6 +2301,11 @@ void SokolRenderer3D::InitializePipelines() {
 }
 
 void SokolRenderer3D::InitializeCrowdBuffers() {
+#ifdef GF_ANDROID_LITE
+  crowdInstanceCount = 0;
+  crowdVertexCount = 0;
+  return;
+#endif
   std::vector<float> meshVerts;
   meshVerts.reserve(108 * 7);
   auto pushTri = [&](float x0, float y0, float z0, float x1, float y1, float z1, float x2,
@@ -2778,12 +2797,21 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     const int landH = std::min(drawableW, drawableH);
     int targetW = landW;
     int targetH = landH;
-    if (landH > 760) {
-      if (width > 0 && height > 0 && width <= landW && height <= landH && height >= 400) {
+#ifdef GF_ANDROID_LITE
+    constexpr int kDefaultCapH = 480;
+    constexpr int kThresholdH = 500;
+    constexpr int kMinUserH = 320;
+#else
+    constexpr int kDefaultCapH = 720;
+    constexpr int kThresholdH = 760;
+    constexpr int kMinUserH = 400;
+#endif
+    if (landH > kThresholdH) {
+      if (width > 0 && height > 0 && width <= landW && height <= landH && height >= kMinUserH) {
         targetW = (width + 1) & ~1;
         targetH = (height + 1) & ~1;
       } else {
-        const float scale = (landH > 1000) ? (720.0f / static_cast<float>(landH)) : 0.75f;
+        const float scale = static_cast<float>(kDefaultCapH) / static_cast<float>(landH);
         targetW = (static_cast<int>(std::lround(landW * scale)) + 1) & ~1;
         targetH = (static_cast<int>(std::lround(landH * scale)) + 1) & ~1;
       }
@@ -3236,10 +3264,15 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   }
 
 #ifdef __ANDROID__
+#ifdef GF_ANDROID_LITE
+  constexpr int kMaxAndroidTexDim = 256;
+#else
+  constexpr int kMaxAndroidTexDim = 512;
+#endif
   std::vector<unsigned char> resizedRgba;
-  if (w > 512 || h > 512) {
+  if (w > kMaxAndroidTexDim || h > kMaxAndroidTexDim) {
     resizedRgba.assign(rgba, rgba + static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
-    while (w > 512 || h > 512) {
+    while (w > kMaxAndroidTexDim || h > kMaxAndroidTexDim) {
       const int nw = std::max(1, w / 2);
       const int nh = std::max(1, h / 2);
       std::vector<unsigned char> next(static_cast<size_t>(nw) * static_cast<size_t>(nh) * 4u);

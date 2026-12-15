@@ -207,6 +207,9 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   Log(e_Notice, "Match", "Match", "Loading stadium");
 
+#ifdef GF_ANDROID_LITE
+  std::string stadiumObjPath = "media/objects/stadiums/test/pitchonly.object";
+#else
   const int stadiumChoice = clamp(GetConfiguration()->GetInt("match_stadium", 0), 0, 17);
   std::string stadiumObjPath = "media/objects/stadiums/champions/champions.object";
   if (SuperDebug() || stadiumChoice == 17) {
@@ -218,14 +221,17 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   } else if (stadiumChoice == 2) {
     stadiumObjPath = "media/objects/stadiums/aslantepe/aslantepe.object";
   }
+#endif
   if (!std::filesystem::exists(stadiumObjPath))
     stadiumObjPath = "media/objects/stadiums/test/test.object";
 
   boost::intrusive_ptr<Node> tmpStadiumNode = loader.LoadObject(GetScene3D(), stadiumObjPath);
+#ifndef GF_ANDROID_LITE
   if (stadiumChoice >= 3 && stadiumChoice <= 15 &&
       stadiumObjPath.find("champions.object") != std::string::npos) {
     ApplyStadiumTheme(tmpStadiumNode, stadiumChoice);
   }
+#endif
   if (stadiumObjPath.find("pitchonly.object") == std::string::npos) {
     RandomizeAdboards(tmpStadiumNode);
   }
@@ -264,7 +270,9 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   Log(e_Notice, "Match", "Match", "Generating pitch");
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(GF_ANDROID_LITE)
+  GeneratePitch(512, 256, 256, 128, 512, 256);
+#elif defined(__ANDROID__) || defined(__EMSCRIPTEN__)
   GeneratePitch(1024, 512, 512, 256, 1024, 512);
 #else
   if (IsReleaseVersion()) {
@@ -320,6 +328,13 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   GetScene3D()->AddObject(crowd02);
 
   // stadium chants & club goal celebration music
+  activeChantIndex = -1;
+  chantBurstActive = false;
+  chantStateUntil_ms = 7500;
+  chantGain = 0.0f;
+  matchLastWebAudioGen = GetWebAudioReadyGeneration();
+  matchLazyPoll_ms = 0;
+#ifndef GF_ANDROID_LITE
   const bool isFbMatch =
       MatchCommentary::IsFenerbahceTeam(matchData->GetTeamData(0)) ||
       MatchCommentary::IsFenerbahceTeam(matchData->GetTeamData(1));
@@ -345,10 +360,6 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
     chantSounds[i]->SetLoop(true);
     GetScene3D()->AddObject(chantSounds[i]);
   }
-  activeChantIndex = -1;
-  chantBurstActive = false;
-  chantStateUntil_ms = 7500;
-  chantGain = 0.0f;
 
   for (int t = 0; t < 2; t++) {
     const std::string goalPath = MatchCommentary::GoalMusicPathForTeam(matchData->GetTeamData(t));
@@ -376,6 +387,7 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   matchLazyPoll_ms = 0;
 
   commentary.Init(GetScene3D(), isFbMatch, matchData->GetTeamData(0), matchData->GetTeamData(1));
+#endif
 
   // match params
 
@@ -1383,6 +1395,10 @@ void Match::SetMatchPhase(e_MatchPhase newMatchPhase) {
 }
 
 void Match::TriggerCommentary(CommentaryEvent event) {
+#ifdef GF_ANDROID_LITE
+  (void)event;
+  return;
+#endif
   Vector3 listenerPos(0, 0, 50);
   if (cameraNode)
     listenerPos = cameraNode->GetPosition();
@@ -1487,6 +1503,11 @@ void Match::ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, 
 }
 
 void Match::TriggerPlayerCommentary(Player* player, bool isGoal) {
+#ifdef GF_ANDROID_LITE
+  (void)player;
+  (void)isGoal;
+  return;
+#endif
   if (!player || !player->GetPlayerData())
     return;
   Vector3 listenerPos(0, 0, 50);

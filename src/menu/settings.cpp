@@ -2949,12 +2949,21 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     int pct;
   };
 #if defined(__ANDROID__)
+#ifdef GF_ANDROID_LITE
+  const ScalePreset scales[4] = {
+      {0.85f, "graphics_scale_native", 85},
+      {0.70f, "graphics_scale_balanced", 70},
+      {0.55f, "graphics_scale_performance", 55},
+      {0.45f, "graphics_scale_battery", 45},
+  };
+#else
   const ScalePreset scales[4] = {
       {1.00f, "graphics_scale_native", 100},
       {0.85f, "graphics_scale_balanced", 85},
       {0.75f, "graphics_scale_performance", 75},
       {0.60f, "graphics_scale_battery", 60},
   };
+#endif
 #else
   const ScalePreset scales[4] = {
       {1.00f, "graphics_scale_retina", 100},
@@ -2965,8 +2974,13 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 #endif
   for (const auto& s : scales) {
     Resolution res;
+#ifdef GF_ANDROID_LITE
+    res.x = std::max(480, (static_cast<int>(std::lround(nativeW * s.scale)) / 2) * 2);
+    res.y = std::max(270, (static_cast<int>(std::lround(nativeH * s.scale)) / 2) * 2);
+#else
     res.x = std::max(640, (static_cast<int>(std::lround(nativeW * s.scale)) / 2) * 2);
     res.y = std::max(360, (static_cast<int>(std::lround(nativeH * s.scale)) / 2) * 2);
+#endif
     res.bpp = nativeBpp;
     res.fullscreen = true;
     res.label = int_to_str(res.x) + " x " + int_to_str(res.y) + " (" + int_to_str(s.pct) +

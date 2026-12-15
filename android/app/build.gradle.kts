@@ -11,8 +11,9 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 21
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.8.15"
+        versionCode = 20
+        versionName = "0.8.16"
+        manifestPlaceholders["appName"] = "League Soccer"
 
         externalNativeBuild {
             cmake {
@@ -66,6 +67,20 @@ android {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
             }
         }
+        create("lite") {
+            dimension = "device"
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-lite"
+            manifestPlaceholders["appName"] = "League Soccer Lite"
+            ndk {
+                abiFilters += listOf("armeabi-v7a")
+            }
+            externalNativeBuild {
+                cmake {
+                    arguments("-DGAMEPLAYFOOTBALL_ANDROID_LITE=ON")
+                }
+            }
+        }
     }
 
     packaging {
@@ -96,7 +111,15 @@ android {
     sourceSets {
         getByName("main") {
             java.srcDirs("src/main/java")
+        }
+        getByName("phone") {
             assets.srcDirs("build/generated/game_assets")
+        }
+        getByName("tv") {
+            assets.srcDirs("build/generated/game_assets")
+        }
+        getByName("lite") {
+            assets.srcDirs("build/generated/lite_game_assets")
         }
     }
 
@@ -114,6 +137,30 @@ val syncGameAssets = tasks.register<Sync>("syncGameAssets") {
     }
 }
 
+val syncLiteGameAssets = tasks.register<Sync>("syncLiteGameAssets") {
+    val dataRoot = file("../../data")
+    into(layout.buildDirectory.dir("generated/lite_game_assets"))
+    from(dataRoot) {
+        include("football.config", "online_config.json", "gamecontrollerdb.txt")
+        include("certs/**", "databases/**", "locale/**", "media/**", "ui/**")
+        exclude("media/menu/pes13_video/**")
+        exclude("media/menu/credits/**")
+        exclude("media/menu/controller/controller_left_*.ktx2")
+        exclude("media/menu/controller/controller_right_*.ktx2")
+        exclude("media/objects/stadiums/kadikoy/**")
+        exclude("media/objects/stadiums/champions/**")
+        exclude("media/objects/stadiums/aslantepe/**")
+        exclude("media/objects/stadiums/ataturk/**")
+        exclude("media/objects/stadiums/themes/**")
+        exclude("media/sounds/commentary/**")
+        exclude("media/sounds/chants/**")
+        exclude("media/sounds/goal_music/**")
+        exclude("media/sounds/menu/**")
+        exclude("media/sounds/menu_track_*")
+        exclude("media/sounds/menu_bgm.*")
+    }
+}
+
 tasks.named("preBuild") {
-    dependsOn(syncGameAssets)
+    dependsOn(syncGameAssets, syncLiteGameAssets)
 }

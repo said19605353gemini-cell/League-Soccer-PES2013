@@ -115,6 +115,7 @@ MenuScene::MenuScene() {
     hoverSound->SetLoop(false);
     GetScene3D()->AddObject(hoverSound);
 
+#ifndef GF_ANDROID_LITE
     // Scan media/sounds/menu/ for custom or packaged .mp3/.wav tracks in order
     const std::filesystem::path customMenuDir("media/sounds/menu");
     if (std::filesystem::exists(customMenuDir) && std::filesystem::is_directory(customMenuDir)) {
@@ -170,6 +171,7 @@ MenuScene::MenuScene() {
         }
       }
     }
+#endif
   } catch (const std::exception&) {
     Log(e_Error, "MenuScene", "MenuScene", "Failed to load menu sounds");
   }

@@ -694,6 +694,29 @@ static int RunGameMain(int argc, const char** argv) {
   config->LoadFile(configFile.c_str());
 
 #if defined(__ANDROID__)
+#ifdef GF_ANDROID_LITE
+  if (!config->GetBool("android_lite_defaults_applied", false)) {
+    config->SetBool("graphics_ssao", false);
+    config->SetInt("graphics_ssao_samples", 0);
+    config->SetBool("graphics_shadows", false);
+    config->SetInt("graphics_shadow_pcf_samples", 0);
+    config->SetBool("graphics_bloom", false);
+    config->SetInt("graphics_bloom_quality", 0);
+    config->SetBool("graphics_fxaa", false);
+    config->SetBool("graphics_sharpen", false);
+    config->SetInt("graphics_texture_filtering", 1);
+    config->SetInt("graphics_anisotropy", 1);
+    config->SetInt("graphics_target_fps", 60);
+    config->SetInt("graphics3d_frametime_ms", 16);
+    config->SetInt("graphics_menu_fps_cap", 0);
+    config->SetBool("audio_commentary_enabled", false);
+    config->SetBool("audio_bgm_enabled", false);
+    config->SetInt("match_stadium", 17);
+    config->SetBool("android_lite_defaults_applied", true);
+    config->SetBool("android_defaults_applied", true);
+    config->SaveFile(configFile.c_str());
+  }
+#else
   if (!config->GetBool("android_defaults_applied", false)) {
     config->SetBool("graphics_ssao", false);
     config->SetInt("graphics_ssao_samples", 0);
@@ -707,6 +730,7 @@ static int RunGameMain(int argc, const char** argv) {
     config->SetBool("android_defaults_applied", true);
     config->SaveFile(configFile.c_str());
   }
+#endif
 #endif
 
   // Initialize localization using saved language preference (default: "en")
