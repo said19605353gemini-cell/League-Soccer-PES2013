@@ -161,6 +161,7 @@ void CustomAbortSignalHandler(int sig) {
 #include "managers/resourcemanagerpool.hpp"
 #include "managers/scenemanager.hpp"
 #include "managers/systemmanager.hpp"
+#include "menu/graphics_options.hpp"
 #include "menu/pes13_ui.hpp"
 #include "scene/objectfactory.hpp"
 #include "scene/scene2d/scene2d.hpp"
@@ -909,12 +910,14 @@ static int RunGameMain(int argc, const char** argv) {
 
   GetScheduler()->RegisterTaskSequence(gameSequence);
 
-  const int rawFrameMs = config->GetInt("graphics3d_frametime_ms", 16);
-  const int clampedFrameMs = (rawFrameMs >= 28) ? 33 : 16;  // max 30 or 60 FPS across platforms
-  config->SetInt("graphics3d_frametime_ms", clampedFrameMs);
+  const int targetFps = ResolveTargetFps(*config);
+  const int frameMs = TargetFpsToFrameTimeMs(targetFps);
+  config->SetInt("graphics_target_fps", targetFps);
+  config->SetInt("graphics3d_frametime_ms", frameMs);
+  config->SetInt("graphics_menu_fps_cap", 0);
 
   graphicsSequence = std::shared_ptr<TaskSequence>(
-      new TaskSequence("graphics", clampedFrameMs, true));
+      new TaskSequence("graphics", frameMs, true));
 
   graphicsSequence->AddUserTaskEntry(gameTask, e_TaskPhase_Put);
   graphicsSequence->AddSystemTaskEntry(graphicsSystem, e_TaskPhase_Get);

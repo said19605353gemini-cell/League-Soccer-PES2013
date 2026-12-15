@@ -22,21 +22,30 @@ public:
   void SetTimeStr(const std::string& timeStr);
   void SetGoalCount(int teamID, int goalCount);
   void UpdateOnlineStatus();
+  void Show() override;
+  void Hide() override;
 
 protected:
+  void SyncRmlScoreboard();
+
   Match* match;
 
   std::string timeStr;
   int goalCount[2];
+  std::string homeLogoPath;
+  std::string awayLogoPath;
+  std::string homeShortName;
+  std::string awayShortName;
+  int netStatusLevel = 0;
 
-  Gui2Caption* timeCaption;
-  Gui2Caption* teamNameCaption[2];
-  Gui2Caption* goalCountCaption[2];
+  Gui2Caption* timeCaption = nullptr;
+  Gui2Caption* teamNameCaption[2] = {nullptr, nullptr};
+  Gui2Caption* goalCountCaption[2] = {nullptr, nullptr};
 
-  Gui2Image* leagueLogo;
-  Gui2Image* teamLogo[2];
+  Gui2Image* leagueLogo = nullptr;
+  Gui2Image* teamLogo[2] = {nullptr, nullptr};
 
-  Gui2Image* tvLogo;
+  Gui2Image* tvLogo = nullptr;
 
   Gui2Caption* netStatusCaption = nullptr;
   std::string lastNetStatus;

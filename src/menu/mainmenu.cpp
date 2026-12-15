@@ -18,6 +18,9 @@
 #include "pes13_ui.hpp"
 #include "settings.hpp"
 #include "utils/localization.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 
 using namespace blunted;
 
@@ -189,16 +192,24 @@ MainMenuPage::MainMenuPage(Gui2WindowManager* windowManager, const Gui2PageData&
   selectedIndex = clamp(pageData.properties->GetInt("selectedButtonID"), 0,
                         static_cast<int>(menuItems.size()) - 1);
 
+#ifdef GF_USE_RMLUI
+  canvas = nullptr;
+#else
   canvas = new Gui2Image(windowManager, "image_pes13_main_canvas", 0, 0, 100, 100);
   this->AddView(canvas);
   canvas->Show();
+#endif
 
   this->SetFocus();
   this->Show();
   RenderCanvas();
 }
 
-MainMenuPage::~MainMenuPage() {}
+MainMenuPage::~MainMenuPage() {
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().HideMainMenu();
+#endif
+}
 
 void MainMenuPage::ActivateSelected() {
   if (selectedIndex < 0 || selectedIndex >= static_cast<int>(menuItems.size()))
@@ -244,7 +255,51 @@ void MainMenuPage::ActivateSelected() {
   }
 }
 
+void MainMenuPage::SyncRmlMainMenu() {
+#ifdef GF_USE_RMLUI
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  lastCanvasRedraw_ms = now_ms;
+  needsRedraw = false;
+
+  std::string trackTitle = "Rio Stadium Groove";
+  if (GetGameTask() && GetGameTask()->GetMenuScene()) {
+    trackTitle = GetGameTask()->GetMenuScene()->GetCurrentTrackTitle();
+  }
+
+  RmlMainMenuState st;
+  st.visible = true;
+  st.selectedIndex = selectedIndex;
+  st.hoveredIndex = hoveredIndex;
+  st.hoveredMusicPill = hoveredMusicPill;
+  st.trackTitle = trackTitle;
+  st.confirmHint = "A / Enter: " + TR("confirm");
+  st.backHint = "B / Esc: " + TR("back");
+  st.navHint = "D-Pad / Arrows";
+
+  CareerDatabase::GetInstance().Initialize("user/career");
+  if (CareerSave* activeSave = CareerDatabase::GetInstance().GetActiveSave()) {
+    st.activeCareerText = activeSave->name + " (" + activeSave->club.leagueName + ")";
+  }
+
+  st.items.reserve(menuItems.size());
+  for (const auto& m : menuItems) {
+    RmlMainMenuItem item;
+    item.title = TR(m.titleKey);
+    item.desc = TR(m.descKey);
+    item.iconPath = m.iconPath;
+    item.actionId = m.actionIndex;
+    st.items.push_back(std::move(item));
+  }
+
+  RmlUiManager::GetInstance().SetMainMenuState(st);
+#endif
+}
+
 void MainMenuPage::RenderCanvas() {
+#ifdef GF_USE_RMLUI
+  SyncRmlMainMenu();
+  return;
+#endif
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
   const int frameIdx = static_cast<int>((now_ms / 85) % 48);
   lastDrawnVideoFrame = frameIdx;
@@ -362,6 +417,44 @@ void MainMenuPage::RenderCanvas() {
 void MainMenuPage::Process() {
   Gui2Page::Process();
 
+#ifdef GF_USE_RMLUI
+  const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const auto actions = RmlUiManager::GetInstance().PopMainMenuActions();
+  for (const auto& act : actions) {
+    if (act.type == RmlUiAction::Type::MainMenuMusicClick) {
+      windowManager->PlayClickSound();
+      if (GetGameTask() && GetGameTask()->GetMenuScene())
+        GetGameTask()->GetMenuScene()->NextTrack();
+      needsRedraw = true;
+    } else if (act.type == RmlUiAction::Type::MainMenuHover) {
+      if (act.intArg1 == -2) {
+        const bool nextHover = (act.intArg2 != 0);
+        if (nextHover != hoveredMusicPill) {
+          hoveredMusicPill = nextHover;
+          if (hoveredMusicPill)
+            windowManager->PlayHoverSound();
+          needsRedraw = true;
+        }
+      } else if (act.intArg1 >= 0 && act.intArg1 < static_cast<int>(menuItems.size())) {
+        hoveredIndex = act.intArg1;
+        if (selectedIndex != act.intArg1) {
+          selectedIndex = act.intArg1;
+          windowManager->PlayHoverSound();
+        }
+        needsRedraw = true;
+      }
+    } else if (act.type == RmlUiAction::Type::MainMenuActivate) {
+      if (act.intArg1 >= 0 && act.intArg1 < static_cast<int>(menuItems.size())) {
+        selectedIndex = act.intArg1;
+        ActivateSelected();
+        return;
+      }
+    }
+  }
+  if (needsRedraw || now_ms >= lastCanvasRedraw_ms + 500) {
+    RenderCanvas();
+  }
+#else
   // Handle mouse hover and click directly over PES 2013 ribbon and music pill
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
   const bool mouseMoved =
@@ -417,6 +510,7 @@ void MainMenuPage::Process() {
   if (needsRedraw || curFrame != lastDrawnVideoFrame) {
     RenderCanvas();
   }
+#endif
 
   const std::string auditRoute = GetConfiguration()->Get("menu_smoke_test_page", "");
   if (!autoAdvanceTriggered && !auditRoute.empty() &&

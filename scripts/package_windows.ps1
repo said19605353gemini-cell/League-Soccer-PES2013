@@ -1,4 +1,4 @@
-# scripts/package_windows.ps1 – assemble a runnable Windows release folder.
+﻿# scripts/package_windows.ps1 – assemble a runnable Windows release folder.
 #
 # Copies gameplayfootball.exe, runtime DLLs from vcpkg, and game assets into
 # an output directory suitable for CI artifacts or local distribution.
@@ -63,10 +63,16 @@ Copy-Item (Join-Path $dataSrc "football.config") $OutDir -Force
 Copy-Item (Join-Path $dataSrc "media") (Join-Path $OutDir "media") -Recurse -Force
 Copy-Item (Join-Path $dataSrc "databases") (Join-Path $OutDir "databases") -Recurse -Force
 Copy-Item (Join-Path $dataSrc "locale") (Join-Path $OutDir "locale") -Recurse -Force
+if (Test-Path (Join-Path $dataSrc "ui")) {
+  Copy-Item (Join-Path $dataSrc "ui") (Join-Path $OutDir "ui") -Recurse -Force
+}
 
 New-Item -ItemType Directory -Path (Join-Path $OutDir "data") -Force | Out-Null
 Copy-Item (Join-Path $dataSrc "football.config") (Join-Path $OutDir "data\football.config") -Force
 Copy-Item (Join-Path $dataSrc "locale") (Join-Path $OutDir "data\locale") -Recurse -Force
+if (Test-Path (Join-Path $dataSrc "ui")) {
+  Copy-Item (Join-Path $dataSrc "ui") (Join-Path $OutDir "data\ui") -Recurse -Force
+}
 
 $licensePath = Join-Path $RepoRoot "LICENSE"
 if (Test-Path $licensePath) { Copy-Item $licensePath $OutDir -Force }

@@ -88,7 +88,7 @@ elif [[ -f "${REPO_ROOT}/data/football.config" ]]; then
   cp "${REPO_ROOT}/data/football.config" "${OUT_DIR}/"
 fi
 
-for d in media databases locale; do
+for d in media databases locale ui; do
   if [[ -d "${BUILD_DIR}/${d}" ]]; then
     cp -R "${BUILD_DIR}/${d}" "${OUT_DIR}/"
   elif [[ -d "${REPO_ROOT}/data/${d}" ]]; then
@@ -108,6 +108,12 @@ if [[ -d "${BUILD_DIR}/data/locale" ]]; then
   cp -R "${BUILD_DIR}/data/locale" "${OUT_DIR}/data/"
 elif [[ -d "${REPO_ROOT}/data/locale" ]]; then
   cp -R "${REPO_ROOT}/data/locale" "${OUT_DIR}/data/"
+fi
+
+if [[ -d "${BUILD_DIR}/data/ui" ]]; then
+  cp -R "${BUILD_DIR}/data/ui" "${OUT_DIR}/data/"
+elif [[ -d "${REPO_ROOT}/data/ui" ]]; then
+  cp -R "${REPO_ROOT}/data/ui" "${OUT_DIR}/data/"
 fi
 
 # Copy any shared libraries if present in build directory

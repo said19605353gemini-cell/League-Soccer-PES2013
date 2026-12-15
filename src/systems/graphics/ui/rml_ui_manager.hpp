@@ -1,0 +1,178 @@
+#ifndef _HPP_GRAPHICS_UI_RML_UI_MANAGER
+#define _HPP_GRAPHICS_UI_RML_UI_MANAGER
+
+#ifdef GF_USE_RMLUI
+
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace Rml {
+class Context;
+class ElementDocument;
+}  // namespace Rml
+
+namespace blunted {
+
+class RmlSokolSystemInterface;
+class RmlSokolFileInterface;
+class RmlSokolRenderInterface;
+
+struct RmlMainMenuItem {
+  std::string title;
+  std::string desc;
+  std::string iconPath;
+  int actionId = 0;
+};
+
+struct RmlMainMenuState {
+  bool visible = false;
+  int selectedIndex = 0;
+  int hoveredIndex = -1;
+  bool hoveredMusicPill = false;
+  std::string trackTitle = "Rio Stadium Groove";
+  std::string activeCareerText;
+  std::string confirmHint = "A / Enter";
+  std::string backHint = "B / Esc";
+  std::string navHint = "D-Pad / Arrows";
+  std::vector<RmlMainMenuItem> items;
+};
+
+struct RmlScoreboardState {
+  bool visible = false;
+  std::string clockText = "00:00";
+  std::string homeName = "HOM";
+  std::string awayName = "AWY";
+  std::string homeLogo;
+  std::string awayLogo;
+  std::string leagueLogo = "media/menu/league.png";
+  std::string tvLogo = "media/menu/tvlogo.png";
+  std::string netStatus;
+  int netStatusLevel = 0;  // 0 = good (cyan/green), 1 = warning (amber)
+  int homeGoals = 0;
+  int awayGoals = 0;
+  bool telemetryVisible = false;
+  std::array<std::string, 6> telemetryLines;
+};
+
+struct RmlTouchHudState {
+  bool gameplayVisible = false;
+  bool menuBarVisible = false;
+  bool academyGkVisible = false;
+  bool academyGkActive = false;
+  float stickX = 0.0f;
+  float stickY = 0.0f;
+  std::array<bool, 7> btnActive{};
+};
+
+struct RmlUiAction {
+  enum class Type {
+    MainMenuHover,
+    MainMenuActivate,
+    MainMenuMusicClick,
+    MenuTouchDir,
+    MenuTouchConfirm,
+    MenuTouchBack,
+    MenuTouchR1,
+    GameplayPause,
+    GameplayToggleGk,
+  };
+  Type type = Type::MainMenuActivate;
+  int intArg1 = 0;
+  int intArg2 = 0;
+};
+
+class RmlUiManager {
+public:
+  static RmlUiManager& GetInstance();
+
+  // Render-thread lifecycle (called strictly from SokolRenderer3D thread)
+  bool InitializeOnRenderThread(int drawableW, int drawableH, SDL_Window* window);
+  void ShutdownOnRenderThread();
+  void OnResizeOnRenderThread(int drawableW, int drawableH, int winW, int winH,
+                              const SDL_Rect& safeRect);
+  bool ProcessSDLEventOnRenderThread(const SDL_Event& event);
+  void UpdateAndRenderOnRenderThread(int drawableW, int drawableH);
+  void FlushDeferredDestroysOnRenderThread();
+
+  bool HasVisibleDocuments() const;
+
+  // Thread-safe state updates (called from MenuTask / GamePage / Match threads)
+  void SetMainMenuState(const RmlMainMenuState& state);
+  void HideMainMenu();
+
+  void SetScoreboardState(const RmlScoreboardState& state);
+  void SetScoreboardVisibility(bool visible);
+  void SetTelemetryState(bool visible, const std::array<std::string, 6>& lines);
+
+  void UpdateGameplayTouchState(bool visible, bool academyGkVisible, float stickX, float stickY,
+                                const bool btnActive[7]);
+  void UpdateMenuTouchBarState(bool visible);
+
+  // Thread-safe action queue drained by MenuTask / MainMenuPage / GamePage
+  void PushAction(const RmlUiAction& action);
+  std::vector<RmlUiAction> PopActions();
+  std::vector<RmlUiAction> PopMainMenuActions();
+  std::vector<RmlUiAction> PopMenuTouchBarActions();
+  std::vector<RmlUiAction> PopGameplayHudActions();
+
+private:
+  RmlUiManager();
+  ~RmlUiManager();
+  RmlUiManager(const RmlUiManager&) = delete;
+  RmlUiManager& operator=(const RmlUiManager&) = delete;
+
+  void SyncDocumentsOnRenderThread();
+  void SyncMainMenuDom();
+  void SyncScoreboardDom();
+  void SyncTouchHudDom();
+  void ApplySafeAreaVars();
+
+  std::atomic<bool> initialized_{false};
+  std::atomic<bool> mainVisibleAtomic_{false};
+  std::atomic<bool> scoreboardVisibleAtomic_{false};
+  std::atomic<bool> gameplayTouchVisibleAtomic_{false};
+  std::atomic<bool> menuBarVisibleAtomic_{false};
+
+  int drawableW_ = 1280;
+  int drawableH_ = 720;
+  int winW_ = 1280;
+  int winH_ = 720;
+  SDL_Rect safeRect_{0, 0, 1280, 720};
+
+  std::unique_ptr<RmlSokolSystemInterface> systemInterface_;
+  std::unique_ptr<RmlSokolFileInterface> fileInterface_;
+  std::unique_ptr<RmlSokolRenderInterface> renderInterface_;
+
+  Rml::Context* context_ = nullptr;
+  Rml::ElementDocument* mainMenuDoc_ = nullptr;
+  Rml::ElementDocument* scoreboardDoc_ = nullptr;
+  Rml::ElementDocument* touchHudDoc_ = nullptr;
+
+  struct ImplListeners;
+  std::unique_ptr<ImplListeners> listeners_;
+
+  std::mutex stateMutex_;
+  RmlMainMenuState mainMenuState_;
+  RmlScoreboardState scoreboardState_;
+  RmlTouchHudState touchHudState_;
+  bool mainMenuDirty_ = false;
+  bool scoreboardDirty_ = false;
+  bool touchHudDirty_ = false;
+  bool safeAreaDirty_ = false;
+
+  std::string lastMainItemsSignature_;
+
+  std::mutex actionMutex_;
+  std::vector<RmlUiAction> pendingActions_;
+};
+
+}  // namespace blunted
+
+#endif  // GF_USE_RMLUI
+#endif  // _HPP_GRAPHICS_UI_RML_UI_MANAGER

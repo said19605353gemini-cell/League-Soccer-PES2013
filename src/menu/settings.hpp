@@ -235,6 +235,7 @@ struct Resolution {
   int y;
   int bpp;
   bool fullscreen;
+  std::string label;
 };
 
 class GraphicsPage : public Gui2Page {

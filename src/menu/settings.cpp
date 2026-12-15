@@ -14,6 +14,7 @@
 
 #include "../main.hpp"
 #include "framework/scheduler.hpp"
+#include "graphics_options.hpp"
 #include "managers/usereventmanager.hpp"
 #include "menuscene.hpp"
 #include "onthepitch/humanspeed.hpp"
@@ -2843,8 +2844,21 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   frame->AddView(title);
   title->Show();
 
+#if defined(__ANDROID__)
+  const std::string hintText = TR("graphics_hint_android");
+#elif defined(__APPLE__) && TARGET_OS_IOS
+  const std::string hintText = TR("graphics_hint_ios");
+#elif defined(__EMSCRIPTEN__)
+  const std::string hintText = TR("graphics_hint_web");
+#elif defined(__APPLE__)
+  const std::string hintText = TR("graphics_hint_macos");
+#elif defined(_WIN32)
+  const std::string hintText = TR("graphics_hint_windows");
+#else
+  const std::string hintText = TR("graphics_hint_linux");
+#endif
   Gui2Caption* hint = new Gui2Caption(windowManager, "caption_settings_graphics_hint", 2, 6, 66,
-                                      2.5f, TR("graphics_choose_resolution"));
+                                      2.5f, hintText);
   hint->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
   frame->AddView(hint);
   hint->Show();
@@ -2862,26 +2876,85 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
                             ? static_cast<int>(SDL_BITSPERPIXEL(desktopMode->format))
                             : std::max(16, ctxBpp);
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
-  const float scales[4] = {1.0f, 0.85f, 0.75f, 0.60f};
-  for (float s : scales) {
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  struct ScalePreset {
+    float scale;
+    const char* key;
+    int pct;
+  };
+#if defined(__ANDROID__)
+  const ScalePreset scales[4] = {
+      {1.00f, "graphics_scale_native", 100},
+      {0.85f, "graphics_scale_balanced", 85},
+      {0.75f, "graphics_scale_performance", 75},
+      {0.60f, "graphics_scale_battery", 60},
+  };
+#else
+  const ScalePreset scales[4] = {
+      {1.00f, "graphics_scale_retina", 100},
+      {0.85f, "graphics_scale_balanced", 85},
+      {0.75f, "graphics_scale_performance", 75},
+      {0.60f, "graphics_scale_battery", 60},
+  };
+#endif
+  for (const auto& s : scales) {
     Resolution res;
-    res.x = std::max(640, (static_cast<int>(std::lround(nativeW * s)) / 2) * 2);
-    res.y = std::max(360, (static_cast<int>(std::lround(nativeH * s)) / 2) * 2);
+    res.x = std::max(640, (static_cast<int>(std::lround(nativeW * s.scale)) / 2) * 2);
+    res.y = std::max(360, (static_cast<int>(std::lround(nativeH * s.scale)) / 2) * 2);
     res.bpp = nativeBpp;
     res.fullscreen = true;
+    res.label = int_to_str(res.x) + " x " + int_to_str(res.y) + " (" + int_to_str(s.pct) +
+                "% " + TR(s.key) + ")";
     if (!CheckDuplicate(resolutions, res.x, res.y)) {
       resolutions.push_back(res);
     }
   }
-#ifdef __EMSCRIPTEN__
-  const unsigned int mobileBaseCount = static_cast<unsigned int>(resolutions.size());
-  for (unsigned int i = 0; i < mobileBaseCount; ++i) {
-    Resolution winRes = resolutions.at(i);
-    winRes.fullscreen = false;
-    resolutions.insert(resolutions.begin() + i, winRes);
+#elif defined(__EMSCRIPTEN__)
+  struct WebPreset {
+    int w;
+    int h;
+    const char* tagKey;
+  };
+  const WebPreset webPresets[4] = {
+      {1920, 1080, ""},
+      {1600, 900, ""},
+      {1280, 720, "graphics_web_recommended"},
+      {960, 540, "graphics_web_fast"},
+  };
+  for (const auto& wp : webPresets) {
+    if (wp.w > nativeW + 64 || wp.h > nativeH + 64) {
+      continue;
+    }
+    Resolution res;
+    res.x = wp.w;
+    res.y = wp.h;
+    res.bpp = nativeBpp;
+    res.fullscreen = false;
+    res.label = int_to_str(res.x) + " x " + int_to_str(res.y);
+    if (wp.tagKey[0] != '\0') {
+      res.label += " (" + TR(wp.tagKey) + ")";
+    }
+    if (!CheckDuplicate(resolutions, res.x, res.y)) {
+      resolutions.push_back(res);
+    }
   }
-#endif
+  if (resolutions.empty()) {
+    Resolution fallback;
+    fallback.x = 1280;
+    fallback.y = 720;
+    fallback.bpp = nativeBpp;
+    fallback.fullscreen = false;
+    fallback.label = "1280 x 720 (" + TR("graphics_web_recommended") + ")";
+    resolutions.push_back(fallback);
+  }
+  Resolution fsRes;
+  fsRes.x = nativeW;
+  fsRes.y = nativeH;
+  fsRes.bpp = nativeBpp;
+  fsRes.fullscreen = true;
+  fsRes.label = int_to_str(fsRes.x) + " x " + int_to_str(fsRes.y) + " (" +
+                TR("graphics_fullscreen") + ")";
+  resolutions.push_back(fsRes);
 #else
   int modes = 0;
   SDL_DisplayMode** modeList = SDL_GetFullscreenDisplayModes(display, &modes);
@@ -2946,86 +3019,100 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
   int row = 0;
   int col = 0;
-
-  texFilterButton =
-      new Gui2Button(windowManager, "button_graphics_texfilter", 0, 0, 30, 3, "");
-  texFilterButton->sig_OnClick.connect([this](...) { OnCycleTextureFiltering(); });
-  anisotropyButton =
-      new Gui2Button(windowManager, "button_graphics_anisotropy", 0, 0, 30, 3, "");
-  anisotropyButton->sig_OnClick.connect([this](...) { OnCycleAnisotropy(); });
-  grid->AddView(texFilterButton, row, 0);
-  grid->AddView(anisotropyButton, row, 1);
-  ++row;
-
-  fpsCapButton =
-      new Gui2Button(windowManager, "button_graphics_fpscap", 0, 0, 30, 3, "");
-  fpsCapButton->sig_OnClick.connect([this](...) { OnCycleFpsCap(); });
-  menuFpsCapButton =
-      new Gui2Button(windowManager, "button_graphics_menufps", 0, 0, 30, 3, "");
-  menuFpsCapButton->sig_OnClick.connect([this](...) { OnCycleMenuFpsCap(); });
-  grid->AddView(fpsCapButton, row, 0);
-  grid->AddView(menuFpsCapButton, row, 1);
-  ++row;
-
-  ssaoQualityButton =
-      new Gui2Button(windowManager, "button_graphics_ssao", 0, 0, 30, 3, "");
-  ssaoQualityButton->sig_OnClick.connect([this](...) { OnCycleSsaoQuality(); });
-  pcfQualityButton =
-      new Gui2Button(windowManager, "button_graphics_pcf", 0, 0, 30, 3, "");
-  pcfQualityButton->sig_OnClick.connect([this](...) { OnCyclePcfQuality(); });
-  grid->AddView(ssaoQualityButton, row, 0);
-  grid->AddView(pcfQualityButton, row, 1);
-  ++row;
-
-  bloomQualityButton =
-      new Gui2Button(windowManager, "button_graphics_bloom", 0, 0, 30, 3, "");
-  bloomQualityButton->sig_OnClick.connect([this](...) { OnCycleBloomQuality(); });
-  vsyncButton =
-      new Gui2Button(windowManager, "button_graphics_vsync", 0, 0, 30, 3, "");
-  vsyncButton->sig_OnClick.connect([this](...) { OnToggleVsync(); });
-  grid->AddView(bloomQualityButton, row, 0);
-  grid->AddView(vsyncButton, row, 1);
-  ++row;
+  auto addOpt = [&](Gui2Button* btn) {
+    if (!btn)
+      return;
+    grid->AddView(btn, row, col);
+    col++;
+    if (col == 2) {
+      col = 0;
+      row++;
+    }
+  };
 
   qualityPresetButton =
       new Gui2Button(windowManager, "button_graphics_preset", 0, 0, 30, 3, "");
   qualityPresetButton->sig_OnClick.connect([this](...) { OnCycleQualityPreset(); });
-  colorDepthButton =
-      new Gui2Button(windowManager, "button_graphics_bpp", 0, 0, 30, 3, "");
-  colorDepthButton->sig_OnClick.connect([this](...) { OnToggleColorDepth(); });
-  grid->AddView(qualityPresetButton, row, 0);
-  grid->AddView(colorDepthButton, row, 1);
-  ++row;
+  addOpt(qualityPresetButton);
+
+  fpsCapButton =
+      new Gui2Button(windowManager, "button_graphics_fpscap", 0, 0, 30, 3, "");
+  fpsCapButton->sig_OnClick.connect([this](...) { OnCycleFpsCap(); });
+  addOpt(fpsCapButton);
+
+  texFilterButton =
+      new Gui2Button(windowManager, "button_graphics_texfilter", 0, 0, 30, 3, "");
+  texFilterButton->sig_OnClick.connect([this](...) { OnCycleTextureFiltering(); });
+  addOpt(texFilterButton);
+
+  anisotropyButton =
+      new Gui2Button(windowManager, "button_graphics_anisotropy", 0, 0, 30, 3, "");
+  anisotropyButton->sig_OnClick.connect([this](...) { OnCycleAnisotropy(); });
+  addOpt(anisotropyButton);
+
+  ssaoQualityButton =
+      new Gui2Button(windowManager, "button_graphics_ssao", 0, 0, 30, 3, "");
+  ssaoQualityButton->sig_OnClick.connect([this](...) { OnCycleSsaoQuality(); });
+  addOpt(ssaoQualityButton);
+
+  pcfQualityButton =
+      new Gui2Button(windowManager, "button_graphics_pcf", 0, 0, 30, 3, "");
+  pcfQualityButton->sig_OnClick.connect([this](...) { OnCyclePcfQuality(); });
+  addOpt(pcfQualityButton);
+
+  bloomQualityButton =
+      new Gui2Button(windowManager, "button_graphics_bloom", 0, 0, 30, 3, "");
+  bloomQualityButton->sig_OnClick.connect([this](...) { OnCycleBloomQuality(); });
+  addOpt(bloomQualityButton);
 
   fxaaButton =
       new Gui2Button(windowManager, "button_graphics_fxaa", 0, 0, 30, 3, "");
   fxaaButton->sig_OnClick.connect([this](...) { OnToggleFxaa(); });
+  addOpt(fxaaButton);
+
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !(defined(__APPLE__) && TARGET_OS_IOS)
+  vsyncButton =
+      new Gui2Button(windowManager, "button_graphics_vsync", 0, 0, 30, 3, "");
+  vsyncButton->sig_OnClick.connect([this](...) { OnToggleVsync(); });
+  addOpt(vsyncButton);
+
   sharpenButton =
       new Gui2Button(windowManager, "button_graphics_sharpen", 0, 0, 30, 3, "");
   sharpenButton->sig_OnClick.connect([this](...) { OnToggleSharpen(); });
-  grid->AddView(fxaaButton, row, 0);
-  grid->AddView(sharpenButton, row, 1);
-  ++row;
+  addOpt(sharpenButton);
+#endif
+
+#if defined(_WIN32) || (!defined(__APPLE__) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__))
+  colorDepthButton =
+      new Gui2Button(windowManager, "button_graphics_bpp", 0, 0, 30, 3, "");
+  colorDepthButton->sig_OnClick.connect([this](...) { OnToggleColorDepth(); });
+  addOpt(colorDepthButton);
+#endif
 
   gammaButton =
       new Gui2Button(windowManager, "button_graphics_gamma", 0, 0, 30, 3, "");
   gammaButton->sig_OnClick.connect([this](...) { OnCycleGamma(); });
+  addOpt(gammaButton);
+
   pitchToneButton =
       new Gui2Button(windowManager, "button_graphics_pitchtone", 0, 0, 30, 3, "");
   pitchToneButton->sig_OnClick.connect([this](...) { OnCyclePitchTone(); });
-  grid->AddView(gammaButton, row, 0);
-  grid->AddView(pitchToneButton, row, 1);
-  ++row;
+  addOpt(pitchToneButton);
 
   timeOfDayButton =
       new Gui2Button(windowManager, "button_graphics_timeofday", 0, 0, 30, 3, "");
   timeOfDayButton->sig_OnClick.connect([this](...) { OnCycleTimeOfDay(); });
+  addOpt(timeOfDayButton);
+
   weatherButton =
       new Gui2Button(windowManager, "button_graphics_weather", 0, 0, 30, 3, "");
   weatherButton->sig_OnClick.connect([this](...) { OnCycleWeather(); });
-  grid->AddView(timeOfDayButton, row, 0);
-  grid->AddView(weatherButton, row, 1);
-  ++row;
+  addOpt(weatherButton);
+
+  if (col != 0) {
+    col = 0;
+    row++;
+  }
 
   RefreshFilterCaptions();
 
@@ -3033,19 +3120,24 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       (GetConfiguration()->Get("context_fullscreen", "false").compare("true") == 0) ? true : false;
 
   for (unsigned int i = 0; i < resolutions.size(); i++) {
-    std::string fullscreenString = "";
     std::string nameSuffix = "";
+    std::string caption = resolutions.at(i).label;
+    if (caption.empty()) {
+      std::string fullscreenString = "";
+      if (resolutions.at(i).fullscreen) {
+        fullscreenString = " (" + Localization::GetInstance().Translate("graphics_fullscreen") + ")";
+      }
+      caption = int_to_str(resolutions.at(i).x) + " x " + int_to_str(resolutions.at(i).y) +
+                fullscreenString;
+    }
     if (resolutions.at(i).fullscreen) {
-      fullscreenString = " (" + Localization::GetInstance().Translate("graphics_fullscreen") + ")";
       nameSuffix = "_fs";
     }
     Gui2Button* button = new Gui2Button(
         windowManager,
         "button_graphics_res" + int_to_str(resolutions.at(i).x) + "x" +
             int_to_str(resolutions.at(i).y) + nameSuffix,
-        0, 0, 30, 3,
-        int_to_str(resolutions.at(i).x) + " x " + int_to_str(resolutions.at(i).y) +
-            fullscreenString /* + " @ " + int_to_str(resolutions.at(i).bpp) + " bpp"*/);
+        0, 0, 30, 3, caption);
     button->sig_OnClick.connect(std::bind(&GraphicsPage::SetResolution, this, i));
     grid->AddView(button, row, col);
 
@@ -3101,15 +3193,10 @@ void GraphicsPage::RefreshFilterCaptions() {
   if (anisotropyButton && anisotropyButton->GetCaptionWidget())
     anisotropyButton->GetCaptionWidget()->SetCaption(anisoLabel);
 
-  const int rawFrameMs = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
-  const std::string fpsVal = (rawFrameMs >= 28) ? "30 FPS" : "60 FPS";
+  const int targetFps = ResolveTargetFps(*GetConfiguration());
+  const std::string fpsVal = int_to_str(targetFps) + " FPS";
   if (fpsCapButton && fpsCapButton->GetCaptionWidget())
     fpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_fps_cap") + ": " + fpsVal);
-
-  const int rawMenuFps = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
-  const std::string menuVal = (rawMenuFps > 0 && rawMenuFps <= 45) ? "30 FPS" : "60 FPS";
-  if (menuFpsCapButton && menuFpsCapButton->GetCaptionWidget())
-    menuFpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_menu_fps_cap") + ": " + menuVal);
 
   const bool ssaoOn = GetConfiguration()->GetBool("graphics_ssao", true);
   const int ssaoSamples = GetConfiguration()->GetInt("graphics_ssao_samples", 12);
@@ -3223,20 +3310,21 @@ void GraphicsPage::ApplyLiveGraphicsSettings() {
 }
 
 void GraphicsPage::OnCycleFpsCap() {
-  const int cur = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
-  const int next = (cur >= 28) ? 16 : 33;  // Strict 30 FPS / 60 FPS max across all platforms
-  GetConfiguration()->SetInt("graphics3d_frametime_ms", next);
+  const int curFps = ResolveTargetFps(*GetConfiguration());
+  const int nextFps = NextTargetFps(curFps);
+  const int nextFrameMs = TargetFpsToFrameTimeMs(nextFps);
+  GetConfiguration()->SetInt("graphics_target_fps", nextFps);
+  GetConfiguration()->SetInt("graphics3d_frametime_ms", nextFrameMs);
+  GetConfiguration()->SetInt("graphics_menu_fps_cap", 0);
   GetConfiguration()->SaveFile(GetConfigFilename());
   if (Scheduler* sched = GetScheduler()) {
-    sched->SetTaskSequenceTime("graphics", next);
+    sched->SetTaskSequenceTime("graphics", nextFrameMs);
   }
   RefreshFilterCaptions();
 }
 
 void GraphicsPage::OnCycleMenuFpsCap() {
-  const int cur = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
-  const int next = (cur <= 45) ? 60 : 30;
-  GetConfiguration()->SetInt("graphics_menu_fps_cap", next);
+  GetConfiguration()->SetInt("graphics_menu_fps_cap", 0);
   GetConfiguration()->SaveFile(GetConfigFilename());
   RefreshFilterCaptions();
 }
@@ -3352,8 +3440,6 @@ void GraphicsPage::OnCycleQualityPreset() {
   GetConfiguration()->SetInt("graphics_ssao_samples", level > 0 ? kSsaoVals[level] : 12);
   GetConfiguration()->SetBool("graphics_bloom", level > 0);
   GetConfiguration()->SetInt("graphics_bloom_quality", level == 0 ? 0 : (level <= 2 ? 1 : 2));
-  GetConfiguration()->SetInt("graphics3d_frametime_ms", level == 0 ? 33 : 16);  // 30 or 60 FPS max
-  GetConfiguration()->SetInt("graphics_menu_fps_cap", level >= 3 ? 60 : 30);
   GetConfiguration()->SetBool("graphics_fxaa", level >= 1);
   GetConfiguration()->SetBool("graphics_sharpen", level >= 3);
   const int texFilt = (level >= 1) ? 2 : 1;

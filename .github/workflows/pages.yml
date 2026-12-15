@@ -42,7 +42,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           cfg = {
-            "game_version": "0.8.1",
+            "game_version": "0.8.8",
             "firebase_project_id": os.environ.get("FIREBASE_PROJECT_ID", ""),
             "firebase_api_key": os.environ.get("FIREBASE_API_KEY", ""),
             "udp_port": 27450,
@@ -66,6 +66,7 @@ jobs:
         run: |
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DGAMEPLAYFOOTBALL_USE_RMLUI=ON \
             -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-wasm/web_assets"
           cmake --build build-wasm --target gameplayfootball --parallel $(nproc)
 

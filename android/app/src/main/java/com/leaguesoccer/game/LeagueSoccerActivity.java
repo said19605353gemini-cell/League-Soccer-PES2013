@@ -31,7 +31,8 @@ public class LeagueSoccerActivity extends SDLActivity {
         File stamp = new File(targetRoot, ".assets_version");
         String expected = String.valueOf(BuildConfig.VERSION_CODE);
         try {
-            if (stamp.exists()) {
+            File uiDir = new File(targetRoot, "ui");
+            if (stamp.exists() && uiDir.exists()) {
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(stamp)))) {
                     String current = br.readLine();
                     if (expected.equals(current)) {
@@ -40,7 +41,7 @@ public class LeagueSoccerActivity extends SDLActivity {
                 }
             }
             AssetManager am = getAssets();
-            String[] topDirs = { "football.config", "online_config.json", "certs", "databases", "locale", "media" };
+            String[] topDirs = { "football.config", "online_config.json", "certs", "databases", "locale", "media", "ui" };
             for (String item : topDirs) {
                 copyAssetRecursive(am, item, new File(targetRoot, item));
             }
@@ -64,7 +65,8 @@ public class LeagueSoccerActivity extends SDLActivity {
             || ext.equals(".ase") || ext.equals(".object") || ext.equals(".ttf") || ext.equals(".sqlite")
             || ext.equals(".json") || ext.equals(".config") || ext.equals(".pem") || ext.equals(".txt")
             || ext.equals(".glsl") || ext.equals(".xml") || ext.equals(".csv") || ext.equals(".util")
-            || ext.equals(".shd") || ext.equals(".frag") || ext.equals(".vert");
+            || ext.equals(".shd") || ext.equals(".frag") || ext.equals(".vert")
+            || ext.equals(".rml") || ext.equals(".rcss") || ext.equals(".ini");
     }
 
     private void copyAssetRecursive(AssetManager am, String assetPath, File outFile) {

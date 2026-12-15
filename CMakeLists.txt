@@ -10,7 +10,7 @@ set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
 set(VERSION_MINOR 8)
-set(VERSION_PATCH 5)
+set(VERSION_PATCH 8)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMakeModules")
@@ -25,6 +25,7 @@ option(GAMEPLAYFOOTBALL_BUILD_CONFIG_TOOL "Build standalone Windows config.exe u
 option(GAMEPLAYFOOTBALL_BUILD_DOCS "Generate API documentation with Doxygen (requires doxygen)." OFF)
 option(GAMEPLAYFOOTBALL_STATIC_CRT "Use static MSVC runtime (/MT, /MTd) on Windows." OFF)
 option(GAMEPLAYFOOTBALL_USE_SOKOL_GFX "Enable cross-platform sokol_gfx renderer backend." ON)
+option(GAMEPLAYFOOTBALL_USE_RMLUI "Enable cross-platform RmlUi + sokol_gfx UI engine." ON)
 option(GAMEPLAYFOOTBALL_USE_WEBRTC "Enable cross-platform WebRTC DataChannel P2P (libdatachannel)." ON)
 option(GAMEPLAYFOOTBALL_USE_MBEDTLS "Build libdatachannel with MbedTLS instead of OpenSSL via FetchContent." OFF)
 if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
@@ -328,6 +329,88 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
   if(NOT MINIAUDIO_INCLUDE_DIR)
     message(FATAL_ERROR "Could not locate miniaudio.h.")
   endif()
+
+  set(GF_RMLUI_TARGET "")
+  set(RMLUI_INCLUDE_DIR "")
+  if(GAMEPLAYFOOTBALL_USE_RMLUI)
+    include(FetchContent)
+    set(_gf_rml_prev_shared "${BUILD_SHARED_LIBS}")
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+    # Standalone FreeType (no zlib/bzip2/png/brotli/harfbuzz deps -> works cleanly on Win/Mac/Linux/Android/Web)
+    set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+    set(_gf_fc_override "")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+      set(_gf_fc_override OVERRIDE_FIND_PACKAGE)
+    endif()
+    FetchContent_Declare(
+      freetype
+      GIT_REPOSITORY https://github.com/freetype/freetype.git
+      GIT_TAG VER-2-13-3
+      GIT_SHALLOW TRUE
+      ${_gf_fc_override}
+    )
+    FetchContent_MakeAvailable(freetype)
+    if(TARGET freetype AND NOT TARGET Freetype::Freetype)
+      add_library(Freetype::Freetype ALIAS freetype)
+    endif()
+    set(FREETYPE_FOUND TRUE CACHE BOOL "" FORCE)
+    set(FREETYPE_INCLUDE_DIRS "${freetype_SOURCE_DIR}/include" CACHE PATH "" FORCE)
+    set(FREETYPE_LIBRARIES freetype CACHE STRING "" FORCE)
+    if(TARGET freetype)
+      if(MSVC)
+        target_compile_options(freetype PRIVATE /W0)
+      else()
+        target_compile_options(freetype PRIVATE -w)
+      endif()
+    endif()
+
+    # RmlUi 6.1 (HTML/CSS layout engine, custom sokol_gfx RenderInterface)
+    set(RMLUI_BACKEND "auto" CACHE STRING "" FORCE)
+    set(RMLUI_FONT_ENGINE "freetype" CACHE STRING "" FORCE)
+    set(RMLUI_SVG_PLUGIN OFF CACHE BOOL "" FORCE)
+    set(RMLUI_LOTTIE_PLUGIN OFF CACHE BOOL "" FORCE)
+    set(RMLUI_LUA_BINDINGS OFF CACHE BOOL "" FORCE)
+    set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
+    set(RMLUI_TESTS OFF CACHE BOOL "" FORCE)
+    set(RMLUI_TRACY_PROFILING OFF CACHE BOOL "" FORCE)
+    set(RMLUI_THIRDPARTY_CONTAINERS ON CACHE BOOL "" FORCE)
+    set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+      rmlui
+      GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
+      GIT_TAG 6.1
+      GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(rmlui)
+
+    if(DEFINED _gf_rml_prev_shared AND NOT "${_gf_rml_prev_shared}" STREQUAL "")
+      set(BUILD_SHARED_LIBS "${_gf_rml_prev_shared}" CACHE BOOL "" FORCE)
+    else()
+      unset(BUILD_SHARED_LIBS CACHE)
+    endif()
+
+    gf_pick_target(GF_RMLUI_TARGET rmlui_core RmlUi::Core rmlui)
+    if(NOT GF_RMLUI_TARGET)
+      message(FATAL_ERROR "Could not locate RmlUi core library target.")
+    endif()
+    foreach(_rml_tgt IN ITEMS rmlui_core)
+      if(TARGET ${_rml_tgt})
+        target_compile_definitions(${_rml_tgt} PUBLIC RMLUI_STATIC_LIB)
+        if(MSVC)
+          target_compile_options(${_rml_tgt} PRIVATE /W0)
+        else()
+          target_compile_options(${_rml_tgt} PRIVATE -w)
+        endif()
+      endif()
+    endforeach()
+    set(RMLUI_INCLUDE_DIR "${rmlui_SOURCE_DIR}/Include")
+    add_compile_definitions(GF_USE_RMLUI=1 RMLUI_STATIC_LIB=1)
+  endif()
 endif()
 
 # Source files
@@ -345,6 +428,7 @@ function(gf_target_includes tgt)
     ${SOKOL_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
     ${MINIZ_INCLUDE_DIRS}
+    ${RMLUI_INCLUDE_DIR}
   )
 endfunction()
 
@@ -503,6 +587,7 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     gf_miniz
     ${GF_SDL3_TARGET}
     ${GF_GLAD_TARGET}
+    ${GF_RMLUI_TARGET}
   )
 
   add_library(leaguelib STATIC ${LEAGUE_SOURCES} ${LEAGUE_HEADERS})
@@ -517,13 +602,13 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
 
   add_library(menulib STATIC ${MENU_SOURCES} ${MENU_HEADERS})
   gf_target_includes(menulib)
-  target_link_libraries(menulib PRIVATE SQLite::SQLite3 onlinelib)
+  target_link_libraries(menulib PRIVATE SQLite::SQLite3 onlinelib ${GF_RMLUI_TARGET})
 
   add_library(datalib STATIC ${DATA_SOURCES} ${DATA_HEADERS})
   gf_target_includes(datalib)
 
   set(LIBRARIES gamelib hidlib menulib datalib leaguelib onlinelib blunted2
-     SQLite::SQLite3 gf_miniz ${GF_SDL3_TARGET} ${GF_GLAD_TARGET})
+     SQLite::SQLite3 gf_miniz ${GF_SDL3_TARGET} ${GF_GLAD_TARGET} ${GF_RMLUI_TARGET})
   if(WIN32)
     list(APPEND LIBRARIES d3d11 dxgi d3dcompiler)
   elseif(IOS)
@@ -592,6 +677,7 @@ if(MSVC)
     ${SOKOL_INCLUDE_DIR}
     ${SQLite3_INCLUDE_DIRS}
     ${MINIZ_INCLUDE_DIRS}
+    ${RMLUI_INCLUDE_DIR}
   )
   
   if(APPLE)
@@ -661,8 +747,14 @@ if(MSVC)
         ${PROJECT_SOURCE_DIR}/data/media
         $<TARGET_FILE_DIR:gameplayfootball>/media
       COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/data/ui
+        $<TARGET_FILE_DIR:gameplayfootball>/ui
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${PROJECT_SOURCE_DIR}/data/locale
         $<TARGET_FILE_DIR:gameplayfootball>/data/locale
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${PROJECT_SOURCE_DIR}/data/ui
+        $<TARGET_FILE_DIR:gameplayfootball>/data/ui
       COMMENT "Copying runtime assets for gameplayfootball"
     )
   endif()
@@ -690,6 +782,7 @@ if(MSVC)
   install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/databases
     ${PROJECT_SOURCE_DIR}/data/locale
     ${PROJECT_SOURCE_DIR}/data/media
+    ${PROJECT_SOURCE_DIR}/data/ui
     DESTINATION bin
   )
   install(DIRECTORY ${PROJECT_SOURCE_DIR}/data/locale

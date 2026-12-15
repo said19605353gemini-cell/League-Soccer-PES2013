@@ -1,0 +1,37 @@
+<rml>
+<head>
+  <title>Scoreboard and Telemetry HUD</title>
+  <link type="text/rcss" href="pes13_base.rcss"/>
+</head>
+<body>
+  <div id="safe-root">
+    <div class="hud-top-wrap">
+      <div id="scoreboard-pill">
+        <img class="sb-logo" id="sb-league-logo" src="media/menu/league.png"/>
+        <div id="sb-clock">00:00</div>
+        <img class="sb-logo" id="sb-home-logo" src="media/menu/league.png"/>
+        <div class="sb-team-name" id="sb-home-name">HOM</div>
+        <div class="sb-score-box">
+          <div class="sb-score-num" id="sb-home-goals">0</div>
+          <div class="sb-score-sep">-</div>
+          <div class="sb-score-num" id="sb-away-goals">0</div>
+        </div>
+        <div class="sb-team-name" id="sb-away-name">AWY</div>
+        <img class="sb-logo" id="sb-away-logo" src="media/menu/league.png"/>
+        <img class="sb-tv-logo" id="sb-tv-logo" src="media/menu/tvlogo.png"/>
+      </div>
+
+      <div id="sb-net-pill"/>
+    </div>
+
+    <div id="telemetry-card">
+      <div class="telemetry-title" id="telemetry-line-0">[F10] ENGINE TELEMETRY</div>
+      <div class="telemetry-line" id="telemetry-line-1"/>
+      <div class="telemetry-line" id="telemetry-line-2"/>
+      <div class="telemetry-line" id="telemetry-line-3"/>
+      <div class="telemetry-line" id="telemetry-line-4"/>
+      <div class="telemetry-line" id="telemetry-line-5"/>
+    </div>
+  </div>
+</body>
+</rml>

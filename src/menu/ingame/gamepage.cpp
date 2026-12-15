@@ -1,6 +1,7 @@
 #include "gamepage.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #ifdef __APPLE__
@@ -19,6 +20,9 @@
 #include "replaymenu.hpp"
 #include "systems/graphics/graphics_system.hpp"
 #include "touchcontrols.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 
 using namespace blunted;
 
@@ -57,6 +61,12 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   betaSign->SetPosition(98.5f - w, 0.8f);
   betaSign->Show();
 
+#ifdef GF_USE_RMLUI
+  telemetryFrame = nullptr;
+  for (int i = 0; i < 6; ++i) {
+    telemetryLines[i] = nullptr;
+  }
+#else
   telemetryFrame = new Gui2Frame(windowManager, "frame_telemetry_f10", 1.8f, 7.5f, 34.0f, 18.0f, true);
   this->AddView(telemetryFrame);
   for (int i = 0; i < 6; ++i) {
@@ -67,6 +77,7 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
     telemetryLines[i]->Show();
   }
   telemetryFrame->Hide();
+#endif
   telemetryLastFpsTime_ms = EnvironmentManager::GetInstance().GetTime_ms();
 
   touchControls = new Gui2TouchControls(windowManager);
@@ -85,6 +96,10 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
 
 GamePage::~GamePage() {
   UserEventManager::GetInstance().SetTouchGameplayActive(false);
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().SetTelemetryState(false, {});
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, 0.0f, 0.0f, nullptr);
+#endif
 
   // todonow: only when connected in the first place?
   // problem is, this function may be called outside of gametask's or match's lifetime.
@@ -110,9 +125,14 @@ GamePage::~GamePage() {
 }
 
 void GamePage::UpdateTelemetryOverlay() {
-  if (!telemetryVisible || !telemetryFrame) {
+  if (!telemetryVisible) {
     return;
   }
+#ifndef GF_USE_RMLUI
+  if (!telemetryFrame) {
+    return;
+  }
+#endif
   int crowdCount = 0;
   if (GraphicsSystem* gs = GetGraphicsSystem()) {
     if (Renderer3D* r3d = gs->GetRenderer3D()) {
@@ -141,15 +161,16 @@ void GamePage::UpdateTelemetryOverlay() {
     }
   }
 
+  std::array<std::string, 6> lines;
   char buf[128];
-  telemetryLines[0]->SetCaption("[F10] ENGINE TELEMETRY");
+  lines[0] = "[F10] ENGINE TELEMETRY";
   std::snprintf(buf, sizeof(buf), "FPS: %d | Skin: GPU | PBR: GGX", telemetryCachedFps);
-  telemetryLines[1]->SetCaption(buf);
+  lines[1] = buf;
   std::snprintf(buf, sizeof(buf), "Crowd: %d Instanced | IK/Blend: 0.12s", crowdCount);
-  telemetryLines[2]->SetCaption(buf);
+  lines[2] = buf;
   std::snprintf(buf, sizeof(buf), "Ball: %.1f km/h | Cam: %s", ballKmh, camLabel);
-  telemetryLines[3]->SetCaption(buf);
-  telemetryLines[4]->SetCaption(netStr);
+  lines[3] = buf;
+  lines[4] = netStr;
   std::snprintf(
       buf, sizeof(buf), "SSAO:%d PCF:%d Bloom:%d | JSON",
       GetConfiguration()->GetBool("graphics_ssao", true)
@@ -161,7 +182,17 @@ void GamePage::UpdateTelemetryOverlay() {
       GetConfiguration()->GetBool("graphics_bloom", true)
           ? GetConfiguration()->GetInt("graphics_bloom_quality", 1)
           : 0);
-  telemetryLines[5]->SetCaption(buf);
+  lines[5] = buf;
+
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().SetTelemetryState(true, lines);
+#else
+  for (int i = 0; i < 6; ++i) {
+    if (telemetryLines[i]) {
+      telemetryLines[i]->SetCaption(lines[i]);
+    }
+  }
+#endif
 }
 
 void GamePage::Process() {
@@ -228,6 +259,18 @@ void GamePage::Process() {
       CreatePage((int)e_PageID_Ingame, properties);
       return;
     }
+#ifdef GF_USE_RMLUI
+    for (const auto& act : RmlUiManager::GetInstance().PopGameplayHudActions()) {
+      if (act.type == RmlUiAction::Type::GameplayToggleGk && match->IsAcademyMode()) {
+        match->RequestAcademyGoalkeeperToggle();
+      } else if (act.type == RmlUiAction::Type::GameplayPause) {
+        Properties properties;
+        properties.Set("teamID", 0);
+        CreatePage((int)e_PageID_Ingame, properties);
+        return;
+      }
+    }
+#endif
 
     const int disconnectedSide = GetMenuTask()->ConsumeControllerDisconnect();
     if (disconnectedSide != 0) {
@@ -335,6 +378,13 @@ void GamePage::ProcessWindowingEvent(WindowingEvent* event) {
 void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   if (event->GetKeyOnce(SDLK_F10)) {
     telemetryVisible = !telemetryVisible;
+#ifdef GF_USE_RMLUI
+    if (telemetryVisible) {
+      UpdateTelemetryOverlay();
+    } else {
+      RmlUiManager::GetInstance().SetTelemetryState(false, {});
+    }
+#else
     if (telemetryFrame) {
       if (telemetryVisible) {
         telemetryFrame->Show();
@@ -343,6 +393,7 @@ void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
         telemetryFrame->Hide();
       }
     }
+#endif
     return;
   }
 

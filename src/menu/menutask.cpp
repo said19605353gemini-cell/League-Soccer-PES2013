@@ -12,6 +12,7 @@
 #include "data/careerdata.hpp"
 #include "framework/scheduler.hpp"
 #include "gametask.hpp"
+#include "graphics_options.hpp"
 #include "hid/controllersetup.hpp"
 #include "ingame/gameover.hpp"
 #include "ingame/ingame.hpp"
@@ -22,6 +23,9 @@
 #include "managers/resourcemanagerpool.hpp"
 #include "pagefactory.hpp"
 #include "visualoptions.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 
 using namespace blunted;
 
@@ -163,10 +167,8 @@ void MenuTask::ProcessPhase() {
   }
 
   if (GetScheduler() && GetConfiguration()) {
-    const int rawMatchFrameMs = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
-    const int matchFrameMs = (rawMatchFrameMs >= 28) ? 33 : 16;  // strict 30 / 60 FPS cap
-    const int rawMenuFpsCap = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
-    const int menuFrameMs = (rawMenuFpsCap > 0 && rawMenuFpsCap <= 45) ? 33 : 16;
+    const int targetFps = ResolveTargetFps(*GetConfiguration());
+    const int desiredFrameMs = TargetFpsToFrameTimeMs(targetFps);
     bool isLivePlaying = false;
     if (auto gameTask = GetGameTask()) {
       std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
@@ -174,21 +176,37 @@ void MenuTask::ProcessPhase() {
         isLivePlaying = !match->GetPause();
       }
     }
-    const int desiredFrameMs = isLivePlaying ? matchFrameMs : std::max(matchFrameMs, menuFrameMs);
     if (desiredFrameMs != lastGraphicsFrametime_ms) {
       GetScheduler()->SetTaskSequenceTime("graphics", desiredFrameMs);
       lastGraphicsFrametime_ms = desiredFrameMs;
 #ifdef __EMSCRIPTEN__
-      emscripten_set_main_loop_timing(EM_TIMING_RAF, desiredFrameMs >= 28 ? 2 : 1);
+      emscripten_set_main_loop_timing(EM_TIMING_RAF, targetFps <= 30 ? 2 : 1);
 #endif
-    }
-    if (!isLivePlaying) {
-      GetScheduler()->SetTaskSequenceTime("game", desiredFrameMs);
     }
     UpdateMenuTouchBarVisibility(isLivePlaying);
   }
 
   HandleRemovedControllers();
+#ifdef GF_USE_RMLUI
+  for (const auto& act : RmlUiManager::GetInstance().PopMenuTouchBarActions()) {
+    if (act.type == RmlUiAction::Type::MenuTouchDir) {
+      if (act.intArg1 < 0)
+        UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_LEFT);
+      else if (act.intArg1 > 0)
+        UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_RIGHT);
+      else if (act.intArg2 < 0)
+        UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_UP);
+      else if (act.intArg2 > 0)
+        UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_DOWN);
+    } else if (act.type == RmlUiAction::Type::MenuTouchConfirm) {
+      UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_RETURN);
+    } else if (act.type == RmlUiAction::Type::MenuTouchBack) {
+      UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_ESCAPE);
+    } else if (act.type == RmlUiAction::Type::MenuTouchR1) {
+      UserEventManager::GetInstance().InjectVirtualKeyTap(SDLK_TAB);
+    }
+  }
+#endif
   Gui2Task::ProcessPhase();
 
   if (menuAction == e_MenuAction_Menu) {
@@ -265,6 +283,13 @@ void MenuTask::ReleaseAllButtons() {
 }
 
 void MenuTask::InitMenuTouchBar() {
+#ifdef GF_USE_RMLUI
+  for (int i = 0; i < 7; ++i) {
+    menuTouchBg[i] = nullptr;
+    menuTouchCap[i] = nullptr;
+  }
+  return;
+#endif
   Gui2Root* root = windowManager ? windowManager->GetRoot() : nullptr;
   if (!root)
     return;
@@ -326,6 +351,10 @@ void MenuTask::UpdateMenuTouchBarVisibility(bool isLivePlaying) {
     return;
   }
   menuTouchVisible = wantBar;
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().UpdateMenuTouchBarState(wantBar);
+  return;
+#endif
   for (int i = 0; i < 7; ++i) {
     if (menuTouchBg[i]) {
       menuTouchBg[i]->SetZPriority(900);

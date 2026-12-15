@@ -5,6 +5,9 @@
 
 #include "managers/usereventmanager.hpp"
 #include "utils/gui2/windowmanager.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 
 namespace {
 
@@ -28,6 +31,9 @@ static constexpr TouchBtnSpec kTouchBtnSpecs[7] = {
 
 Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
     : Gui2View(windowManager, "touch_controls", 0.0f, 0.0f, 100.0f, 100.0f) {
+#ifdef GF_USE_RMLUI
+  return;
+#endif
   // Left analog pad centered at (14.5%, 74.0%) matching UserEventManager::HandleTouchEvent
   stickBaseImg = new Gui2Image(windowManager, "touch_stick_base", 6.5f, 59.8f, 16.0f, 28.4f);
   this->AddView(stickBaseImg);
@@ -82,7 +88,18 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
   ApplyResponsiveLayout();
 }
 
-Gui2TouchControls::~Gui2TouchControls() {}
+Gui2TouchControls::~Gui2TouchControls() {
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, 0.0f, 0.0f, nullptr);
+#endif
+}
+
+void Gui2TouchControls::Hide() {
+  Gui2View::Hide();
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, 0.0f, 0.0f, nullptr);
+#endif
+}
 
 void Gui2TouchControls::PaintJoystickBaseImage(Gui2Image* img) {
   if (!img || !img->GetImage2D()) {
@@ -256,6 +273,15 @@ void Gui2TouchControls::ApplyResponsiveLayout() {
 }
 
 void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
+#ifdef GF_USE_RMLUI
+  float sx = 0.0f;
+  float sy = 0.0f;
+  bool stickActive = false;
+  bool btnState[7] = {false, false, false, false, false, false, false};
+  UserEventManager::GetInstance().GetTouchVisualState(sx, sy, stickActive, btnState);
+  (void)stickActive;
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(true, isAcademyMode, sx, sy, btnState);
+#else
   ApplyResponsiveLayout();
 
   float sx = 0.0f;
@@ -298,4 +324,5 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
       }
     }
   }
+#endif
 }

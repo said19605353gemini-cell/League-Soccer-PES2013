@@ -13,6 +13,7 @@ public:
   virtual ~Gui2TouchControls();
 
   void UpdateVisuals(bool isAcademyMode);
+  void Hide() override;
 
 private:
   void ApplyResponsiveLayout();

@@ -79,7 +79,7 @@ copy_asset() {  # copy_asset <relative path>; prefer the build tree's copy
     cp -R "${source}" "${RESOURCES_DIR}/${rel}"
   fi
 }
-for rel in football.config media databases locale data/football.config data/locale; do
+for rel in football.config media databases locale ui data/football.config data/locale data/ui; do
   copy_asset "${rel}"
 done
 for doc in LICENSE README.md; do

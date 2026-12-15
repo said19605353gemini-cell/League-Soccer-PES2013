@@ -105,6 +105,7 @@ protected:
   };
 
   void RenderCanvas();
+  void SyncRmlMainMenu();
   void ActivateSelected();
 
   Gui2Image* canvas = nullptr;

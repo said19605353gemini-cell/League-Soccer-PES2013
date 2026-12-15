@@ -811,8 +811,8 @@ void Humanoid::Process() {
               match->GetMatchData()->AddShotOnTarget(team->GetID());
               match->AddExcitementBoost(0.55f, 2500);
             }
-            if (isOnTarget || isNearFrame ||
-                (distToGoal <= 26.0f && touchVec.GetLength() >= 15.0f)) {
+            if (distToGoal <= 22.0f && fabs(ballPos.coords[1]) <= 20.0f &&
+                touchVec.GetLength() >= 15.0f && (isOnTarget || isNearFrame)) {
               match->TriggerShotDrama(team->GetID(), ballPos, touchVec.GetLength());
             }
           }

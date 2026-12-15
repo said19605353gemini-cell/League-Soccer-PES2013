@@ -76,8 +76,9 @@ TEST(PerformanceOptionsTest, DefaultFootballConfigAndOptimizedShadersAreConsiste
   };
 
   const std::string cfg = readAll("data/football.config");
+  EXPECT_NE(cfg.find("\"graphics_target_fps\" \"60\""), std::string::npos);
   EXPECT_NE(cfg.find("\"graphics3d_frametime_ms\" \"16\""), std::string::npos);
-  EXPECT_NE(cfg.find("\"graphics_menu_fps_cap\" \"30\""), std::string::npos);
+  EXPECT_NE(cfg.find("\"graphics_menu_fps_cap\" \"0\""), std::string::npos);
   EXPECT_NE(cfg.find("\"graphics_ssao_samples\" \"12\""), std::string::npos);
   EXPECT_NE(cfg.find("\"graphics_shadow_pcf_samples\" \"8\""), std::string::npos);
   EXPECT_NE(cfg.find("\"graphics_bloom_quality\" \"1\""), std::string::npos);

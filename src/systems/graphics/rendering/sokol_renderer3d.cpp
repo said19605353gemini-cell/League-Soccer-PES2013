@@ -46,6 +46,9 @@
 #include "managers/environmentmanager.hpp"
 #include "managers/usereventmanager.hpp"
 #include "r3d_messages.hpp"
+#ifdef GF_USE_RMLUI
+#include "../ui/rml_ui_manager.hpp"
+#endif
 
 namespace blunted {
 
@@ -1353,6 +1356,9 @@ void SokolRenderer3D::FlushDeferredDestroys() {
     }
   }
   sgState->deferredDestroyBuffers.clear();
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().FlushDeferredDestroysOnRenderThread();
+#endif
 }
 
 void SokolRenderer3D::RefreshDrawableSize() {
@@ -1374,6 +1380,10 @@ void SokolRenderer3D::RefreshDrawableSize() {
     }
     UserEventManager::GetInstance().UpdateWindowMetrics(
         std::max(1, winW), std::max(1, winH), safeRect.x, safeRect.y, safeRect.w, safeRect.h);
+#ifdef GF_USE_RMLUI
+    RmlUiManager::GetInstance().OnResizeOnRenderThread(dw, dh, std::max(1, winW), std::max(1, winH),
+                                                       safeRect);
+#endif
 #ifdef _WIN32
     if (d3d11State && d3d11State->swapChain &&
         (d3d11State->width != dw || d3d11State->height != dh)) {
@@ -1428,7 +1438,13 @@ void SokolRenderer3D::SwapBuffers() {
     return;
   }
 #ifdef __EMSCRIPTEN__
-  const bool hasWork = !deferredViews_.empty() || !deferredOverlay2D_.empty();
+  const bool hasRml =
+#ifdef GF_USE_RMLUI
+      RmlUiManager::GetInstance().HasVisibleDocuments();
+#else
+      false;
+#endif
+  const bool hasWork = !deferredViews_.empty() || !deferredOverlay2D_.empty() || hasRml;
   if (!hasWork) {
     if (!emscriptenHasPresentedFirstFrame_) {
       const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
@@ -1454,6 +1470,15 @@ void SokolRenderer3D::SwapBuffers() {
   if (!framePassOpen) {
     const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
     EnsureFramePassOpen(bg);
+  }
+#endif
+#ifdef GF_USE_RMLUI
+  if (RmlUiManager::GetInstance().HasVisibleDocuments()) {
+    const float bg[4] = {0.02f, 0.04f, 0.08f, 1.0f};
+    EnsureFramePassOpen(bg);
+    RefreshDrawableSize();
+    sg_apply_viewport(0, 0, drawable_width, drawable_height, true);
+    RmlUiManager::GetInstance().UpdateAndRenderOnRenderThread(drawable_width, drawable_height);
   }
 #endif
   sg_end_pass();
@@ -2273,8 +2298,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   SDL_StartTextInput(window);
 
   sg_desc sgDesc{};
-  sgDesc.buffer_pool_size = 2048;
-  sgDesc.image_pool_size = 2048;
+  sgDesc.buffer_pool_size = 4096;
+  sgDesc.image_pool_size = 4096;
   sgDesc.sampler_pool_size = 64;
   sgDesc.shader_pool_size = 32;
   sgDesc.pipeline_pool_size = 64;
@@ -2310,8 +2335,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   drawable_height = context_height;
 
   sg_desc sgDesc{};
-  sgDesc.buffer_pool_size = 2048;
-  sgDesc.image_pool_size = 2048;
+  sgDesc.buffer_pool_size = 4096;
+  sgDesc.image_pool_size = 4096;
   sgDesc.sampler_pool_size = 64;
   sgDesc.shader_pool_size = 32;
   sgDesc.pipeline_pool_size = 64;
@@ -2540,8 +2565,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 #endif
 
   sg_desc sgDesc{};
-  sgDesc.buffer_pool_size = 2048;
-  sgDesc.image_pool_size = 2048;
+  sgDesc.buffer_pool_size = 4096;
+  sgDesc.image_pool_size = 4096;
   sgDesc.sampler_pool_size = 64;
   sgDesc.shader_pool_size = 32;
   sgDesc.pipeline_pool_size = 64;
@@ -2576,6 +2601,9 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   InitializePipelines();
   InitializeCrowdBuffers();
   RefreshDrawableSize();
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().InitializeOnRenderThread(drawable_width, drawable_height, window);
+#endif
 
   Log(e_Notice, "SokolRenderer3D", "CreateContext",
       "Initialized sokol_gfx backend=" + std::to_string(static_cast<int>(sg_query_backend())) +
@@ -2591,6 +2619,9 @@ void SokolRenderer3D::Exit() {
       framePassOpen = false;
     }
     FlushDeferredDestroys();
+#ifdef GF_USE_RMLUI
+    RmlUiManager::GetInstance().ShutdownOnRenderThread();
+#endif
     for (auto& kv : sgState->textures) {
       if (kv.second.img.id != SG_INVALID_ID) {
         sg_destroy_image(kv.second.img);
@@ -3214,7 +3245,14 @@ void SokolRenderer3D::operator()() {
           event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_FINGER_UP ||
           event.type == SDL_EVENT_JOYSTICK_ADDED || event.type == SDL_EVENT_JOYSTICK_REMOVED ||
           event.type == SDL_EVENT_KEYMAP_CHANGED;
-      if (contextIsActive || alwaysForward) {
+#ifdef GF_USE_RMLUI
+      const bool consumedByRml =
+          (contextIsActive || alwaysForward) &&
+          RmlUiManager::GetInstance().ProcessSDLEventOnRenderThread(event);
+#else
+      const bool consumedByRml = false;
+#endif
+      if ((contextIsActive || alwaysForward) && (!consumedByRml || alwaysForward)) {
         UserEventManager::GetInstance().InputSDLEvent(event);
       }
     }
@@ -3279,17 +3317,29 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
         event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_FINGER_UP ||
         event.type == SDL_EVENT_JOYSTICK_ADDED || event.type == SDL_EVENT_JOYSTICK_REMOVED ||
         event.type == SDL_EVENT_KEYMAP_CHANGED;
-    if (contextIsActive || alwaysForward) {
+#ifdef GF_USE_RMLUI
+    const bool consumedByRml =
+        (contextIsActive || alwaysForward) &&
+        RmlUiManager::GetInstance().ProcessSDLEventOnRenderThread(event);
+#else
+    const bool consumedByRml = false;
+#endif
+    if ((contextIsActive || alwaysForward) && (!consumedByRml || alwaysForward)) {
       UserEventManager::GetInstance().InputSDLEvent(event);
     }
   }
 
   const uint64_t startMs = SDL_GetTicks();
+#ifdef GF_USE_RMLUI
+  const bool hasRmlVisible = RmlUiManager::GetInstance().HasVisibleDocuments();
+#else
+  const bool hasRmlVisible = false;
+#endif
   for (;;) {
     bool isMessage = false;
     boost::intrusive_ptr<Command> message = messageQueue.GetMessage(isMessage);
     if (!isMessage) {
-      const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty();
+      const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty() || hasRmlVisible;
       if (frameStarted && (SDL_GetTicks() - startMs) < 12) {
         message = messageQueue.WaitForMessage(isMessage, 12);
       }
@@ -3308,7 +3358,7 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
     if (isSwap) {
       break;
     }
-    const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty();
+    const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty() || hasRmlVisible;
     if (!frameStarted && (SDL_GetTicks() - startMs) >= 12) {
       break;
     }

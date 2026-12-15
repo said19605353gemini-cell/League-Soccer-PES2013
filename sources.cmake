@@ -85,6 +85,8 @@ set(SYSTEMS_GRAPHICS_RENDERING_HEADERS
         src/systems/graphics/rendering/sokol_renderer3d.hpp
         src/systems/graphics/rendering/sokol_metal_bridge.hpp
         src/systems/graphics/rendering/r3d_messages.hpp
+        src/systems/graphics/ui/rml_sokol_backend.hpp
+        src/systems/graphics/ui/rml_ui_manager.hpp
         )
 
 set(SYSTEMS_GRAPHICS_SOURCES
@@ -100,6 +102,8 @@ set(SYSTEMS_GRAPHICS_SOURCES
         src/systems/graphics/rendering/r3d_messages.cpp
         src/systems/graphics/rendering/sokol_renderer3d.cpp
         $<$<BOOL:${APPLE}>:src/systems/graphics/rendering/sokol_metal_bridge.mm>
+        src/systems/graphics/ui/rml_sokol_backend.cpp
+        src/systems/graphics/ui/rml_ui_manager.cpp
         src/systems/graphics/graphics_system.cpp
         )
 
@@ -548,6 +552,7 @@ set(MENU_HEADERS
    src/menu/startmatch/loadingmatch.hpp
    src/menu/startmatch/teamselect.hpp
    src/menu/menutask.hpp
+   src/menu/graphics_options.hpp
    src/menu/settings.hpp
    src/menu/controllerselect.hpp
    src/menu/mainmenu.hpp

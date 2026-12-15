@@ -843,16 +843,19 @@ void LoadConfigToAllTabs() {
   const int bloomIdx = (!bloomOn || bloomQual <= 0) ? 0 : (bloomQual >= 2 ? 2 : 1);
   SendMessageW(g_app.cbBloomQuality, CB_SETCURSEL, bloomIdx, 0);
 
+  const int targetFps = g_app.cfg.GetInt("graphics_target_fps", 0);
   const int frameMs = g_app.cfg.GetInt("graphics3d_frametime_ms", 16);
   int fpsIdx = 1;
-  if (frameMs >= 28) fpsIdx = 0;
-  else if (frameMs >= 13) fpsIdx = 1;
-  else if (frameMs > 0) fpsIdx = 2;
-  else fpsIdx = 3;
+  if (targetFps == 30 || (targetFps == 0 && frameMs >= 28)) fpsIdx = 0;
+  else if (targetFps == 60 || (targetFps == 0 && frameMs >= 15)) fpsIdx = 1;
+  else if (targetFps == 75 || (targetFps == 0 && frameMs >= 11)) fpsIdx = 2;
+  else if (targetFps == 120 || (targetFps == 0 && frameMs >= 8)) fpsIdx = 3;
+  else if (targetFps == 144 || (targetFps == 0 && frameMs >= 6)) fpsIdx = 4;
+  else fpsIdx = 5;
   SendMessageW(g_app.cbFpsCap, CB_SETCURSEL, fpsIdx, 0);
 
-  const int menuFps = g_app.cfg.GetInt("graphics_menu_fps_cap", 30);
-  int menuFpsIdx = (menuFps <= 0) ? 2 : (menuFps >= 60 ? 1 : 0);
+  const int menuFps = g_app.cfg.GetInt("graphics_menu_fps_cap", 0);
+  int menuFpsIdx = (menuFps <= 0) ? 0 : (menuFps >= 60 ? 2 : 1);
   SendMessageW(g_app.cbMenuFpsCap, CB_SETCURSEL, menuFpsIdx, 0);
 
   SendMessageW(g_app.chkFxaa, BM_SETCHECK,
@@ -1008,12 +1011,14 @@ bool SaveAllToConfig() {
   g_app.cfg.SetBool("graphics_bloom", bloomIdx > 0);
   g_app.cfg.SetInt("graphics_bloom_quality", bloomIdx);
 
-  static const int kFrameMsChoices[4] = {33, 16, 8, 0};
+  static const int kTargetFpsChoices[6] = {30, 60, 75, 120, 144, 240};
+  static const int kFrameMsChoices[6] = {33, 16, 13, 8, 7, 4};
   const int fpsIdx =
-      std::clamp(static_cast<int>(SendMessageW(g_app.cbFpsCap, CB_GETCURSEL, 0, 0)), 0, 3);
+      std::clamp(static_cast<int>(SendMessageW(g_app.cbFpsCap, CB_GETCURSEL, 0, 0)), 0, 5);
+  g_app.cfg.SetInt("graphics_target_fps", kTargetFpsChoices[fpsIdx]);
   g_app.cfg.SetInt("graphics3d_frametime_ms", kFrameMsChoices[fpsIdx]);
 
-  static const int kMenuFpsChoices[3] = {30, 60, 0};
+  static const int kMenuFpsChoices[3] = {0, 30, 60};
   const int menuFpsIdx =
       std::clamp(static_cast<int>(SendMessageW(g_app.cbMenuFpsCap, CB_GETCURSEL, 0, 0)), 0, 2);
   g_app.cfg.SetInt("graphics_menu_fps_cap", kMenuFpsChoices[menuFpsIdx]);
@@ -1561,18 +1566,20 @@ void BuildUiControls(HWND hwnd) {
       AddCtrl(0, L"BUTTON", L"CAS Keskinlik", BS_AUTOCHECKBOX, 398, 232, 120, 22, IDC_CHK_SHARPEN);
 
   AddCtrl(0, L"STATIC", L"FPS S\u0131n\u0131r\u0131:", 0, 36, 270, 76, 20, -1);
-  g_app.cbFpsCap = AddCtrl(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST, 114, 266, 140, 130, IDC_CB_FPS_CAP);
+  g_app.cbFpsCap = AddCtrl(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST, 114, 266, 140, 160, IDC_CB_FPS_CAP);
   SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"30 FPS (33 ms)"));
   SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"60 FPS (16 ms)"));
+  SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"75 FPS (13 ms)"));
   SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"120 FPS (8 ms)"));
-  SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"S\u0131n\u0131rs\u0131z"));
+  SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"144 FPS (7 ms)"));
+  SendMessageW(g_app.cbFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"240 FPS (4 ms)"));
 
   AddCtrl(0, L"STATIC", L"Men\u00fc FPS:", 0, 274, 270, 62, 20, -1);
   g_app.cbMenuFpsCap = AddCtrl(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST, 338, 266, 178, 120,
                                IDC_CB_MENU_FPS_CAP);
+  SendMessageW(g_app.cbMenuFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Oyun FPS ile Ayn\u0131"));
   SendMessageW(g_app.cbMenuFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"30 FPS (Tasarruf)"));
   SendMessageW(g_app.cbMenuFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"60 FPS"));
-  SendMessageW(g_app.cbMenuFpsCap, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"S\u0131n\u0131rs\u0131z"));
 
   AddCtrl(0, L"STATIC", L"Parlakl\u0131k:", 0, 36, 306, 72, 20, -1);
   g_app.sldGamma = AddCtrl(0, TRACKBAR_CLASSW, L"", TBS_AUTOTICKS, 112, 302, 115, 26, IDC_SLD_GAMMA);

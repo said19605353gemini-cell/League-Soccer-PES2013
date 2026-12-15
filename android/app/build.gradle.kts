@@ -11,8 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 21
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.8.7"
+        versionCode = 12
+        versionName = "0.8.8"
 
         externalNativeBuild {
             cmake {
@@ -21,6 +21,7 @@ android {
                     "-DGAMEPLAYFOOTBALL_BUILD_GAME=ON",
                     "-DBUILD_TESTING=OFF",
                     "-DGAMEPLAYFOOTBALL_USE_SOKOL_GFX=ON",
+                    "-DGAMEPLAYFOOTBALL_USE_RMLUI=ON",
                     "-DGAMEPLAYFOOTBALL_USE_WEBRTC=ON",
                     "-DGAMEPLAYFOOTBALL_USE_MBEDTLS=ON",
                     "-DGAMEPLAYFOOTBALL_USE_CURL=OFF",
@@ -99,7 +100,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("ktx2", "sqlite", "mp3", "wav", "ogg", "ttf", "pem")
+        noCompress += listOf("ktx2", "sqlite", "mp3", "wav", "ogg", "ttf", "pem", "rml", "rcss")
     }
 }
 
@@ -108,7 +109,7 @@ val syncGameAssets = tasks.register<Sync>("syncGameAssets") {
     into(layout.buildDirectory.dir("generated/game_assets"))
     from(dataRoot) {
         include("football.config", "online_config.json", "gamecontrollerdb.txt")
-        include("certs/**", "databases/**", "locale/**", "media/**")
+        include("certs/**", "databases/**", "locale/**", "media/**", "ui/**")
     }
 }
 

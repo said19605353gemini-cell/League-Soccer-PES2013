@@ -1,0 +1,52 @@
+<rml>
+<head>
+  <title>PES 2013 Main Menu</title>
+  <link type="text/rcss" href="pes13_base.rcss"/>
+</head>
+<body>
+  <div class="menu-backdrop">
+    <img class="menu-backdrop-img" src="media/menu/pes13_video/frame_00.png"/>
+    <img class="menu-backdrop-img" src="media/menu/pes13/hex_overlay.png"/>
+    <div class="menu-vignette"/>
+  </div>
+
+  <div id="safe-root">
+    <div class="menu-shell">
+      <div class="menu-topbar">
+        <div id="music-pill">
+          <div class="music-badge">RS</div>
+          <div id="music-track-title">Rio Stadium Groove</div>
+        </div>
+        <div class="topbar-right">
+          <div id="career-badge">
+            <div id="career-badge-text"/>
+          </div>
+          <div class="brand-pill">LEAGUE SOCCER • PES 2013</div>
+        </div>
+      </div>
+
+      <div class="menu-bottom-area">
+        <div class="pes13-ribbon">
+          <div class="hero-card">
+            <img id="hero-icon" src="media/menu/pes13/icons/match.png"/>
+            <div id="hero-badge-title">MATCH</div>
+          </div>
+
+          <div class="ribbon-right">
+            <div id="hero-title">MATCH</div>
+            <div id="menu-tiles"/>
+          </div>
+        </div>
+
+        <div class="menu-footer">
+          <div id="hero-desc">Select a match mode to begin</div>
+          <div class="footer-right">
+            <div id="music-hint-bottom">[Tab / M] Music</div>
+            <div id="legend-text">D-Pad / Arrows | A / Enter | B / Esc</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</rml>

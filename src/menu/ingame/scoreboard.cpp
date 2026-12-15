@@ -8,6 +8,9 @@
 #include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
 #include "utils/gui2/windowmanager.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 
 using namespace blunted;
 
@@ -48,8 +51,20 @@ Gui2ScoreBoard::Gui2ScoreBoard(Gui2WindowManager* windowManager, Match* match)
       windowManager->GetStyle()->GetColor(e_DecorationType_Bright2);  // Yellow/Gold for Time
   Vector3 textOutlineColor = 0;
 
+  timeStr = "00:00";
   goalCount[0] = 0;
   goalCount[1] = 0;
+  homeShortName = match->GetTeam(0)->GetTeamData()->GetShortName();
+  awayShortName = match->GetTeam(1)->GetTeamData()->GetShortName();
+  homeLogoPath = ResolveScoreboardTeamLogo(match->GetTeam(0)->GetTeamData());
+  awayLogoPath = ResolveScoreboardTeamLogo(match->GetTeam(1)->GetTeamData());
+
+#ifdef GF_USE_RMLUI
+  UpdateOnlineStatus();
+  this->Show();
+  SyncRmlScoreboard();
+  return;
+#endif
 
   constexpr float kScoreboardBackgroundAspectRatio = 1024.0f / 64.0f;
   const float scoreboardBackgroundWidth =
@@ -164,7 +179,44 @@ Gui2ScoreBoard::Gui2ScoreBoard(Gui2WindowManager* windowManager, Match* match)
   this->Show();
 }
 
-Gui2ScoreBoard::~Gui2ScoreBoard() {}
+Gui2ScoreBoard::~Gui2ScoreBoard() {
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().SetScoreboardVisibility(false);
+#endif
+}
+
+void Gui2ScoreBoard::Show() {
+  Gui2View::Show();
+#ifdef GF_USE_RMLUI
+  SyncRmlScoreboard();
+#endif
+}
+
+void Gui2ScoreBoard::Hide() {
+  Gui2View::Hide();
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().SetScoreboardVisibility(false);
+#endif
+}
+
+void Gui2ScoreBoard::SyncRmlScoreboard() {
+#ifdef GF_USE_RMLUI
+  RmlScoreboardState st;
+  st.visible = this->IsVisible();
+  st.clockText = timeStr.empty() ? "00:00" : timeStr;
+  st.homeName = homeShortName;
+  st.awayName = awayShortName;
+  st.homeLogo = homeLogoPath;
+  st.awayLogo = awayLogoPath;
+  st.leagueLogo = "media/menu/league.png";
+  st.tvLogo = "media/menu/tvlogo.png";
+  st.netStatus = lastNetStatus;
+  st.netStatusLevel = netStatusLevel;
+  st.homeGoals = goalCount[0];
+  st.awayGoals = goalCount[1];
+  RmlUiManager::GetInstance().SetScoreboardState(st);
+#endif
+}
 
 void Gui2ScoreBoard::GetImages(std::vector<boost::intrusive_ptr<Image2D>>& target) {
   Gui2View::GetImages(target);
@@ -174,40 +226,67 @@ void Gui2ScoreBoard::Redraw() {}
 
 void Gui2ScoreBoard::SetTimeStr(const std::string& timeStr) {
   this->timeStr = timeStr;
-  timeCaption->SetCaption(timeStr);
+  if (timeCaption) {
+    timeCaption->SetCaption(timeStr);
+  }
   UpdateOnlineStatus();
+#ifdef GF_USE_RMLUI
+  SyncRmlScoreboard();
+#endif
 }
 
 void Gui2ScoreBoard::UpdateOnlineStatus() {
-  if (!netStatusCaption)
-    return;
   auto& sess = online::OnlineSession::GetInstance();
   if (!sess.IsInOnlineMatch()) {
     if (!lastNetStatus.empty()) {
       lastNetStatus.clear();
-      netStatusCaption->SetCaption("");
-      netStatusCaption->Hide();
+      netStatusLevel = 0;
+      if (netStatusCaption) {
+        netStatusCaption->SetCaption("");
+        netStatusCaption->Hide();
+      }
+#ifdef GF_USE_RMLUI
+      SyncRmlScoreboard();
+#endif
     }
     return;
   }
   std::string text;
   if (sess.IsReconnecting()) {
     text = "ONLINE | YENIDEN BAGLANIYOR...";
-    netStatusCaption->SetColor(Vector3(255, 195, 65));
+    netStatusLevel = 1;
+    if (netStatusCaption) {
+      netStatusCaption->SetColor(Vector3(255, 195, 65));
+    }
   } else {
     const int ping = sess.GetPingMs();
     text = sess.IsSpectator() ? "ONLINE [SEYIRCI]" : "ONLINE";
     text += (ping >= 0) ? (" | PING: " + int_to_str(ping) + " ms") : " | P2P BAGLI";
-    netStatusCaption->SetColor(ping > 140 ? Vector3(255, 185, 65) : Vector3(95, 245, 165));
+    netStatusLevel = (ping > 140) ? 1 : 0;
+    if (netStatusCaption) {
+      netStatusCaption->SetColor(ping > 140 ? Vector3(255, 185, 65) : Vector3(95, 245, 165));
+    }
   }
   if (text != lastNetStatus) {
     lastNetStatus = text;
-    netStatusCaption->SetCaption(text);
+    if (netStatusCaption) {
+      netStatusCaption->SetCaption(text);
+    }
+#ifdef GF_USE_RMLUI
+    SyncRmlScoreboard();
+#endif
   }
-  netStatusCaption->Show();
+  if (netStatusCaption) {
+    netStatusCaption->Show();
+  }
 }
 
 void Gui2ScoreBoard::SetGoalCount(int teamID, int goalCount) {
   this->goalCount[teamID] = goalCount;
-  goalCountCaption[teamID]->SetCaption(int_to_str(goalCount));
+  if (goalCountCaption[teamID]) {
+    goalCountCaption[teamID]->SetCaption(int_to_str(goalCount));
+  }
+#ifdef GF_USE_RMLUI
+  SyncRmlScoreboard();
+#endif
 }

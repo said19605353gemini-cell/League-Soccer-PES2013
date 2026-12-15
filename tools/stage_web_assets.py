@@ -24,7 +24,9 @@ def write_web_football_config(src_cfg: Path, dst_cfg: Path) -> None:
         "context_y": "720",
         "context_fullscreen": "false",
         "graphics3d_renderer": "sokol",
+        "graphics_target_fps": "60",
         "graphics3d_frametime_ms": "16",
+        "graphics_menu_fps_cap": "0",
         "audio_commentary_lang": "en",
     }
     seen = set()
@@ -260,8 +262,10 @@ def main() -> int:
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    for sub in ("databases", "locale"):
-        shutil.copytree(data_dir / sub, out_dir / sub)
+    for sub in ("databases", "locale", "ui"):
+        src_sub = data_dir / sub
+        if src_sub.exists():
+            shutil.copytree(src_sub, out_dir / sub)
 
     def ignore_media(_dirpath: str, names: list[str]) -> set[str]:
         skip = set()
@@ -280,6 +284,8 @@ def main() -> int:
 
     write_web_football_config(data_dir / "football.config", out_dir / "football.config")
     (out_dir / "data").mkdir(exist_ok=True)
+    if (out_dir / "ui").exists():
+        shutil.copytree(out_dir / "ui", out_dir / "data" / "ui", dirs_exist_ok=True)
     shutil.copy2(out_dir / "football.config", out_dir / "data" / "football.config")
 
     online_src = data_dir / "online_config.json"

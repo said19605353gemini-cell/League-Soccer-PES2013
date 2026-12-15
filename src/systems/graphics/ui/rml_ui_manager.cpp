@@ -1,0 +1,940 @@
+#include "rml_ui_manager.hpp"
+
+#ifdef GF_USE_RMLUI
+
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Event.h>
+#include <RmlUi/Core/EventListener.h>
+#include <RmlUi/Core/Input.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "base/log.hpp"
+#include "managers/usereventmanager.hpp"
+#include "rml_sokol_backend.hpp"
+
+namespace blunted {
+
+namespace {
+
+std::string EscapeRml(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() + 8);
+  for (char c : s) {
+    switch (c) {
+      case '&':
+        out += "&amp;";
+        break;
+      case '<':
+        out += "&lt;";
+        break;
+      case '>':
+        out += "&gt;";
+        break;
+      case '"':
+        out += "&quot;";
+        break;
+      default:
+        out.push_back(c);
+        break;
+    }
+  }
+  return out;
+}
+
+std::string NormalizeAssetAttr(const std::string& raw) {
+  std::string out = raw;
+  std::replace(out.begin(), out.end(), '\\', '/');
+  return out;
+}
+
+void SetElementText(Rml::ElementDocument* doc, const char* id, const std::string& text) {
+  if (!doc)
+    return;
+  if (Rml::Element* el = doc->GetElementById(id)) {
+    el->SetInnerRML(EscapeRml(text));
+  }
+}
+
+void SetElementImageSrc(Rml::ElementDocument* doc, const char* id, const std::string& path) {
+  if (!doc || path.empty())
+    return;
+  if (Rml::Element* el = doc->GetElementById(id)) {
+    const std::string norm = NormalizeAssetAttr(path);
+    if (el->GetAttribute<Rml::String>("src", "") != norm) {
+      el->SetAttribute("src", norm);
+    }
+  }
+}
+
+void SetElementDisplayed(Rml::Element* el, bool shown) {
+  if (!el)
+    return;
+  el->SetProperty("display", shown ? "flex" : "none");
+}
+
+void SetElementBlockDisplayed(Rml::Element* el, bool shown) {
+  if (!el)
+    return;
+  el->SetProperty("display", shown ? "block" : "none");
+}
+
+int GetSdlModifiers() {
+  const SDL_Keymod mod = SDL_GetModState();
+  int rmlMod = 0;
+  if (mod & SDL_KMOD_CTRL)
+    rmlMod |= Rml::Input::KM_CTRL;
+  if (mod & SDL_KMOD_SHIFT)
+    rmlMod |= Rml::Input::KM_SHIFT;
+  if (mod & SDL_KMOD_ALT)
+    rmlMod |= Rml::Input::KM_ALT;
+  if (mod & SDL_KMOD_CAPS)
+    rmlMod |= Rml::Input::KM_CAPSLOCK;
+  if (mod & SDL_KMOD_NUM)
+    rmlMod |= Rml::Input::KM_NUMLOCK;
+  return rmlMod;
+}
+
+Rml::Input::KeyIdentifier TranslateSdlKey(SDL_Keycode key) {
+  switch (key) {
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+      return Rml::Input::KI_RETURN;
+    case SDLK_ESCAPE:
+      return Rml::Input::KI_ESCAPE;
+    case SDLK_BACKSPACE:
+      return Rml::Input::KI_BACK;
+    case SDLK_DELETE:
+      return Rml::Input::KI_DELETE;
+    case SDLK_TAB:
+      return Rml::Input::KI_TAB;
+    case SDLK_LEFT:
+      return Rml::Input::KI_LEFT;
+    case SDLK_RIGHT:
+      return Rml::Input::KI_RIGHT;
+    case SDLK_UP:
+      return Rml::Input::KI_UP;
+    case SDLK_DOWN:
+      return Rml::Input::KI_DOWN;
+    case SDLK_HOME:
+      return Rml::Input::KI_HOME;
+    case SDLK_END:
+      return Rml::Input::KI_END;
+    case SDLK_SPACE:
+      return Rml::Input::KI_SPACE;
+    default:
+      return Rml::Input::KI_UNKNOWN;
+  }
+}
+
+class ActionListener final : public Rml::EventListener {
+public:
+  ActionListener(RmlUiManager* mgr, RmlUiAction action) : mgr_(mgr), action_(action) {}
+
+  void ProcessEvent(Rml::Event& event) override {
+    if (mgr_) {
+      mgr_->PushAction(action_);
+    }
+    event.StopPropagation();
+  }
+
+private:
+  RmlUiManager* mgr_ = nullptr;
+  RmlUiAction action_;
+};
+
+class TileHoverListener final : public Rml::EventListener {
+public:
+  TileHoverListener(RmlUiManager* mgr, int idx) : mgr_(mgr), idx_(idx) {}
+
+  void ProcessEvent(Rml::Event& event) override {
+    if (mgr_) {
+      RmlUiAction act;
+      act.type = RmlUiAction::Type::MainMenuHover;
+      act.intArg1 = idx_;
+      mgr_->PushAction(act);
+    }
+    event.StopPropagation();
+  }
+
+private:
+  RmlUiManager* mgr_ = nullptr;
+  int idx_ = -1;
+};
+
+}  // namespace
+
+struct RmlUiManager::ImplListeners {
+  std::vector<std::unique_ptr<Rml::EventListener>> owned;
+};
+
+RmlUiManager& RmlUiManager::GetInstance() {
+  static RmlUiManager instance;
+  return instance;
+}
+
+RmlUiManager::RmlUiManager() : listeners_(std::make_unique<ImplListeners>()) {}
+
+RmlUiManager::~RmlUiManager() {}
+
+bool RmlUiManager::InitializeOnRenderThread(int drawableW, int drawableH, SDL_Window* /*window*/) {
+  if (initialized_.load()) {
+    return true;
+  }
+
+  drawableW_ = std::max(1, drawableW);
+  drawableH_ = std::max(1, drawableH);
+  winW_ = drawableW_;
+  winH_ = drawableH_;
+  safeRect_ = {0, 0, drawableW_, drawableH_};
+
+  systemInterface_ = std::make_unique<RmlSokolSystemInterface>();
+  fileInterface_ = std::make_unique<RmlSokolFileInterface>();
+  renderInterface_ = std::make_unique<RmlSokolRenderInterface>();
+
+  if (!renderInterface_->Initialize()) {
+    Log(e_Error, "RmlUiManager", "Initialize", "Failed to initialize RmlSokolRenderInterface");
+    renderInterface_.reset();
+    fileInterface_.reset();
+    systemInterface_.reset();
+    return false;
+  }
+
+  Rml::SetSystemInterface(systemInterface_.get());
+  Rml::SetFileInterface(fileInterface_.get());
+  Rml::SetRenderInterface(renderInterface_.get());
+
+  if (!Rml::Initialise()) {
+    Log(e_Error, "RmlUiManager", "Initialize", "Rml::Initialise failed");
+    renderInterface_->Shutdown();
+    renderInterface_.reset();
+    fileInterface_.reset();
+    systemInterface_.reset();
+    return false;
+  }
+
+  // Load project fonts (works across Windows, Linux, macOS, Android, Emscripten)
+  Rml::LoadFontFace("media/fonts/alegreya/AlegreyaSansSC-Bold.ttf", true);
+  Rml::LoadFontFace("media/fonts/alegreya/AlegreyaSansSC-ExtraBold.ttf");
+  Rml::LoadFontFace("media/fonts/alegreya/AlegreyaSansSC-Black.ttf");
+  Rml::LoadFontFace("media/fonts/alegreya/AlegreyaSans-ExtraBold.ttf");
+
+  context_ = Rml::CreateContext("main", Rml::Vector2i(drawableW_, drawableH_));
+  if (!context_) {
+    Log(e_Error, "RmlUiManager", "Initialize", "Failed to create main Rml::Context");
+    Rml::Shutdown();
+    renderInterface_->Shutdown();
+    renderInterface_.reset();
+    fileInterface_.reset();
+    systemInterface_.reset();
+    return false;
+  }
+
+  const float dpRatio = std::clamp(static_cast<float>(drawableH_) / 720.0f, 0.75f, 2.5f);
+  context_->SetDensityIndependentPixelRatio(dpRatio);
+
+  auto attachClick = [&](Rml::ElementDocument* doc, const char* id, RmlUiAction act) {
+    if (!doc)
+      return;
+    if (Rml::Element* el = doc->GetElementById(id)) {
+      auto l = std::make_unique<ActionListener>(this, act);
+      el->AddEventListener(Rml::EventId::Click, l.get());
+      listeners_->owned.push_back(std::move(l));
+    }
+  };
+
+  auto attachMouseDown = [&](Rml::ElementDocument* doc, const char* id, RmlUiAction act) {
+    if (!doc)
+      return;
+    if (Rml::Element* el = doc->GetElementById(id)) {
+      auto l = std::make_unique<ActionListener>(this, act);
+      el->AddEventListener(Rml::EventId::Mousedown, l.get());
+      listeners_->owned.push_back(std::move(l));
+    }
+  };
+
+  mainMenuDoc_ = context_->LoadDocument("ui/main_menu.rml");
+  if (mainMenuDoc_) {
+    attachClick(mainMenuDoc_, "music-pill",
+                RmlUiAction{RmlUiAction::Type::MainMenuMusicClick, 0, 0});
+    if (Rml::Element* pill = mainMenuDoc_->GetElementById("music-pill")) {
+      auto over = std::make_unique<ActionListener>(
+          this, RmlUiAction{RmlUiAction::Type::MainMenuHover, -2, 1});
+      auto out = std::make_unique<ActionListener>(
+          this, RmlUiAction{RmlUiAction::Type::MainMenuHover, -2, 0});
+      pill->AddEventListener(Rml::EventId::Mouseover, over.get());
+      pill->AddEventListener(Rml::EventId::Mouseout, out.get());
+      listeners_->owned.push_back(std::move(over));
+      listeners_->owned.push_back(std::move(out));
+    }
+    mainMenuDoc_->Hide();
+  } else {
+    Log(e_Warning, "RmlUiManager", "Initialize", "Could not load ui/main_menu.rml");
+  }
+
+  scoreboardDoc_ = context_->LoadDocument("ui/scoreboard_hud.rml");
+  if (scoreboardDoc_) {
+    scoreboardDoc_->Hide();
+  } else {
+    Log(e_Warning, "RmlUiManager", "Initialize", "Could not load ui/scoreboard_hud.rml");
+  }
+
+  touchHudDoc_ = context_->LoadDocument("ui/touch_hud.rml");
+  if (touchHudDoc_) {
+    attachMouseDown(touchHudDoc_, "btn-touch-left",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchDir, -1, 0});
+    attachMouseDown(touchHudDoc_, "btn-touch-up",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchDir, 0, -1});
+    attachMouseDown(touchHudDoc_, "btn-touch-down",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchDir, 0, 1});
+    attachMouseDown(touchHudDoc_, "btn-touch-right",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchDir, 1, 0});
+    attachMouseDown(touchHudDoc_, "btn-touch-back",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchBack, 0, 0});
+    attachMouseDown(touchHudDoc_, "btn-touch-r1",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchR1, 0, 0});
+    attachMouseDown(touchHudDoc_, "btn-touch-confirm",
+                    RmlUiAction{RmlUiAction::Type::MenuTouchConfirm, 0, 0});
+    attachMouseDown(touchHudDoc_, "touch-pause-btn",
+                    RmlUiAction{RmlUiAction::Type::GameplayPause, 0, 0});
+    attachMouseDown(touchHudDoc_, "touch-gk-btn",
+                    RmlUiAction{RmlUiAction::Type::GameplayToggleGk, 0, 0});
+    touchHudDoc_->Hide();
+  } else {
+    Log(e_Warning, "RmlUiManager", "Initialize", "Could not load ui/touch_hud.rml");
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    mainMenuDirty_ = true;
+    scoreboardDirty_ = true;
+    touchHudDirty_ = true;
+    safeAreaDirty_ = true;
+  }
+
+  initialized_.store(true);
+  Log(e_Notice, "RmlUiManager", "Initialize",
+      "Initialized RmlUi 6.1 + FreeType + sokol_gfx (" + std::to_string(drawableW_) + "x" +
+          std::to_string(drawableH_) + ")");
+  return true;
+}
+
+void RmlUiManager::ShutdownOnRenderThread() {
+  if (!initialized_.load()) {
+    return;
+  }
+  initialized_.store(false);
+  mainVisibleAtomic_.store(false);
+  scoreboardVisibleAtomic_.store(false);
+  gameplayTouchVisibleAtomic_.store(false);
+  menuBarVisibleAtomic_.store(false);
+
+  if (mainMenuDoc_) {
+    mainMenuDoc_->Close();
+    mainMenuDoc_ = nullptr;
+  }
+  if (scoreboardDoc_) {
+    scoreboardDoc_->Close();
+    scoreboardDoc_ = nullptr;
+  }
+  if (touchHudDoc_) {
+    touchHudDoc_->Close();
+    touchHudDoc_ = nullptr;
+  }
+  if (context_) {
+    Rml::RemoveContext("main");
+    context_ = nullptr;
+  }
+
+  listeners_->owned.clear();
+  Rml::Shutdown();
+  if (renderInterface_) {
+    renderInterface_->Shutdown();
+  }
+  renderInterface_.reset();
+  fileInterface_.reset();
+  systemInterface_.reset();
+}
+
+void RmlUiManager::OnResizeOnRenderThread(int drawableW, int drawableH, int winW, int winH,
+                                          const SDL_Rect& safeRect) {
+  drawableW_ = std::max(1, drawableW);
+  drawableH_ = std::max(1, drawableH);
+  winW_ = std::max(1, winW);
+  winH_ = std::max(1, winH);
+  safeRect_ = safeRect;
+
+  if (context_) {
+    context_->SetDimensions(Rml::Vector2i(drawableW_, drawableH_));
+    const float dpRatio = std::clamp(static_cast<float>(drawableH_) / 720.0f, 0.75f, 2.5f);
+    context_->SetDensityIndependentPixelRatio(dpRatio);
+  }
+  std::lock_guard<std::mutex> lock(stateMutex_);
+  safeAreaDirty_ = true;
+}
+
+bool RmlUiManager::ProcessSDLEventOnRenderThread(const SDL_Event& event) {
+  if (!initialized_.load() || !context_ || !HasVisibleDocuments()) {
+    return false;
+  }
+
+  const float scaleX = static_cast<float>(drawableW_) / static_cast<float>(std::max(1, winW_));
+  const float scaleY = static_cast<float>(drawableH_) / static_cast<float>(std::max(1, winH_));
+  const int mods = GetSdlModifiers();
+
+  switch (event.type) {
+    case SDL_EVENT_MOUSE_MOTION: {
+      if (event.motion.which == SDL_TOUCH_MOUSEID)
+        return false;
+      const int mx = static_cast<int>(std::lround(event.motion.x * scaleX));
+      const int my = static_cast<int>(std::lround(event.motion.y * scaleY));
+      context_->ProcessMouseMove(mx, my, mods);
+      return false;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+      if (event.button.which == SDL_TOUCH_MOUSEID)
+        return false;
+      const int mx = static_cast<int>(std::lround(event.button.x * scaleX));
+      const int my = static_cast<int>(std::lround(event.button.y * scaleY));
+      context_->ProcessMouseMove(mx, my, mods);
+      const int btn = (event.button.button == SDL_BUTTON_RIGHT) ? 1
+                      : (event.button.button == SDL_BUTTON_MIDDLE) ? 2
+                                                                   : 0;
+      const bool hitInteractive = !context_->ProcessMouseButtonDown(btn, mods);
+      return hitInteractive && (mainVisibleAtomic_.load() || menuBarVisibleAtomic_.load() ||
+                                gameplayTouchVisibleAtomic_.load());
+    }
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+      if (event.button.which == SDL_TOUCH_MOUSEID)
+        return false;
+      const int mx = static_cast<int>(std::lround(event.button.x * scaleX));
+      const int my = static_cast<int>(std::lround(event.button.y * scaleY));
+      context_->ProcessMouseMove(mx, my, mods);
+      const int btn = (event.button.button == SDL_BUTTON_RIGHT) ? 1
+                      : (event.button.button == SDL_BUTTON_MIDDLE) ? 2
+                                                                   : 0;
+      context_->ProcessMouseButtonUp(btn, mods);
+      return false;
+    }
+    case SDL_EVENT_MOUSE_WHEEL:
+      context_->ProcessMouseWheel(-event.wheel.y, mods);
+      return false;
+    case SDL_EVENT_FINGER_DOWN: {
+      if (gameplayTouchVisibleAtomic_.load()) {
+        // Multi-touch analog stick + 7 gameplay buttons remain driven by UserEventManager.
+        return false;
+      }
+      if (!mainVisibleAtomic_.load() && !menuBarVisibleAtomic_.load()) {
+        return false;
+      }
+      const int tx = static_cast<int>(std::lround(event.tfinger.x * static_cast<float>(drawableW_)));
+      const int ty = static_cast<int>(std::lround(event.tfinger.y * static_cast<float>(drawableH_)));
+      context_->ProcessMouseMove(tx, ty, 0);
+      // In RmlUi, ProcessMouseButtonDown returns false if event propagation was stopped by a listener.
+      const bool stopped = !context_->ProcessMouseButtonDown(0, 0);
+      return stopped;
+    }
+    case SDL_EVENT_FINGER_MOTION: {
+      if (!gameplayTouchVisibleAtomic_.load() && (mainVisibleAtomic_.load() || menuBarVisibleAtomic_.load())) {
+        const int tx = static_cast<int>(std::lround(event.tfinger.x * static_cast<float>(drawableW_)));
+        const int ty = static_cast<int>(std::lround(event.tfinger.y * static_cast<float>(drawableH_)));
+        context_->ProcessMouseMove(tx, ty, 0);
+      }
+      return false;
+    }
+    case SDL_EVENT_FINGER_UP: {
+      if (!gameplayTouchVisibleAtomic_.load() && (mainVisibleAtomic_.load() || menuBarVisibleAtomic_.load())) {
+        const int tx = static_cast<int>(std::lround(event.tfinger.x * static_cast<float>(drawableW_)));
+        const int ty = static_cast<int>(std::lround(event.tfinger.y * static_cast<float>(drawableH_)));
+        context_->ProcessMouseMove(tx, ty, 0);
+        context_->ProcessMouseButtonUp(0, 0);
+      }
+      return false;
+    }
+    case SDL_EVENT_KEY_DOWN: {
+      const Rml::Input::KeyIdentifier ki = TranslateSdlKey(event.key.key);
+      if (ki != Rml::Input::KI_UNKNOWN) {
+        context_->ProcessKeyDown(ki, mods);
+      }
+      return false;
+    }
+    case SDL_EVENT_KEY_UP: {
+      const Rml::Input::KeyIdentifier ki = TranslateSdlKey(event.key.key);
+      if (ki != Rml::Input::KI_UNKNOWN) {
+        context_->ProcessKeyUp(ki, mods);
+      }
+      return false;
+    }
+    case SDL_EVENT_TEXT_INPUT:
+      if (event.text.text && event.text.text[0] != '\0') {
+        context_->ProcessTextInput(event.text.text);
+      }
+      return false;
+    default:
+      return false;
+  }
+}
+
+void RmlUiManager::ApplySafeAreaVars() {
+  if (!touchHudDoc_ && !mainMenuDoc_ && !scoreboardDoc_)
+    return;
+  const float w = static_cast<float>(std::max(1, winW_));
+  const float h = static_cast<float>(std::max(1, winH_));
+  const float insetL = std::clamp(static_cast<float>(safeRect_.x) / w * 100.0f, 0.0f, 8.0f);
+  const float insetR =
+      std::clamp(static_cast<float>(std::max(0, winW_ - (safeRect_.x + safeRect_.w))) / w * 100.0f,
+                 0.0f, 8.0f);
+  const float insetT = std::clamp(static_cast<float>(safeRect_.y) / h * 100.0f, 0.0f, 6.0f);
+  const float insetB =
+      std::clamp(static_cast<float>(std::max(0, winH_ - (safeRect_.y + safeRect_.h))) / h * 100.0f,
+                 0.0f, 6.0f);
+
+  auto applyPadding = [&](Rml::ElementDocument* doc) {
+    if (!doc)
+      return;
+    if (Rml::Element* safe = doc->GetElementById("safe-root")) {
+      char buf[64];
+      std::snprintf(buf, sizeof(buf), "%.2f%%", insetT);
+      safe->SetProperty("padding-top", buf);
+      std::snprintf(buf, sizeof(buf), "%.2f%%", insetR);
+      safe->SetProperty("padding-right", buf);
+      std::snprintf(buf, sizeof(buf), "%.2f%%", insetB);
+      safe->SetProperty("padding-bottom", buf);
+      std::snprintf(buf, sizeof(buf), "%.2f%%", insetL);
+      safe->SetProperty("padding-left", buf);
+    }
+  };
+  applyPadding(mainMenuDoc_);
+  applyPadding(scoreboardDoc_);
+  applyPadding(touchHudDoc_);
+}
+
+void RmlUiManager::SyncMainMenuDom() {
+  if (!mainMenuDoc_)
+    return;
+
+  RmlMainMenuState snap;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    snap = mainMenuState_;
+  }
+
+  if (!snap.visible) {
+    mainMenuDoc_->Hide();
+    return;
+  }
+
+  std::string sig;
+  for (const auto& it : snap.items) {
+    sig += it.title + "|" + it.iconPath + ";";
+  }
+
+  if (sig != lastMainItemsSignature_) {
+    lastMainItemsSignature_ = sig;
+    if (Rml::Element* strip = mainMenuDoc_->GetElementById("menu-tiles")) {
+      std::string rml;
+      for (size_t i = 0; i < snap.items.size(); ++i) {
+        const auto& item = snap.items[i];
+        rml += "<div class=\"menu-tile\" id=\"menu-tile-" + std::to_string(i) + "\">";
+        rml += "<img class=\"tile-icon\" src=\"" + NormalizeAssetAttr(item.iconPath) + "\"/>";
+        rml += "<div class=\"tile-label\">" + EscapeRml(item.title) + "</div>";
+        rml += "</div>";
+      }
+      strip->SetInnerRML(rml);
+
+      for (size_t i = 0; i < snap.items.size(); ++i) {
+        const std::string tileId = "menu-tile-" + std::to_string(i);
+        if (Rml::Element* el = mainMenuDoc_->GetElementById(tileId)) {
+          auto over = std::make_unique<TileHoverListener>(this, static_cast<int>(i));
+          auto click = std::make_unique<ActionListener>(
+              this, RmlUiAction{RmlUiAction::Type::MainMenuActivate, static_cast<int>(i), 0});
+          el->AddEventListener(Rml::EventId::Mouseover, over.get());
+          el->AddEventListener(Rml::EventId::Click, click.get());
+          listeners_->owned.push_back(std::move(over));
+          listeners_->owned.push_back(std::move(click));
+        }
+      }
+    }
+  }
+
+  const int n = static_cast<int>(snap.items.size());
+  const int sel = (n > 0) ? std::clamp(snap.selectedIndex, 0, n - 1) : 0;
+  for (int i = 0; i < n; ++i) {
+    const std::string tileId = "menu-tile-" + std::to_string(i);
+    if (Rml::Element* el = mainMenuDoc_->GetElementById(tileId)) {
+      el->SetClass("active", i == sel);
+      el->SetClass("hovered", i == snap.hoveredIndex);
+    }
+  }
+
+  if (n > 0) {
+    const auto& cur = snap.items[sel];
+    SetElementImageSrc(mainMenuDoc_, "hero-icon", cur.iconPath);
+    SetElementText(mainMenuDoc_, "hero-badge-title", cur.title);
+    SetElementText(mainMenuDoc_, "hero-title", cur.title);
+    SetElementText(mainMenuDoc_, "hero-desc", cur.desc);
+  }
+
+  SetElementText(mainMenuDoc_, "music-track-title", snap.trackTitle);
+  SetElementText(mainMenuDoc_, "music-hint-bottom", "[Tab / M] " + snap.trackTitle);
+  if (Rml::Element* pill = mainMenuDoc_->GetElementById("music-pill")) {
+    pill->SetClass("hovered", snap.hoveredMusicPill);
+  }
+
+  if (Rml::Element* badge = mainMenuDoc_->GetElementById("career-badge")) {
+    const bool hasCareer = !snap.activeCareerText.empty();
+    SetElementDisplayed(badge, hasCareer);
+    if (hasCareer) {
+      SetElementText(mainMenuDoc_, "career-badge-text", snap.activeCareerText);
+    }
+  }
+
+  SetElementText(mainMenuDoc_, "legend-text",
+                 snap.navHint + "  |  " + snap.confirmHint + "  |  " + snap.backHint);
+
+  mainMenuDoc_->Show();
+}
+
+void RmlUiManager::SyncScoreboardDom() {
+  if (!scoreboardDoc_)
+    return;
+
+  RmlScoreboardState snap;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    snap = scoreboardState_;
+  }
+
+  if (!snap.visible && !snap.telemetryVisible) {
+    scoreboardDoc_->Hide();
+    return;
+  }
+
+  if (Rml::Element* board = scoreboardDoc_->GetElementById("scoreboard-pill")) {
+    SetElementDisplayed(board, snap.visible);
+  }
+  if (snap.visible) {
+    SetElementImageSrc(scoreboardDoc_, "sb-league-logo", snap.leagueLogo);
+    SetElementImageSrc(scoreboardDoc_, "sb-home-logo", snap.homeLogo);
+    SetElementImageSrc(scoreboardDoc_, "sb-away-logo", snap.awayLogo);
+    SetElementImageSrc(scoreboardDoc_, "sb-tv-logo", snap.tvLogo);
+    SetElementText(scoreboardDoc_, "sb-clock", snap.clockText);
+    SetElementText(scoreboardDoc_, "sb-home-name", snap.homeName);
+    SetElementText(scoreboardDoc_, "sb-away-name", snap.awayName);
+    SetElementText(scoreboardDoc_, "sb-home-goals", std::to_string(snap.homeGoals));
+    SetElementText(scoreboardDoc_, "sb-away-goals", std::to_string(snap.awayGoals));
+
+    if (Rml::Element* netEl = scoreboardDoc_->GetElementById("sb-net-pill")) {
+      const bool hasNet = !snap.netStatus.empty();
+      SetElementBlockDisplayed(netEl, hasNet);
+      if (hasNet) {
+        netEl->SetInnerRML(EscapeRml(snap.netStatus));
+        netEl->SetClass("warn", snap.netStatusLevel > 0);
+      }
+    }
+  }
+
+  if (Rml::Element* telCard = scoreboardDoc_->GetElementById("telemetry-card")) {
+    SetElementBlockDisplayed(telCard, snap.telemetryVisible);
+    if (snap.telemetryVisible) {
+      for (int i = 0; i < 6; ++i) {
+        const std::string lineId = "telemetry-line-" + std::to_string(i);
+        SetElementText(scoreboardDoc_, lineId.c_str(), snap.telemetryLines[i]);
+      }
+    }
+  }
+
+  scoreboardDoc_->Show();
+}
+
+void RmlUiManager::SyncTouchHudDom() {
+  if (!touchHudDoc_)
+    return;
+
+  RmlTouchHudState snap;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    snap = touchHudState_;
+  }
+
+  if (!snap.gameplayVisible && !snap.menuBarVisible) {
+    touchHudDoc_->Hide();
+    return;
+  }
+
+  if (Rml::Element* gp = touchHudDoc_->GetElementById("gameplay-touch-layer")) {
+    SetElementBlockDisplayed(gp, snap.gameplayVisible);
+  }
+  if (snap.gameplayVisible) {
+    const TouchControlLayout L = UserEventManager::GetInstance().GetTouchControlLayout();
+
+    auto placeBox = [&](const char* id, float xPct, float yPct, float wPct, float hPct) {
+      if (Rml::Element* el = touchHudDoc_->GetElementById(id)) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.2f%%", xPct);
+        el->SetProperty("left", buf);
+        std::snprintf(buf, sizeof(buf), "%.2f%%", yPct);
+        el->SetProperty("top", buf);
+        std::snprintf(buf, sizeof(buf), "%.2f%%", wPct);
+        el->SetProperty("width", buf);
+        std::snprintf(buf, sizeof(buf), "%.2f%%", hPct);
+        el->SetProperty("height", buf);
+      }
+    };
+
+    const float baseW = L.stickRx * 200.0f;
+    const float baseH = L.stickRy * 200.0f;
+    placeBox("touch-stick-base", L.stickCx * 100.0f - baseW * 0.5f, L.stickCy * 100.0f - baseH * 0.5f,
+             baseW, baseH);
+
+    const float kw = L.stickKnobW * 100.0f;
+    const float kh = L.stickKnobH * 100.0f;
+    placeBox("touch-stick-knob", L.stickCx * 100.0f - kw * 0.5f + snap.stickX * 4.8f * L.aspectScale,
+             L.stickCy * 100.0f - kh * 0.5f - snap.stickY * 8.4f, kw, kh);
+
+    for (int i = 0; i < 7; ++i) {
+      const std::string id = "touch-action-" + std::to_string(i);
+      const float bw = L.btnW[i] * 100.0f;
+      const float bh = L.btnH[i] * 100.0f;
+      placeBox(id.c_str(), L.btnCx[i] * 100.0f - bw * 0.5f, L.btnCy[i] * 100.0f - bh * 0.5f, bw,
+               bh);
+      if (Rml::Element* el = touchHudDoc_->GetElementById(id)) {
+        el->SetClass("active", snap.btnActive[i]);
+      }
+    }
+
+    placeBox("touch-pause-btn", L.pauseX * 100.0f, L.pauseY * 100.0f, L.pauseW * 100.0f,
+             L.pauseH * 100.0f);
+    if (Rml::Element* gk = touchHudDoc_->GetElementById("touch-gk-btn")) {
+      SetElementDisplayed(gk, snap.academyGkVisible);
+      if (snap.academyGkVisible) {
+        placeBox("touch-gk-btn", L.gkX * 100.0f, L.gkY * 100.0f, L.gkW * 100.0f, L.gkH * 100.0f);
+      }
+    }
+  }
+
+  if (Rml::Element* bar = touchHudDoc_->GetElementById("menu-touch-bar")) {
+    SetElementDisplayed(bar, snap.menuBarVisible);
+  }
+
+  touchHudDoc_->Show();
+}
+
+void RmlUiManager::SyncDocumentsOnRenderThread() {
+  bool syncMain = false;
+  bool syncBoard = false;
+  bool syncTouch = false;
+  bool syncSafe = false;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    syncMain = mainMenuDirty_;
+    syncBoard = scoreboardDirty_;
+    syncTouch = touchHudDirty_;
+    syncSafe = safeAreaDirty_;
+    mainMenuDirty_ = false;
+    scoreboardDirty_ = false;
+    touchHudDirty_ = false;
+    safeAreaDirty_ = false;
+  }
+
+  if (syncSafe) {
+    ApplySafeAreaVars();
+  }
+  if (syncMain) {
+    SyncMainMenuDom();
+  }
+  if (syncBoard) {
+    SyncScoreboardDom();
+  }
+  if (syncTouch) {
+    SyncTouchHudDom();
+  }
+}
+
+void RmlUiManager::UpdateAndRenderOnRenderThread(int drawableW, int drawableH) {
+  if (!initialized_.load() || !context_ || !renderInterface_) {
+    return;
+  }
+  if (drawableW <= 0 || drawableH <= 0) {
+    return;
+  }
+
+  SyncDocumentsOnRenderThread();
+  context_->Update();
+
+  renderInterface_->BeginFrame(drawableW, drawableH);
+  context_->Render();
+  renderInterface_->EndFrame();
+}
+
+void RmlUiManager::FlushDeferredDestroysOnRenderThread() {
+  if (renderInterface_) {
+    renderInterface_->FlushDeferredDestroys();
+  }
+}
+
+bool RmlUiManager::HasVisibleDocuments() const {
+  if (!initialized_.load()) {
+    return false;
+  }
+  return mainVisibleAtomic_.load() || scoreboardVisibleAtomic_.load() ||
+         gameplayTouchVisibleAtomic_.load() || menuBarVisibleAtomic_.load();
+}
+
+void RmlUiManager::SetMainMenuState(const RmlMainMenuState& state) {
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    mainMenuState_ = state;
+    mainMenuDirty_ = true;
+  }
+  mainVisibleAtomic_.store(state.visible);
+}
+
+void RmlUiManager::HideMainMenu() {
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    mainMenuState_.visible = false;
+    mainMenuDirty_ = true;
+  }
+  mainVisibleAtomic_.store(false);
+}
+
+void RmlUiManager::SetScoreboardState(const RmlScoreboardState& state) {
+  bool anyVisible = false;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    const bool prevTel = scoreboardState_.telemetryVisible;
+    const auto prevTelLines = scoreboardState_.telemetryLines;
+    scoreboardState_ = state;
+    scoreboardState_.telemetryVisible = prevTel;
+    scoreboardState_.telemetryLines = prevTelLines;
+    scoreboardDirty_ = true;
+    anyVisible = scoreboardState_.visible || scoreboardState_.telemetryVisible;
+  }
+  scoreboardVisibleAtomic_.store(anyVisible);
+}
+
+void RmlUiManager::SetScoreboardVisibility(bool visible) {
+  bool anyVisible = false;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    if (scoreboardState_.visible != visible) {
+      scoreboardState_.visible = visible;
+      scoreboardDirty_ = true;
+    }
+    anyVisible = scoreboardState_.visible || scoreboardState_.telemetryVisible;
+  }
+  scoreboardVisibleAtomic_.store(anyVisible);
+}
+
+void RmlUiManager::SetTelemetryState(bool visible, const std::array<std::string, 6>& lines) {
+  bool anyVisible = false;
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    scoreboardState_.telemetryVisible = visible;
+    scoreboardState_.telemetryLines = lines;
+    scoreboardDirty_ = true;
+    anyVisible = scoreboardState_.visible || scoreboardState_.telemetryVisible;
+  }
+  scoreboardVisibleAtomic_.store(anyVisible);
+}
+
+void RmlUiManager::UpdateGameplayTouchState(bool visible, bool academyGkVisible, float stickX,
+                                            float stickY, const bool btnActive[7]) {
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    touchHudState_.gameplayVisible = visible;
+    touchHudState_.academyGkVisible = academyGkVisible;
+    touchHudState_.stickX = stickX;
+    touchHudState_.stickY = stickY;
+    for (int i = 0; i < 7; ++i) {
+      touchHudState_.btnActive[i] = btnActive ? btnActive[i] : false;
+    }
+    touchHudDirty_ = true;
+  }
+  gameplayTouchVisibleAtomic_.store(visible);
+}
+
+void RmlUiManager::UpdateMenuTouchBarState(bool visible) {
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    if (touchHudState_.menuBarVisible != visible) {
+      touchHudState_.menuBarVisible = visible;
+      touchHudDirty_ = true;
+    }
+  }
+  menuBarVisibleAtomic_.store(visible);
+}
+
+void RmlUiManager::PushAction(const RmlUiAction& action) {
+  std::lock_guard<std::mutex> lock(actionMutex_);
+  if (pendingActions_.size() < 64) {
+    pendingActions_.push_back(action);
+  }
+}
+
+std::vector<RmlUiAction> RmlUiManager::PopActions() {
+  std::lock_guard<std::mutex> lock(actionMutex_);
+  std::vector<RmlUiAction> out;
+  out.swap(pendingActions_);
+  return out;
+}
+
+std::vector<RmlUiAction> RmlUiManager::PopMainMenuActions() {
+  std::lock_guard<std::mutex> lock(actionMutex_);
+  std::vector<RmlUiAction> out;
+  std::vector<RmlUiAction> keep;
+  for (const auto& a : pendingActions_) {
+    if (a.type == RmlUiAction::Type::MainMenuHover ||
+        a.type == RmlUiAction::Type::MainMenuActivate ||
+        a.type == RmlUiAction::Type::MainMenuMusicClick) {
+      out.push_back(a);
+    } else {
+      keep.push_back(a);
+    }
+  }
+  pendingActions_.swap(keep);
+  return out;
+}
+
+std::vector<RmlUiAction> RmlUiManager::PopMenuTouchBarActions() {
+  std::lock_guard<std::mutex> lock(actionMutex_);
+  std::vector<RmlUiAction> out;
+  std::vector<RmlUiAction> keep;
+  for (const auto& a : pendingActions_) {
+    if (a.type == RmlUiAction::Type::MenuTouchDir ||
+        a.type == RmlUiAction::Type::MenuTouchConfirm ||
+        a.type == RmlUiAction::Type::MenuTouchBack ||
+        a.type == RmlUiAction::Type::MenuTouchR1) {
+      out.push_back(a);
+    } else {
+      keep.push_back(a);
+    }
+  }
+  pendingActions_.swap(keep);
+  return out;
+}
+
+std::vector<RmlUiAction> RmlUiManager::PopGameplayHudActions() {
+  std::lock_guard<std::mutex> lock(actionMutex_);
+  std::vector<RmlUiAction> out;
+  std::vector<RmlUiAction> keep;
+  for (const auto& a : pendingActions_) {
+    if (a.type == RmlUiAction::Type::GameplayPause ||
+        a.type == RmlUiAction::Type::GameplayToggleGk) {
+      out.push_back(a);
+    } else {
+      keep.push_back(a);
+    }
+  }
+  pendingActions_.swap(keep);
+  return out;
+}
+
+}  // namespace blunted
+
+#endif  // GF_USE_RMLUI
