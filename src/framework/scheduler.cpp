@@ -278,16 +278,18 @@ bool Scheduler::Run() {
               // time_ms, startTimeRel_ms);
             } else {
               // use absolute time: if not enough iterations have been done to get to frametime *
-              // timesran, start immediately (clamped so heavy frames never cause multi-second catch-up bursts)
+              // timesran, start immediately (preserve up to 120 ms of debt so 12-20 ms mobile frames
+              // still catch up to 1.0x real-time speed while long stalls remain bounded).
               const int64_t expectedTime_ms =
                   static_cast<int64_t>(program->startTime) +
                   static_cast<int64_t>(program->taskSequence->GetSequenceTime()) *
                       static_cast<int64_t>(program->timesRan);
               int64_t delta_ms = expectedTime_ms - static_cast<int64_t>(time_ms);
-              if (delta_ms < -50) {
-                program->startTime = time_ms;
-                program->timesRan = 0;
-                delta_ms = 0;
+              constexpr int64_t kMaxDebt_ms = 120;
+              if (delta_ms < -kMaxDebt_ms) {
+                const uint64_t excess_ms = static_cast<uint64_t>((-delta_ms) - kMaxDebt_ms);
+                program->startTime += static_cast<unsigned long>(excess_ms);
+                delta_ms = -kMaxDebt_ms;
               }
               timeUntilDueEntry_ms = static_cast<long>(delta_ms);
             }

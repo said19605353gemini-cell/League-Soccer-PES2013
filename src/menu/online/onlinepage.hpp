@@ -19,6 +19,8 @@ public:
   virtual ~OnlinePage();
 
   virtual void OnGainFocus() override { needsRedraw = true; }
+  virtual void OnLoseFocus() override;
+  virtual void Exit() override;
   virtual void Process() override;
   virtual void ProcessWindowingEvent(WindowingEvent* event) override;
   virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
@@ -86,8 +88,10 @@ private:
 
   std::string* ActiveBuffer(FocusField f);
   size_t MaxLenForField(FocusField f) const;
+  void SyncTextInput(bool show);
 
   Gui2Image* canvas = nullptr;
+  RectPct fieldRects[8]{};
   std::vector<TeamOption> teamOptions;
   std::vector<ClickTarget> clickTargets;
 

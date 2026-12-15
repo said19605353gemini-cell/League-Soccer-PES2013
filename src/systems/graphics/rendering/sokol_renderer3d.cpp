@@ -367,7 +367,7 @@ float4 main(PSIn inp) : SV_Target0 {
     float d2 = abs(frac(netUv.x - netUv.y) - 0.5);
     float cordDist = min(d1, d2);
     if (cordDist > 0.135) discard;
-    float cordShade = smoothstep(0.145, 0.03, cordDist);
+    float cordShade = 1.0 - smoothstep(0.03, 0.145, cordDist);
     float stripePat = step(0.5, frac((inp.v_worldPos.y + inp.v_worldPos.z) * 1.15));
     float3 nc = (inp.v_worldPos.x < 0.0)
                     ? lerp(netHomeColor1.rgb, netHomeColor2.rgb, stripePat)
@@ -715,7 +715,7 @@ fragment float4 fs_main(FSIn inp [[stage_in]],
     float d2 = abs(fract(netUv.x - netUv.y) - 0.5);
     float cordDist = min(d1, d2);
     if (cordDist > 0.135) discard_fragment();
-    float cordShade = smoothstep(0.145, 0.03, cordDist);
+    float cordShade = 1.0 - smoothstep(0.03, 0.145, cordDist);
     float stripePat = step(0.5, fract((inp.v_worldPos.y + inp.v_worldPos.z) * 1.15));
     float3 nc = (inp.v_worldPos.x < 0.0)
                     ? mix(u.netHomeColor1.rgb, u.netHomeColor2.rgb, stripePat)
@@ -930,7 +930,7 @@ vec3 safeNorm(vec3 v) {
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   v_worldPos = wp.xyz;
-  mat3 normMat = transpose(inverse(mat3(modelMatrix)));
+  mat3 normMat = mat3(modelMatrix);
   v_worldNormal = safeNorm(normMat * normal);
   v_texcoord = texcoord.xy;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -975,7 +975,7 @@ void main() {
 
   vec4 wp = modelMatrix * localPos;
   v_worldPos = wp.xyz;
-  mat3 normMat = transpose(inverse(mat3(modelMatrix)));
+  mat3 normMat = mat3(modelMatrix);
   v_worldNormal = safeNorm(normMat * localNorm);
   v_texcoord = texcoord.xy;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -1007,6 +1007,11 @@ in vec2 v_texcoord;
 
 out vec4 fragColor;
 
+vec3 safeNorm(vec3 v) {
+  float l = length(v);
+  return l > 1e-6 ? v / l : vec3(0.0, 0.0, 1.0);
+}
+
 void main() {
   vec4 base = texture(map_albedo, v_texcoord);
   if (base.a < 0.12) discard;
@@ -1016,9 +1021,9 @@ void main() {
     return;
   }
 
-  vec3 N = normalize(v_worldNormal);
-  vec3 L = normalize(lightDirAndNight.xyz);
-  vec3 V = normalize(cameraPosAndFogScale.xyz - v_worldPos);
+  vec3 N = safeNorm(v_worldNormal);
+  vec3 L = safeNorm(lightDirAndNight.xyz);
+  vec3 V = safeNorm(cameraPosAndFogScale.xyz - v_worldPos);
   float nightFactor = lightDirAndNight.w;
   float pitchWetness = lightColorAndWet.w;
 
@@ -1032,7 +1037,7 @@ void main() {
     float d2 = abs(fract(netUv.x - netUv.y) - 0.5);
     float cordDist = min(d1, d2);
     if (cordDist > 0.135) discard;
-    float cordShade = smoothstep(0.145, 0.03, cordDist);
+    float cordShade = 1.0 - smoothstep(0.03, 0.145, cordDist);
     float stripePat = step(0.5, fract((v_worldPos.y + v_worldPos.z) * 1.15));
     vec3 nc = (v_worldPos.x < 0.0)
                   ? mix(netHomeColor1.rgb, netHomeColor2.rgb, stripePat)
@@ -1052,7 +1057,7 @@ void main() {
   float hemi = N.z * 0.5 + 0.5;
   vec3 ambient = mix(groundAmbientAndSpec.xyz, skyAmbientAndInt.xyz, hemi) * skyAmbientAndInt.w;
   float nDotL = max(dot(N, L), 0.0);
-  float wrap = pow(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1.7);
+  float wrap = pow(max(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1e-4), 1.7);
   float diffTerm = nDotL * 0.65 + wrap * 0.35;
 
   float shininess = clamp(materialParams.x, 0.02, 0.98);
@@ -1061,18 +1066,18 @@ void main() {
     specAmt = max(specAmt, 0.22 * pitchWetness);
     shininess = max(shininess, 0.52 * pitchWetness);
   }
-  vec3 H = normalize(L + V);
+  vec3 H = safeNorm(L + V);
   float specPow = mix(12.0, 96.0, shininess);
-  float spec = pow(max(dot(N, H), 0.0), specPow) * specAmt * nDotL * 0.45;
+  float spec = pow(max(dot(N, H), 1e-4), specPow) * specAmt * nDotL * 0.45;
 
   vec3 sunContrib = lightColorAndWet.xyz * mix(1.20, 1.08, nightFactor) * diffTerm;
   if (nightFactor > 0.01) {
     vec3 floodTint = vec3(0.84, 0.90, 1.05);
     float fSum = 0.0;
-    fSum += max(dot(N, normalize(vec3( 62.0,  46.0, 38.0) - v_worldPos)), 0.0);
-    fSum += max(dot(N, normalize(vec3(-62.0,  46.0, 38.0) - v_worldPos)), 0.0);
-    fSum += max(dot(N, normalize(vec3( 62.0, -46.0, 38.0) - v_worldPos)), 0.0);
-    fSum += max(dot(N, normalize(vec3(-62.0, -46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, safeNorm(vec3( 62.0,  46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, safeNorm(vec3(-62.0,  46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, safeNorm(vec3( 62.0, -46.0, 38.0) - v_worldPos)), 0.0);
+    fSum += max(dot(N, safeNorm(vec3(-62.0, -46.0, 38.0) - v_worldPos)), 0.0);
     sunContrib += floodTint * ((fSum * 0.25) * 0.42 * nightFactor);
   }
 
@@ -1099,10 +1104,12 @@ void main() {
   }
 
   float dist = length(cameraPosAndFogScale.xyz - v_worldPos);
-  float fogAmt = clamp(1.0 - exp(-pow(dist * skyColorAndFog.w * cameraPosAndFogScale.w * 0.0085, 1.35)), 0.0, 0.55);
+  float fogBase = max(dist * skyColorAndFog.w * max(cameraPosAndFogScale.w, 0.0) * 0.0085, 0.0);
+  float fogAmt = (fogBase > 1e-5) ? clamp(1.0 - exp(-pow(fogBase, 1.35)), 0.0, 0.55) : 0.0;
   lit = mix(lit, skyColorAndFog.xyz, fogAmt);
 
   // Filmic tone-mapping & saturation balance
+  lit = clamp(lit, vec3(0.0), vec3(12.0));
   lit *= materialParams.z;
   vec3 graded = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
   float lum = dot(graded, vec3(0.2126, 0.7152, 0.0722));
@@ -1177,13 +1184,16 @@ in vec3 v_worldPos;
 out vec4 fragColor;
 
 void main() {
-  vec3 N = normalize(v_normal);
+  float nLen = length(v_normal);
+  vec3 N = nLen > 1e-6 ? v_normal / nLen : vec3(0.0, 0.0, 1.0);
   float hemi = N.z * 0.5 + 0.5;
   vec3 col = v_color * (skyAmbientAndNight.xyz * mix(0.45, 0.25, skyAmbientAndNight.w) +
                         lightColorAndExp.xyz * (0.45 + 0.55 * hemi));
   float dist = length(cameraPosAndSat.xyz - v_worldPos);
-  float fogAmt = clamp(1.0 - exp(-pow(dist * skyColorAndFog.w * 0.0085, 1.35)), 0.0, 0.55);
+  float fogBase = max(dist * skyColorAndFog.w * 0.0085, 0.0);
+  float fogAmt = (fogBase > 1e-5) ? clamp(1.0 - exp(-pow(fogBase, 1.35)), 0.0, 0.55) : 0.0;
   col = mix(col, skyColorAndFog.xyz, fogAmt) * lightColorAndExp.w;
+  col = clamp(col, vec3(0.0), vec3(12.0));
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
@@ -1422,6 +1432,8 @@ void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
   action.depth.load_action = SG_LOADACTION_CLEAR;
   action.depth.store_action = SG_STOREACTION_DONTCARE;
   action.depth.clear_value = 1.0f;
+  action.stencil.load_action = SG_LOADACTION_DONTCARE;
+  action.stencil.store_action = SG_STOREACTION_DONTCARE;
   sg_begin_default_pass(&action, drawable_width, drawable_height);
   framePassOpen = true;
 }
@@ -1777,21 +1789,34 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       drawable_height > 1) {
     s_loggedFirst3D = true;
     unsigned char px[4] = {0, 0, 0, 0};
+    unsigned char px200[4] = {0, 0, 0, 0};
     glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glReadPixels(std::min(200, drawable_width - 1), std::min(200, drawable_height - 1), 1, 1,
+                 GL_RGBA, GL_UNSIGNED_BYTE, px200);
     const GLenum glErr = glGetError();
     Log(e_Notice, "SokolRenderer3D", "First3DFrame",
         "viewID=" + std::to_string(viewID) + " vp=" + std::to_string(vx) + "," +
             std::to_string(vy) + "," + std::to_string(vw) + "x" + std::to_string(vh) +
             " drawable=" + std::to_string(drawable_width) + "x" +
             std::to_string(drawable_height) +
+            " sky=" + std::to_string(buffer.skyboxes.size()) +
+            " lights=" + std::to_string(buffer.visibleLights.size()) +
             " geom=" + std::to_string(buffer.visibleGeometry.size()) +
             " drawnChunks=" + std::to_string(drawnChunksTotal) +
             " crowd=" + std::to_string(crowdInstanceCount) +
+            " cam=(" + std::to_string(camPos.coords[0]) + "," +
+            std::to_string(camPos.coords[1]) + "," + std::to_string(camPos.coords[2]) + ")" +
+            " fov=" + std::to_string(buffer.cameraFOV) +
+            " nearFar=(" + std::to_string(buffer.cameraNearCap) + "," +
+            std::to_string(buffer.cameraFarCap) + ")" +
+            " exp=" + std::to_string(fsU.materialParams[2]) +
             " clear=(" + std::to_string(clearColor[0]) + "," + std::to_string(clearColor[1]) +
             "," + std::to_string(clearColor[2]) + ")" +
             " pxCenter=(" + std::to_string(px[0]) + "," + std::to_string(px[1]) + "," +
-            std::to_string(px[2]) + "," + std::to_string(px[3]) + ") glErr=" +
-            std::to_string(static_cast<unsigned int>(glErr)));
+            std::to_string(px[2]) + "," + std::to_string(px[3]) + ")" +
+            " px200=(" + std::to_string(px200[0]) + "," + std::to_string(px200[1]) + "," +
+            std::to_string(px200[2]) + "," + std::to_string(px200[3]) + ")" +
+            " glErr=" + std::to_string(static_cast<unsigned int>(glErr)));
   }
 #endif
 }
@@ -2447,6 +2472,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -2896,7 +2922,7 @@ void SokolRenderer3D::UpdateVertexBuffer(VertexBufferID vertexBufferID, float* v
   it->second.planeBytes = static_cast<int>((verticesDataSize / elemCount) * sizeof(float));
 
   if (it->second.vb.id != SG_INVALID_ID) {
-    if (framePassOpen) {
+    if (ShouldDeferDestroy()) {
       sgState->deferredDestroyBuffers.push_back(it->second.vb);
     } else {
       sg_destroy_buffer(it->second.vb);
@@ -3001,6 +3027,13 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   std::vector<std::pair<int, int>> tempSizes;
   int mipLevels = 1;
 
+  int fullMipCount = 1;
+  for (int mw = w, mh = h; (mw > 1 || mh > 1) && fullMipCount < SG_MAX_MIPMAPS; ++fullMipCount) {
+    mw = std::max(1, mw / 2);
+    mh = std::max(1, mh / 2);
+  }
+
+  bool usedPrebuilt = false;
   if (prebuiltMips && !prebuiltMips->empty()) {
     int expectedW = w;
     int expectedH = h;
@@ -3016,7 +3049,17 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
       desc.data.subimage[0][mipLevels] = {m.pixels.data(), m.pixels.size()};
       ++mipLevels;
     }
-  } else if (genMips && (w > 1 || h > 1)) {
+    if (mipLevels == fullMipCount) {
+      usedPrebuilt = true;
+    } else {
+      // Partial mip chains fail WebGL2/GLES3 completeness because sokol_gfx does not set MAX_LEVEL
+      for (int i = 1; i < SG_MAX_MIPMAPS; ++i) {
+        desc.data.subimage[0][i] = {};
+      }
+      mipLevels = 1;
+    }
+  }
+  if (!usedPrebuilt && genMips && (w > 1 || h > 1)) {
     BuildCpuMipChainRgba8(w, h, rgba, tempMips, tempSizes);
     for (size_t i = 0; i < tempMips.size() && mipLevels < SG_MAX_MIPMAPS; ++i) {
       desc.data.subimage[0][mipLevels] = {tempMips[i].data(), tempMips[i].size()};
@@ -3025,10 +3068,21 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   }
 
   desc.num_mipmaps = mipLevels;
-  it->second.img = sg_make_image(&desc);
+  sg_image createdImg = sg_make_image(&desc);
+  if (createdImg.id != SG_INVALID_ID &&
+      sg_query_image_state(createdImg) != SG_RESOURCESTATE_VALID) {
+    Log(e_Warning, "SokolRenderer3D", "UploadTextureRgba8",
+        "sg_make_image returned non-VALID state for textureID=" + std::to_string(textureID) +
+            " size=" + std::to_string(w) + "x" + std::to_string(h) +
+            " mips=" + std::to_string(mipLevels));
+    sg_destroy_image(createdImg);
+    createdImg.id = SG_INVALID_ID;
+    mipLevels = 1;
+  }
+  it->second.img = createdImg;
   it->second.width = w;
   it->second.height = h;
-  it->second.hasMipData = (mipLevels > 1);
+  it->second.hasMipData = (createdImg.id != SG_INVALID_ID && mipLevels > 1);
 }
 
 int SokolRenderer3D::CreateTexture(e_InternalPixelFormat internalPixelFormat,
@@ -3330,8 +3384,12 @@ void SokolRenderer3D::operator()() {
     }
 
     bool wantTextInput = false;
-    if (window && UserEventManager::GetInstance().ConsumeTextInputRequest(wantTextInput)) {
+    SDL_Rect textArea{0, 0, 0, 0};
+    if (window && UserEventManager::GetInstance().ConsumeTextInputRequest(wantTextInput, &textArea)) {
       if (wantTextInput) {
+        if (textArea.w > 0 && textArea.h > 0) {
+          SDL_SetTextInputArea(window, &textArea, 0);
+        }
         SDL_StartTextInput(window);
       } else {
         SDL_StopTextInput(window);
@@ -3394,6 +3452,24 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
     if ((contextIsActive || alwaysForward) && (!consumedByRml || alwaysForward)) {
       UserEventManager::GetInstance().InputSDLEvent(event);
     }
+  }
+
+  bool wantTextInput = false;
+  SDL_Rect textArea{0, 0, 0, 0};
+  if (window && UserEventManager::GetInstance().ConsumeTextInputRequest(wantTextInput, &textArea)) {
+    if (wantTextInput) {
+      if (textArea.w > 0 && textArea.h > 0) {
+        SDL_SetTextInputArea(window, &textArea, 0);
+      }
+      SDL_StartTextInput(window);
+    } else {
+      SDL_StopTextInput(window);
+    }
+    MAIN_THREAD_ASYNC_EM_ASM({
+      if (window.__gfSetMobileIme) {
+        window.__gfSetMobileIme($0);
+      }
+    }, wantTextInput ? 1 : 0);
   }
 
   const uint64_t startMs = SDL_GetTicks();

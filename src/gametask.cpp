@@ -51,6 +51,7 @@ void GameTask::Action(e_GameTaskMessage message) {
       if (match) {
         Log(e_Warning, "GameTask", "Action",
             "StartMatch requested while an active match exists; stopping previous match first");
+        matchLivePlaying_.store(false, std::memory_order_relaxed);
         match->Exit();
         delete match;
         match = 0;
@@ -70,6 +71,7 @@ void GameTask::Action(e_GameTaskMessage message) {
       matchLifetimeMutex.lock();
       matchPutBufferMutex.lock();
       match = tmpMatch;
+      matchLivePlaying_.store(match != nullptr && !match->GetPause(), std::memory_order_relaxed);
       GetScheduler()->ResetTaskSequenceTime("game");
       matchPutBufferMutex.unlock();
       matchLifetimeMutex.unlock();
@@ -83,6 +85,7 @@ void GameTask::Action(e_GameTaskMessage message) {
       GetGraphicsSystem()->getPhaseMutex.lock();
       matchLifetimeMutex.lock();
       matchPutBufferMutex.lock();
+      matchLivePlaying_.store(false, std::memory_order_relaxed);
       // assert(match);
       if (match) {
         match->Exit();
@@ -151,10 +154,13 @@ void GameTask::ProcessPhase() {
 
   if (match) {
     match->Process();
+    matchLivePlaying_.store(!match->GetPause(), std::memory_order_relaxed);
 
     matchPutBufferMutex.lock();
     match->PreparePutBuffers();
     matchPutBufferMutex.unlock();
+  } else {
+    matchLivePlaying_.store(false, std::memory_order_relaxed);
   }
 
   if (menuScene) {

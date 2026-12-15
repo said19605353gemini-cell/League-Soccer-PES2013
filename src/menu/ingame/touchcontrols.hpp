@@ -28,14 +28,14 @@ private:
 
   Gui2Image* stickBaseImg = nullptr;
   Gui2Image* stickKnobImg = nullptr;
-  Gui2Image* btnImgs[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-  Gui2Caption* btnCaps[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  Gui2Image* btnImgs[4] = {nullptr, nullptr, nullptr, nullptr};
+  Gui2Caption* btnCaps[4] = {nullptr, nullptr, nullptr, nullptr};
   Gui2Image* pauseBg = nullptr;
   Gui2Caption* pauseCap = nullptr;
   Gui2Image* academyGkBg = nullptr;
   Gui2Caption* academyGkCap = nullptr;
 
-  bool prevBtnState[7] = {false, false, false, false, false, false, false};
+  bool prevBtnState[4] = {false, false, false, false};
   float prevStickX = -99.0f;
   float prevStickY = -99.0f;
   float prevLayoutSignature = -1.0f;

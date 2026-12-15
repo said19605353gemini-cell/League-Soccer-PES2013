@@ -1,10 +1,13 @@
 #include "touchcontrols.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <string>
 
 #include "managers/usereventmanager.hpp"
 #include "utils/gui2/windowmanager.hpp"
+#include "utils/localization.hpp"
 #ifdef GF_USE_RMLUI
 #include "systems/graphics/ui/rml_ui_manager.hpp"
 #endif
@@ -17,14 +20,11 @@ struct TouchBtnSpec {
   unsigned char r, g, b;
 };
 
-static constexpr TouchBtnSpec kTouchBtnSpecs[7] = {
-    {79.0f, 83.0f, 7.6f, 13.5f, "PAS", 30, 120, 225},     // ShortPass / Pressure
-    {72.0f, 67.5f, 7.0f, 12.4f, "ARA", 16, 175, 200},     // LongPass / KeeperRush
-    {85.5f, 55.5f, 7.0f, 12.4f, "ORTA", 215, 155, 24},    // HighPass / Sliding
-    {91.5f, 72.0f, 8.2f, 14.6f, "SUT", 215, 45, 58},      // Shot / TeamPressure
-    {92.0f, 37.5f, 6.8f, 12.0f, "KOSU", 32, 175, 95},     // Sprint
-    {65.0f, 84.0f, 6.5f, 11.5f, "DEGIS", 85, 105, 135},   // Switch
-    {80.0f, 40.0f, 6.4f, 11.3f, "PLASE", 135, 75, 210},   // R2 Finesse Shot / Dribble
+static constexpr TouchBtnSpec kTouchBtnSpecs[4] = {
+    {76.5f, 84.5f, 8.8f, 15.6f, "PAS", 95, 217, 70},
+    {79.5f, 62.5f, 8.8f, 15.6f, "ARA", 230, 204, 60},
+    {90.5f, 54.5f, 9.2f, 16.4f, "SUT", 223, 83, 83},
+    {90.0f, 81.5f, 11.2f, 19.9f, "KOSU", 52, 184, 234},
 };
 
 }  // namespace
@@ -34,16 +34,15 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
 #ifdef GF_USE_RMLUI
   return;
 #endif
-  // Left analog pad centered at (14.5%, 74.0%) matching UserEventManager::HandleTouchEvent
-  stickBaseImg = new Gui2Image(windowManager, "touch_stick_base", 6.5f, 59.8f, 16.0f, 28.4f);
+  stickBaseImg = new Gui2Image(windowManager, "touch_stick_base", 7.5f, 60.7f, 15.6f, 27.6f);
   this->AddView(stickBaseImg);
   stickBaseImg->Show();
 
-  stickKnobImg = new Gui2Image(windowManager, "touch_stick_knob", 11.2f, 68.1f, 6.6f, 11.8f);
+  stickKnobImg = new Gui2Image(windowManager, "touch_stick_knob", 11.5f, 67.8f, 7.6f, 13.5f);
   this->AddView(stickKnobImg);
   stickKnobImg->Show();
 
-  for (int i = 0; i < 7; ++i) {
+  for (int i = 0; i < 4; ++i) {
     const auto& s = kTouchBtnSpecs[i];
     btnImgs[i] = new Gui2Image(windowManager, "touch_btn_" + std::to_string(i), s.cx - s.w * 0.5f,
                                s.cy - s.h * 0.5f, s.w, s.h);
@@ -60,29 +59,27 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
     btnCaps[i]->Show();
   }
 
-  // Top-right Pause touch pill
-  pauseBg = new Gui2Image(windowManager, "touch_pause_bg", 89.0f, 2.8f, 9.2f, 6.4f);
+  pauseBg = new Gui2Image(windowManager, "touch_pause_bg", 92.8f, 2.2f, 5.2f, 8.2f);
   this->AddView(pauseBg);
   pauseBg->Show();
 
-  pauseCap = new Gui2Caption(windowManager, "touch_pause_lbl", 91.6f, 4.4f, 6.0f, 2.8f, "II");
+  pauseCap = new Gui2Caption(windowManager, "touch_pause_lbl", 93.6f, 4.4f, 4.0f, 2.8f, "II");
   pauseCap->SetColor(Vector3(245, 250, 255));
   pauseCap->SetOutlineColor(Vector3(0, 0, 0));
   this->AddView(pauseCap);
-  pauseCap->SetPosition(93.6f - pauseCap->GetTextWidthPercent() * 0.5f, 4.5f);
+  pauseCap->SetPosition(95.4f - pauseCap->GetTextWidthPercent() * 0.5f, 4.5f);
   pauseCap->Show();
 
-  // Academy Goalkeeper toggle touch pill
-  academyGkBg = new Gui2Image(windowManager, "touch_gk_bg", 69.0f, 2.8f, 18.5f, 6.4f);
+  academyGkBg = new Gui2Image(windowManager, "touch_gk_bg", 72.8f, 2.2f, 18.0f, 8.2f);
   this->AddView(academyGkBg);
   academyGkBg->Hide();
 
   academyGkCap =
-      new Gui2Caption(windowManager, "touch_gk_lbl", 70.0f, 4.5f, 16.5f, 2.5f, "KALECI");
+      new Gui2Caption(windowManager, "touch_gk_lbl", 73.5f, 4.5f, 16.5f, 2.5f, "KALECI");
   academyGkCap->SetColor(Vector3(255, 230, 110));
   academyGkCap->SetOutlineColor(Vector3(0, 0, 0));
   this->AddView(academyGkCap);
-  academyGkCap->SetPosition(78.25f - academyGkCap->GetTextWidthPercent() * 0.5f, 4.6f);
+  academyGkCap->SetPosition(81.8f - academyGkCap->GetTextWidthPercent() * 0.5f, 4.6f);
   academyGkCap->Hide();
 
   ApplyResponsiveLayout();
@@ -90,14 +87,22 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
 
 Gui2TouchControls::~Gui2TouchControls() {
 #ifdef GF_USE_RMLUI
-  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, 0.0f, 0.0f, nullptr);
+  TouchVisualSnapshot empty;
+  std::array<std::string, 4> labels{};
+  std::array<std::string, 4> icons{};
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, empty, labels, icons, "", "",
+                                                      "");
 #endif
 }
 
 void Gui2TouchControls::Hide() {
   Gui2View::Hide();
 #ifdef GF_USE_RMLUI
-  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, 0.0f, 0.0f, nullptr);
+  TouchVisualSnapshot empty;
+  std::array<std::string, 4> labels{};
+  std::array<std::string, 4> icons{};
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, empty, labels, icons, "", "",
+                                                      "");
 #endif
 }
 
@@ -116,32 +121,20 @@ void Gui2TouchControls::PaintJoystickBaseImage(Gui2Image* img) {
   const float cy = (h - 1) * 0.5f;
   const float rad = std::min(cx, cy) - 1.5f;
   i2d->DrawRectangle(0, 0, w, h, Vector3(0, 0, 0), 0);
-
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
       const float dx = static_cast<float>(x) - cx;
       const float dy = static_cast<float>(y) - cy;
       const float dist = std::sqrt(dx * dx + dy * dy);
-      if (dist > rad) {
-        continue;
-      }
-      if (dist >= rad - 2.6f) {
-        i2d->DrawRectangle(x, y, 1, 1, Vector3(110, 215, 255), 215);
-      } else if (std::fabs(dist - rad * 0.55f) < 1.0f) {
-        i2d->DrawRectangle(x, y, 1, 1, Vector3(120, 195, 240), 115);
-      } else {
-        i2d->DrawRectangle(x, y, 1, 1, Vector3(12, 22, 38), 125);
+      if (dist <= rad) {
+        if (dist >= rad - 2.0f) {
+          i2d->DrawRectangle(x, y, 1, 1, Vector3(220, 235, 245), 95);
+        } else {
+          i2d->DrawRectangle(x, y, 1, 1, Vector3(12, 20, 30), 100);
+        }
       }
     }
   }
-
-  const int markerOffset = std::max(4, static_cast<int>(rad * 0.78f));
-  const int cxI = static_cast<int>(cx);
-  const int cyI = static_cast<int>(cy);
-  i2d->DrawRectangle(cxI - 3, cyI - markerOffset - 2, 7, 4, Vector3(150, 225, 255), 180);
-  i2d->DrawRectangle(cxI - 3, cyI + markerOffset - 2, 7, 4, Vector3(150, 225, 255), 180);
-  i2d->DrawRectangle(cxI - markerOffset - 2, cyI - 3, 4, 7, Vector3(150, 225, 255), 180);
-  i2d->DrawRectangle(cxI + markerOffset - 2, cyI - 3, 4, 7, Vector3(150, 225, 255), 180);
   i2d->OnChange();
 }
 
@@ -169,7 +162,7 @@ void Gui2TouchControls::PaintCircleImage(Gui2Image* img, unsigned char r, unsign
       const float dy = static_cast<float>(y) - cy;
       const float dist = std::sqrt(dx * dx + dy * dy);
       if (dist <= rad) {
-        if (dist >= rad - 2.2f) {
+        if (dist >= rad - 2.4f) {
           i2d->DrawRectangle(x, y, 1, 1, Vector3(borderR, borderG, borderB), borderAlpha);
         } else {
           i2d->DrawRectangle(x, y, 1, 1, Vector3(r, g, b), fillAlpha);
@@ -204,12 +197,12 @@ void Gui2TouchControls::PaintPillImage(Gui2Image* img, unsigned char r, unsigned
 
 void Gui2TouchControls::RepaintAllControls() {
   PaintJoystickBaseImage(stickBaseImg);
-  PaintCircleImage(stickKnobImg, 25, 195, 255, 200, 235, 248, 255, 240);
-  for (int i = 0; i < 7; ++i) {
+  PaintCircleImage(stickKnobImg, 240, 245, 250, 235, 255, 255, 255, 245);
+  for (int i = 0; i < 4; ++i) {
     const auto& s = kTouchBtnSpecs[i];
-    PaintCircleImage(btnImgs[i], s.r, s.g, s.b, 145, 235, 242, 255, 210);
+    PaintCircleImage(btnImgs[i], 14, 22, 36, 150, s.r, s.g, s.b, 235);
   }
-  PaintPillImage(pauseBg, 14, 24, 42, 165, 160, 210, 255, 215);
+  PaintPillImage(pauseBg, 14, 24, 42, 175, 220, 235, 250, 200);
   PaintPillImage(academyGkBg, 22, 60, 108, 175, 255, 210, 65, 225);
 }
 
@@ -236,7 +229,7 @@ void Gui2TouchControls::ApplyResponsiveLayout() {
     stickKnobImg->SetPosition(L.stickCx * 100.0f - kw * 0.5f + curX * 4.8f * L.aspectScale,
                               L.stickCy * 100.0f - kh * 0.5f - curY * 8.4f);
   }
-  for (int i = 0; i < 7; ++i) {
+  for (int i = 0; i < 4; ++i) {
     const float bw = L.btnW[i] * 100.0f;
     const float bh = L.btnH[i] * 100.0f;
     const float cx = L.btnCx[i] * 100.0f;
@@ -255,8 +248,9 @@ void Gui2TouchControls::ApplyResponsiveLayout() {
     pauseBg->SetPosition(L.pauseX * 100.0f, L.pauseY * 100.0f);
   }
   if (pauseCap) {
-    pauseCap->SetPosition((L.pauseX + L.pauseW * 0.5f) * 100.0f - pauseCap->GetTextWidthPercent() * 0.5f,
-                          L.pauseY * 100.0f + 1.7f);
+    pauseCap->SetPosition(
+        (L.pauseX + L.pauseW * 0.5f) * 100.0f - pauseCap->GetTextWidthPercent() * 0.5f,
+        L.pauseY * 100.0f + 1.7f);
   }
   if (academyGkBg) {
     academyGkBg->SetSize(L.gkW * 100.0f, L.gkH * 100.0f);
@@ -268,46 +262,101 @@ void Gui2TouchControls::ApplyResponsiveLayout() {
         L.gkY * 100.0f + 1.8f);
   }
 
-  // Gui2Image::SetSize reallocates an empty transparent surface, so repaint AFTER resizing.
   RepaintAllControls();
 }
 
 void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
 #ifdef GF_USE_RMLUI
-  float sx = 0.0f;
-  float sy = 0.0f;
-  bool stickActive = false;
-  bool btnState[7] = {false, false, false, false, false, false, false};
-  UserEventManager::GetInstance().GetTouchVisualState(sx, sy, stickActive, btnState);
-  (void)stickActive;
-  RmlUiManager::GetInstance().UpdateGameplayTouchState(true, isAcademyMode, sx, sy, btnState);
+  const TouchVisualSnapshot snap = UserEventManager::GetInstance().GetTouchVisualSnapshot();
+  std::array<std::string, 4> labels;
+  std::array<std::string, 4> icons;
+  if (snap.context == TouchGameplayContext::Defense) {
+    labels = {TR("touch_switch"), TR("touch_press"), TR("touch_slide"), TR("touch_sprint")};
+    icons = {
+        "media/ui/touch/icon_switch.png",
+        "media/ui/touch/icon_press.png",
+        "media/ui/touch/icon_slide.png",
+        "media/ui/touch/icon_sprint.png",
+    };
+  } else {
+    labels = {TR("touch_pass"), TR("touch_through"), TR("touch_shoot"), TR("touch_sprint_skill")};
+    icons = {
+        "media/ui/touch/icon_pass.png",
+        "media/ui/touch/icon_through.png",
+        "media/ui/touch/icon_shoot.png",
+        "media/ui/touch/icon_sprint.png",
+    };
+  }
+
+  std::string callout;
+  if (snap.context == TouchGameplayContext::Defense) {
+    if (snap.btnActive[1] && snap.btnSwipe[1] == TouchSwipeDir::Up) {
+      callout = "TEAMMATE PRESS";
+    }
+  } else {
+    if (snap.btnActive[0] && snap.btnSwipe[0] == TouchSwipeDir::Up) {
+      callout = "LOB PASS";
+    } else if (snap.btnActive[1] && snap.btnSwipe[1] == TouchSwipeDir::Up) {
+      callout = "LOB THROUGH";
+    } else if (snap.btnActive[2]) {
+      switch (snap.btnSwipe[2]) {
+        case TouchSwipeDir::Up:
+          callout = "CHIP SHOT";
+          break;
+        case TouchSwipeDir::Right:
+          callout = "POWER SHOT";
+          break;
+        case TouchSwipeDir::Down:
+          callout = "FINESSE SHOT";
+          break;
+        case TouchSwipeDir::Left:
+          callout = "FAKE SHOT";
+          break;
+        default:
+          break;
+      }
+    } else if (snap.btnActive[3] && snap.btnSwipe[3] != TouchSwipeDir::None) {
+      callout = "SKILL MOVE";
+    }
+  }
+
+  std::string spTitle;
+  std::string spHint;
+  if (snap.context == TouchGameplayContext::SetPieceFreeKick) {
+    spTitle = TR("touch_setpiece_fk");
+    spHint = TR("touch_setpiece_hint");
+  } else if (snap.context == TouchGameplayContext::SetPieceCorner) {
+    spTitle = TR("touch_setpiece_corner");
+    spHint = TR("touch_setpiece_hint");
+  } else if (snap.context == TouchGameplayContext::SetPiecePenalty) {
+    spTitle = TR("touch_setpiece_penalty");
+    spHint = TR("touch_setpiece_hint");
+  }
+
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(true, isAcademyMode, snap, labels, icons,
+                                                      callout, spTitle, spHint);
 #else
   ApplyResponsiveLayout();
 
-  float sx = 0.0f;
-  float sy = 0.0f;
-  bool stickActive = false;
-  bool btnState[7] = {false, false, false, false, false, false, false};
-  UserEventManager::GetInstance().GetTouchVisualState(sx, sy, stickActive, btnState);
-  (void)stickActive;
+  const TouchVisualSnapshot snap = UserEventManager::GetInstance().GetTouchVisualSnapshot();
 
-  if (std::fabs(sx - prevStickX) > 0.01f || std::fabs(sy - prevStickY) > 0.01f) {
-    prevStickX = sx;
-    prevStickY = sy;
+  if (std::fabs(snap.stickX - prevStickX) > 0.01f || std::fabs(snap.stickY - prevStickY) > 0.01f) {
+    prevStickX = snap.stickX;
+    prevStickY = snap.stickY;
     if (stickKnobImg) {
       const TouchControlLayout L = UserEventManager::GetInstance().GetTouchControlLayout();
       const float kw = L.stickKnobW * 100.0f;
       const float kh = L.stickKnobH * 100.0f;
-      stickKnobImg->SetPosition(L.stickCx * 100.0f - kw * 0.5f + sx * 4.8f * L.aspectScale,
-                                L.stickCy * 100.0f - kh * 0.5f - sy * 8.4f);
+      stickKnobImg->SetPosition(L.stickCx * 100.0f - kw * 0.5f + snap.stickX * 4.8f * L.aspectScale,
+                                L.stickCy * 100.0f - kh * 0.5f - snap.stickY * 8.4f);
     }
   }
 
-  for (int i = 0; i < 7; ++i) {
-    if (btnState[i] != prevBtnState[i]) {
-      prevBtnState[i] = btnState[i];
+  for (int i = 0; i < 4; ++i) {
+    if (snap.btnActive[i] != prevBtnState[i]) {
+      prevBtnState[i] = snap.btnActive[i];
       if (btnCaps[i]) {
-        btnCaps[i]->SetColor(btnState[i] ? Vector3(255, 225, 80) : Vector3(245, 250, 255));
+        btnCaps[i]->SetColor(snap.btnActive[i] ? Vector3(255, 225, 80) : Vector3(245, 250, 255));
       }
     }
   }

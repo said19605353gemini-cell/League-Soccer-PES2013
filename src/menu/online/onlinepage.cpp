@@ -10,6 +10,7 @@
 #include "../menuscene.hpp"
 #include "../pagefactory.hpp"
 #include "../pes13_ui.hpp"
+#include "managers/usereventmanager.hpp"
 #include "utils/database.hpp"
 #include "utils/localization.hpp"
 
@@ -97,7 +98,54 @@ OnlinePage::OnlinePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   RenderCanvas();
 }
 
-OnlinePage::~OnlinePage() {}
+OnlinePage::~OnlinePage() {
+  UserEventManager::GetInstance().RequestTextInput(false);
+}
+
+void OnlinePage::Exit() {
+  UserEventManager::GetInstance().RequestTextInput(false);
+  Gui2Page::Exit();
+}
+
+void OnlinePage::OnLoseFocus() {
+  UserEventManager::GetInstance().RequestTextInput(false);
+  Gui2Page::OnLoseFocus();
+}
+
+void OnlinePage::SyncTextInput(bool show) {
+  if (!show || focusedField < 0 || focusedField > kFieldPromptPass) {
+    UserEventManager::GetInstance().RequestTextInput(false);
+    return;
+  }
+  const RectPct& r = fieldRects[focusedField];
+  SDL_Rect area{0, 0, 0, 0};
+  if (windowManager && r.w > 0.0f && r.h > 0.0f) {
+    int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
+    windowManager->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
+    int fx = 0, fy = 0, fw = 0, fh = 0;
+    windowManager->GetCoordinates(r.x, r.y + 2.8f, r.w, r.h, fx, fy, fw, fh);
+    const int logicalW = std::max(1, 2 * x0 + w0);
+    const int logicalH = std::max(1, 2 * y0 + h0);
+    SDL_Window* win = SDL_GetKeyboardFocus();
+    if (!win) {
+      int n = 0;
+      if (SDL_Window** wins = SDL_GetWindows(&n)) {
+        if (n > 0)
+          win = wins[0];
+        SDL_free(wins);
+      }
+    }
+    int winW = logicalW, winH = logicalH;
+    if (win) {
+      SDL_GetWindowSize(win, &winW, &winH);
+    }
+    area.x = static_cast<int>(fx * static_cast<float>(winW) / static_cast<float>(logicalW));
+    area.y = static_cast<int>(fy * static_cast<float>(winH) / static_cast<float>(logicalH));
+    area.w = std::max(10, static_cast<int>(fw * static_cast<float>(winW) / static_cast<float>(logicalW)));
+    area.h = std::max(10, static_cast<int>(fh * static_cast<float>(winH) / static_cast<float>(logicalH)));
+  }
+  UserEventManager::GetInstance().RequestTextInput(true, (area.w > 0) ? &area : nullptr);
+}
 
 void OnlinePage::LoadTeamOptions() {
   teamOptions.clear();
@@ -347,6 +395,9 @@ void OnlinePage::DrawInputBox(SDL_Surface* dst, TTF_Font* font, const RectPct& r
                         boxPx.w - 18, false, true);
   }
 
+  if (fieldId >= 0 && fieldId <= kFieldPromptPass) {
+    fieldRects[fieldId] = r;
+  }
   clickTargets.push_back({{r.x, r.y, r.w, r.h + 2.8f}, "focus", static_cast<int>(fieldId)});
 }
 
@@ -811,43 +862,51 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
   windowManager->PlayClickSound();
 
   if (action == "back") {
+    SyncTextInput(false);
     GoBackToMainMenu();
     return;
   }
   if (action == "focus") {
     focusedField = static_cast<FocusField>(param);
+    SyncTextInput(true);
     needsRedraw = true;
     return;
   }
   if (action == "auth_tab") {
     authTab = std::clamp(param, 0, 2);
     focusedField = (authTab == 2) ? kFieldGuestName : kFieldAuthUser;
+    SyncTextInput(false);
     sess.ClearMessages();
     needsRedraw = true;
     return;
   }
   if (action == "auth_login") {
+    SyncTextInput(false);
     sess.LoginMemberAsync(authUsername, authPassword);
     needsRedraw = true;
     return;
   }
   if (action == "auth_register") {
+    SyncTextInput(false);
     sess.RegisterMemberAsync(authUsername, authPassword);
     needsRedraw = true;
     return;
   }
   if (action == "auth_guest") {
+    SyncTextInput(false);
     sess.SignInGuestAsync(guestNickname);
     needsRedraw = true;
     return;
   }
   if (action == "sign_out") {
+    SyncTextInput(false);
     sess.SignOut();
     focusedField = kFieldAuthUser;
     needsRedraw = true;
     return;
   }
   if (action == "refresh_rooms") {
+    SyncTextInput(false);
     sess.RefreshRoomsAsync();
     needsRedraw = true;
     return;
@@ -870,6 +929,7 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     return;
   }
   if (action == "create_room") {
+    SyncTextInput(false);
     const int teamId =
         teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
     sess.CreateRoomAsync(createRoomName, createRoomPass, teamId);
@@ -877,6 +937,7 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     return;
   }
   if (action == "join_by_key") {
+    SyncTextInput(false);
     const int teamId =
         teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
     sess.JoinRoomByKeyAsync(joinKeyInput, joinPassInput, teamId);
@@ -898,8 +959,10 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
       promptPasswordInput.clear();
       showPasswordPrompt = true;
       focusedField = kFieldPromptPass;
+      SyncTextInput(true);
       needsRedraw = true;
     } else {
+      SyncTextInput(false);
       const int teamId =
           teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
       sess.JoinRoomAsync(rm, "", teamId);
@@ -908,6 +971,7 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     return;
   }
   if (action == "prompt_confirm") {
+    SyncTextInput(false);
     showPasswordPrompt = false;
     const int teamId =
         teamOptions.empty() ? 1 : teamOptions[selectedCreateTeamIdx].id;
@@ -916,6 +980,7 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     return;
   }
   if (action == "prompt_cancel") {
+    SyncTextInput(false);
     showPasswordPrompt = false;
     focusedField = kFieldJoinKey;
     needsRedraw = true;
@@ -959,6 +1024,7 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
 }
 
 void OnlinePage::LaunchOnlineMatch(int team1Id, int team2Id, bool isHost) {
+  SyncTextInput(false);
   auto menuTask = GetMenuTask();
   menuTask->SetTeamIDs(std::to_string(team1Id), std::to_string(team2Id));
   menuTask->SetTeamKitNum(0, 1);
@@ -976,9 +1042,11 @@ void OnlinePage::LaunchOnlineMatch(int team1Id, int team2Id, bool isHost) {
 void OnlinePage::GoBackToMainMenu() {
   auto& sess = online::OnlineSession::GetInstance();
   if (sess.IsInRoom()) {
+    SyncTextInput(false);
     sess.LeaveRoomAsync();
     return;
   }
+  SyncTextInput(false);
   windowManager->PlayClickSound();
   this->Exit();
   Properties properties;
@@ -1048,11 +1116,14 @@ void OnlinePage::Process() {
     }
     needsRedraw = true;
   }
-  if (mouse.clicked && nowHover >= 0 && nowHover < static_cast<int>(clickTargets.size())) {
-    selectedTargetIdx = nowHover;
-    const auto target = clickTargets[nowHover];
-    HandleAction(target.action, target.param);
-    return;
+  if (mouse.clicked) {
+    if (nowHover >= 0 && nowHover < static_cast<int>(clickTargets.size())) {
+      selectedTargetIdx = nowHover;
+      const auto target = clickTargets[nowHover];
+      HandleAction(target.action, target.param);
+      return;
+    }
+    SyncTextInput(false);
   }
 
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
@@ -1129,9 +1200,13 @@ void OnlinePage::ActivateSelectedTarget() {
     if (target.action == "focus") {
       const FocusField targetField = static_cast<FocusField>(target.param);
       if (focusedField == targetField) {
-        SubmitFocused();
+        SyncTextInput(true);
+        if (!UserEventManager::GetInstance().HasSeenTouchInput()) {
+          SubmitFocused();
+        }
       } else {
         focusedField = targetField;
+        SyncTextInput(true);
         needsRedraw = true;
       }
       return;

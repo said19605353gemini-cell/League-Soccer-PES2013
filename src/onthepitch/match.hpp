@@ -269,6 +269,7 @@ public:
   void UpdateIngameCamera();
 
   boost::intrusive_ptr<Camera> GetCamera() { return camera; }
+  Quaternion GetCameraWorldOrientation() const { return cameraNodeOrientation * cameraOrientation; }
   std::shared_ptr<AnimCollection> GetAnims() { return anims; }
 
   void Get();

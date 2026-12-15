@@ -657,25 +657,28 @@ void RmlUiManager::SyncTouchHudDom() {
   if (!touchHudDoc_)
     return;
 
-  RmlTouchHudState snap;
+  RmlTouchHudState state;
   bool forcePlace = false;
   {
     std::lock_guard<std::mutex> lock(stateMutex_);
-    snap = touchHudState_;
+    state = touchHudState_;
     forcePlace = !touchLayoutPlaced_;
   }
 
-  if (!snap.gameplayVisible && !snap.menuBarVisible) {
+  if (!state.gameplayVisible && !state.menuBarVisible) {
     prevGameplayVisible_ = false;
     prevAcademyGkVisible_ = false;
+    prevTouchContext_ = -1;
     touchHudDoc_->Hide();
     return;
   }
 
-  if (Rml::Element* gp = touchHudDoc_->GetElementById("gameplay-touch-layer")) {
-    SetElementBlockDisplayed(gp, snap.gameplayVisible);
+  const auto& snap = state.snap;
+  Rml::Element* gp = touchHudDoc_->GetElementById("gameplay-touch-layer");
+  if (gp) {
+    SetElementBlockDisplayed(gp, state.gameplayVisible);
   }
-  if (snap.gameplayVisible) {
+  if (state.gameplayVisible) {
     const TouchControlLayout L = UserEventManager::GetInstance().GetTouchControlLayout();
     const bool needFullLayout = forcePlace || !prevGameplayVisible_;
 
@@ -694,35 +697,68 @@ void RmlUiManager::SyncTouchHudDom() {
     };
 
     if (needFullLayout) {
-      const float baseW = L.stickRx * 200.0f;
-      const float baseH = L.stickRy * 200.0f;
-      placeBox("touch-stick-base", L.stickCx * 100.0f - baseW * 0.5f,
-               L.stickCy * 100.0f - baseH * 0.5f, baseW, baseH);
-
-      for (int i = 0; i < 7; ++i) {
+      for (int i = 0; i < 4; ++i) {
         const std::string id = "touch-action-" + std::to_string(i);
         const float bw = L.btnW[i] * 100.0f;
         const float bh = L.btnH[i] * 100.0f;
         placeBox(id.c_str(), L.btnCx[i] * 100.0f - bw * 0.5f, L.btnCy[i] * 100.0f - bh * 0.5f,
                  bw, bh);
       }
-
       placeBox("touch-pause-btn", L.pauseX * 100.0f, L.pauseY * 100.0f, L.pauseW * 100.0f,
                L.pauseH * 100.0f);
     }
 
-    const bool stickMoved = needFullLayout || std::fabs(snap.stickX - prevStickX_) > 0.004f ||
-                            std::fabs(snap.stickY - prevStickY_) > 0.004f;
+    const int ctxInt = static_cast<int>(snap.context);
+    if (needFullLayout || ctxInt != prevTouchContext_) {
+      const bool isDefense = (snap.context == TouchGameplayContext::Defense);
+      if (gp) {
+        gp->SetClass("mode-defense", isDefense);
+        gp->SetClass("mode-attack", !isDefense);
+      }
+      for (int i = 0; i < 4; ++i) {
+        const std::string iconId = "touch-icon-" + std::to_string(i);
+        const std::string lblId = "touch-label-" + std::to_string(i);
+        SetElementImageSrc(touchHudDoc_, iconId.c_str(), state.btnIcons[i]);
+        SetElementText(touchHudDoc_, lblId.c_str(), state.btnLabels[i]);
+      }
+      prevTouchContext_ = ctxInt;
+    }
+
+    if (needFullLayout || state.setPieceTitle != prevSetPieceTitle_) {
+      if (Rml::Element* spBanner = touchHudDoc_->GetElementById("touch-setpiece-banner")) {
+        const bool showSp = !state.setPieceTitle.empty();
+        SetElementDisplayed(spBanner, showSp);
+        if (showSp) {
+          SetElementText(touchHudDoc_, "touch-setpiece-title", state.setPieceTitle);
+          SetElementText(touchHudDoc_, "touch-setpiece-hint", state.setPieceHint);
+        }
+      }
+      prevSetPieceTitle_ = state.setPieceTitle;
+    }
+
+    const bool stickMoved =
+        needFullLayout || std::fabs(snap.stickAnchorX - prevStickAnchorX_) > 0.002f ||
+        std::fabs(snap.stickAnchorY - prevStickAnchorY_) > 0.002f ||
+        std::fabs(snap.stickX - prevStickX_) > 0.004f ||
+        std::fabs(snap.stickY - prevStickY_) > 0.004f;
     if (stickMoved) {
+      const float anchorXPct = snap.stickAnchorX * 100.0f;
+      const float anchorYPct = snap.stickAnchorY * 100.0f;
+      const float baseW = L.stickRx * 200.0f;
+      const float baseH = L.stickRy * 200.0f;
+      if (needFullLayout || std::fabs(snap.stickAnchorX - prevStickAnchorX_) > 0.002f ||
+          std::fabs(snap.stickAnchorY - prevStickAnchorY_) > 0.002f) {
+        placeBox("touch-stick-base", anchorXPct - baseW * 0.5f, anchorYPct - baseH * 0.5f, baseW,
+                 baseH);
+      }
       if (Rml::Element* knob = touchHudDoc_->GetElementById("touch-stick-knob")) {
         const float kw = L.stickKnobW * 100.0f;
         const float kh = L.stickKnobH * 100.0f;
         char buf[32];
         std::snprintf(buf, sizeof(buf), "%.2f%%",
-                      L.stickCx * 100.0f - kw * 0.5f + snap.stickX * 4.8f * L.aspectScale);
+                      anchorXPct - kw * 0.5f + snap.stickX * 4.8f * L.aspectScale);
         knob->SetProperty("left", buf);
-        std::snprintf(buf, sizeof(buf), "%.2f%%",
-                      L.stickCy * 100.0f - kh * 0.5f - snap.stickY * 8.4f);
+        std::snprintf(buf, sizeof(buf), "%.2f%%", anchorYPct - kh * 0.5f - snap.stickY * 8.4f);
         knob->SetProperty("top", buf);
         if (needFullLayout) {
           std::snprintf(buf, sizeof(buf), "%.2f%%", kw);
@@ -731,28 +767,65 @@ void RmlUiManager::SyncTouchHudDom() {
           knob->SetProperty("height", buf);
         }
       }
+      prevStickAnchorX_ = snap.stickAnchorX;
+      prevStickAnchorY_ = snap.stickAnchorY;
       prevStickX_ = snap.stickX;
       prevStickY_ = snap.stickY;
     }
 
-    for (int i = 0; i < 7; ++i) {
-      if (needFullLayout || snap.btnActive[i] != prevBtnActive_[i]) {
+    for (int i = 0; i < 4; ++i) {
+      const int swipeInt = static_cast<int>(snap.btnSwipe[i]);
+      if (needFullLayout || snap.btnActive[i] != prevBtnActive_[i] || swipeInt != prevBtnSwipe_[i]) {
         const std::string id = "touch-action-" + std::to_string(i);
         if (Rml::Element* el = touchHudDoc_->GetElementById(id)) {
           el->SetClass("active", snap.btnActive[i]);
+          el->SetClass("swipe-up", snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Up);
+          el->SetClass("swipe-right",
+                       snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Right);
+          el->SetClass("swipe-down", snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Down);
+          el->SetClass("swipe-left", snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Left);
         }
         prevBtnActive_[i] = snap.btnActive[i];
+        prevBtnSwipe_[i] = swipeInt;
       }
     }
 
-    if (needFullLayout || snap.academyGkVisible != prevAcademyGkVisible_) {
+    if (needFullLayout || state.swipeCallout != prevSwipeCallout_) {
+      if (Rml::Element* callout = touchHudDoc_->GetElementById("touch-swipe-callout")) {
+        const bool showCallout = !state.swipeCallout.empty();
+        SetElementBlockDisplayed(callout, showCallout);
+        if (showCallout) {
+          callout->SetInnerRML(EscapeRml(state.swipeCallout));
+        }
+      }
+      prevSwipeCallout_ = state.swipeCallout;
+    }
+
+    const size_t nDots = snap.swipeTrailActive ? snap.swipeTrail.size() : 0;
+    for (int i = 0; i < 14; ++i) {
+      const std::string dotId = "touch-swipe-dot-" + std::to_string(i);
+      if (Rml::Element* dot = touchHudDoc_->GetElementById(dotId)) {
+        if (i < static_cast<int>(nDots)) {
+          SetElementBlockDisplayed(dot, true);
+          char buf[32];
+          std::snprintf(buf, sizeof(buf), "%.2f%%", snap.swipeTrail[i].x * 100.0f);
+          dot->SetProperty("left", buf);
+          std::snprintf(buf, sizeof(buf), "%.2f%%", snap.swipeTrail[i].y * 100.0f);
+          dot->SetProperty("top", buf);
+        } else {
+          SetElementBlockDisplayed(dot, false);
+        }
+      }
+    }
+
+    if (needFullLayout || state.academyGkVisible != prevAcademyGkVisible_) {
       if (Rml::Element* gk = touchHudDoc_->GetElementById("touch-gk-btn")) {
-        SetElementDisplayed(gk, snap.academyGkVisible);
-        if (snap.academyGkVisible) {
+        SetElementDisplayed(gk, state.academyGkVisible);
+        if (state.academyGkVisible) {
           placeBox("touch-gk-btn", L.gkX * 100.0f, L.gkY * 100.0f, L.gkW * 100.0f, L.gkH * 100.0f);
         }
       }
-      prevAcademyGkVisible_ = snap.academyGkVisible;
+      prevAcademyGkVisible_ = state.academyGkVisible;
     }
 
     {
@@ -763,10 +836,11 @@ void RmlUiManager::SyncTouchHudDom() {
   } else {
     prevGameplayVisible_ = false;
     prevAcademyGkVisible_ = false;
+    prevTouchContext_ = -1;
   }
 
   if (Rml::Element* bar = touchHudDoc_->GetElementById("menu-touch-bar")) {
-    SetElementDisplayed(bar, snap.menuBarVisible);
+    SetElementDisplayed(bar, state.menuBarVisible);
   }
 
   touchHudDoc_->Show();
@@ -918,17 +992,31 @@ void RmlUiManager::SetTelemetryState(bool visible, const std::array<std::string,
   scoreboardVisibleAtomic_.store(anyVisible);
 }
 
-void RmlUiManager::UpdateGameplayTouchState(bool visible, bool academyGkVisible, float stickX,
-                                            float stickY, const bool btnActive[7]) {
+void RmlUiManager::UpdateGameplayTouchState(bool visible, bool academyGkVisible,
+                                            const TouchVisualSnapshot& snap,
+                                            const std::array<std::string, 4>& labels,
+                                            const std::array<std::string, 4>& icons,
+                                            const std::string& swipeCallout,
+                                            const std::string& setPieceTitle,
+                                            const std::string& setPieceHint) {
   {
     std::lock_guard<std::mutex> lock(stateMutex_);
+    const auto& cur = touchHudState_.snap;
     bool changed = (touchHudState_.gameplayVisible != visible) ||
                    (touchHudState_.academyGkVisible != academyGkVisible) ||
-                   (std::fabs(stickX - touchHudState_.stickX) > 0.004f) ||
-                   (std::fabs(stickY - touchHudState_.stickY) > 0.004f);
-    for (int i = 0; i < 7; ++i) {
-      const bool active = btnActive ? btnActive[i] : false;
-      if (touchHudState_.btnActive[i] != active) {
+                   (cur.context != snap.context) ||
+                   (cur.swipeTrailActive != snap.swipeTrailActive) ||
+                   (cur.swipeTrail.size() != snap.swipeTrail.size()) ||
+                   (std::fabs(snap.stickAnchorX - cur.stickAnchorX) > 0.002f) ||
+                   (std::fabs(snap.stickAnchorY - cur.stickAnchorY) > 0.002f) ||
+                   (std::fabs(snap.stickX - cur.stickX) > 0.004f) ||
+                   (std::fabs(snap.stickY - cur.stickY) > 0.004f) ||
+                   (touchHudState_.swipeCallout != swipeCallout) ||
+                   (touchHudState_.setPieceTitle != setPieceTitle) ||
+                   (touchHudState_.setPieceHint != setPieceHint);
+    for (int i = 0; i < 4 && !changed; ++i) {
+      if (cur.btnActive[i] != snap.btnActive[i] || cur.btnSwipe[i] != snap.btnSwipe[i] ||
+          touchHudState_.btnLabels[i] != labels[i] || touchHudState_.btnIcons[i] != icons[i]) {
         changed = true;
       }
     }
@@ -937,11 +1025,12 @@ void RmlUiManager::UpdateGameplayTouchState(bool visible, bool academyGkVisible,
     }
     touchHudState_.gameplayVisible = visible;
     touchHudState_.academyGkVisible = academyGkVisible;
-    touchHudState_.stickX = stickX;
-    touchHudState_.stickY = stickY;
-    for (int i = 0; i < 7; ++i) {
-      touchHudState_.btnActive[i] = btnActive ? btnActive[i] : false;
-    }
+    touchHudState_.snap = snap;
+    touchHudState_.btnLabels = labels;
+    touchHudState_.btnIcons = icons;
+    touchHudState_.swipeCallout = swipeCallout;
+    touchHudState_.setPieceTitle = setPieceTitle;
+    touchHudState_.setPieceHint = setPieceHint;
     touchHudDirty_ = true;
   }
   gameplayTouchVisibleAtomic_.store(visible);

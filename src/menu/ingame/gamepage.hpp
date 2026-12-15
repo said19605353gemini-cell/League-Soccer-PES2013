@@ -3,6 +3,7 @@
 
 #include "defines.hpp"
 
+#include "managers/usereventmanager.hpp"
 #include "utils/gui2/page.hpp"
 #include "utils/gui2/widgets/caption.hpp"
 #include "utils/gui2/widgets/frame.hpp"
@@ -46,6 +47,8 @@ protected:
   unsigned int telemetryFrameCounter = 0;
   int telemetryCachedFps = 60;
   unsigned long telemetryLastUpdate_ms = 0;
+  TouchGameplayContext lastTouchContext = TouchGameplayContext::Attack;
+  unsigned long looseBallSwitchCooldownUntil_ms = 0;
 
   boost::signals2::connection conn_MatchPhaseChange;
   boost::signals2::connection conn_ShortReplayMoment;

@@ -151,6 +151,10 @@ protected:
   unsigned long quitAt_ms = 0;
   bool controllerSetupChanged = false;
   int lastGraphicsFrametime_ms = -1;
+  unsigned long lastPerfSync_ms = 0;
+  bool lastLivePlayingState_ = false;
+  bool lastTextInputRequested_ = false;
+  bool menuTouchInitSync_ = false;
 
   e_MenuAction menuAction;
 

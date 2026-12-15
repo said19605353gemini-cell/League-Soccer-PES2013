@@ -24,10 +24,13 @@ namespace blunted {
 
 namespace {
 
-void FindInteractiveWidgetAt(Gui2View* view, float px, float py, Gui2View*& bestView, int& bestZ) {
+void FindInteractiveWidgetAt(Gui2View* view, float px, float py, Gui2View*& bestView, int& bestZ,
+                             int zBoost = 0) {
   if (!view || !view->IsVisible()) {
     return;
   }
+
+  const int myBoost = view->IsOverlay() ? (zBoost + 10000) : zBoost;
 
   const auto* btn = dynamic_cast<const Gui2Button*>(view);
   const auto* slider = dynamic_cast<const Gui2Slider*>(view);
@@ -39,9 +42,9 @@ void FindInteractiveWidgetAt(Gui2View* view, float px, float py, Gui2View*& best
     float vh = 0.0f;
     view->GetDerivedPosition(vx, vy);
     view->GetSize(vw, vh);
-    constexpr float kPad = 0.4f;
+    constexpr float kPad = 0.45f;
     if (px >= vx - kPad && px <= vx + vw + kPad && py >= vy - kPad && py <= vy + vh + kPad) {
-      const int z = view->GetZPriority();
+      const int z = view->GetZPriority() + myBoost;
       if (!bestView || z >= bestZ) {
         bestView = view;
         bestZ = z;
@@ -50,7 +53,7 @@ void FindInteractiveWidgetAt(Gui2View* view, float px, float py, Gui2View*& best
   }
 
   for (Gui2View* child : view->GetChildren()) {
-    FindInteractiveWidgetAt(child, px, py, bestView, bestZ);
+    FindInteractiveWidgetAt(child, px, py, bestView, bestZ, myBoost);
   }
 }
 
@@ -92,6 +95,7 @@ void Gui2Task::ProcessPhase() {
   // windowManager->GetRoot()->PrintTree(0);
   ProcessEvents();
   windowManager->Process();
+  UserEventManager::GetInstance().ClearPendingMenuTouchTap();
 }
 
 void Gui2Task::PutPhase() {}
@@ -267,11 +271,13 @@ void Gui2Task::ProcessEvents() {
       if (hitView != nullptr) {
         UserEventManager::GetInstance().ConsumeMenuTouchTap(tapNormX, tapNormY);
         if (auto* btn = dynamic_cast<Gui2Button*>(hitView)) {
+          UserEventManager::GetInstance().RequestTextInput(false);
           windowManager->SetFocus(btn);
           currentFocus = btn;
           wEvent->SetActivate();
           needsWindowingEvent = true;
         } else if (auto* slider = dynamic_cast<Gui2Slider*>(hitView)) {
+          UserEventManager::GetInstance().RequestTextInput(false);
           windowManager->SetFocus(slider);
           currentFocus = slider;
           float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
@@ -282,6 +288,7 @@ void Gui2Task::ProcessEvents() {
         } else if (auto* edit = dynamic_cast<Gui2EditLine*>(hitView)) {
           windowManager->SetFocus(edit);
           currentFocus = edit;
+          UserEventManager::GetInstance().RequestTextInput(true);
         }
       } else if (currentFocus && currentFocus->IsTapToActivate()) {
         UserEventManager::GetInstance().ConsumeMenuTouchTap(tapNormX, tapNormY);

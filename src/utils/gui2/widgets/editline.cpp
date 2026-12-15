@@ -54,9 +54,7 @@ Gui2EditLine::Gui2EditLine(Gui2WindowManager* windowManager, const std::string& 
 }
 
 Gui2EditLine::~Gui2EditLine() {
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   UserEventManager::GetInstance().RequestTextInput(false);
-#endif
 }
 
 void Gui2EditLine::GetImages(std::vector<boost::intrusive_ptr<Image2D>>& target) {
@@ -91,6 +89,10 @@ void Gui2EditLine::OnGainFocus() {
   cursor->Show();
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   UserEventManager::GetInstance().RequestTextInput(true);
+#else
+  if (UserEventManager::GetInstance().HasSeenTouchInput()) {
+    UserEventManager::GetInstance().RequestTextInput(true);
+  }
 #endif
   sig_OnGainFocus(this);
 }
@@ -98,14 +100,13 @@ void Gui2EditLine::OnGainFocus() {
 void Gui2EditLine::OnLoseFocus() {
   caption->SetColor(color);
   cursor->Hide();
-#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   UserEventManager::GetInstance().RequestTextInput(false);
-#endif
   sig_OnLoseFocus(this);
 }
 
 void Gui2EditLine::ProcessKeyboardEvent(KeyboardEvent* event) {
   bool nothingHappened = true;
+  const std::string& textInput = event->GetTextInput();
 
   for (auto key : event->GetKeysymRepeated()) {
     if (event->GetKeyRepeated(key)) {
@@ -154,13 +155,28 @@ void Gui2EditLine::ProcessKeyboardEvent(KeyboardEvent* event) {
           break;
       }
 
-      // ascii char
-      if ((key & 0xFF80) == 0 && key >= 0x20 && currentText.length() <= maxLength) {
+      // ascii char fallback when OS didn't already supply textInput
+      if (textInput.empty() && (key & 0xFF80) == 0 && key >= 0x20 &&
+          currentText.length() < maxLength) {
         char ch = key & 0x7F;
         if (allowedChars.length() == 0 || allowedChars.find_first_of(ch) != std::string::npos) {
           currentText.insert(cursorPos, 1, ch);
           cursorPos++;
           sig_OnChange(this);
+        }
+      }
+    }
+  }
+
+  if (!textInput.empty()) {
+    for (unsigned char uc : textInput) {
+      if (uc >= 0x20 && uc < 0x7F && currentText.length() < maxLength) {
+        char ch = static_cast<char>(uc);
+        if (allowedChars.length() == 0 || allowedChars.find_first_of(ch) != std::string::npos) {
+          currentText.insert(cursorPos, 1, ch);
+          cursorPos++;
+          sig_OnChange(this);
+          nothingHappened = false;
         }
       }
     }

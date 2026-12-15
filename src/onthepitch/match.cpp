@@ -1394,6 +1394,9 @@ void Match::Pause(bool doPause) {
     ClearShotDrama();
   }
   pause = doPause;
+  if (auto gt = GetGameTask()) {
+    gt->SetMatchLivePlaying(!doPause);
+  }
   if (!doPause && !shotDramaSlowMoActive) {
     const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
     if (Scheduler* sched = GetScheduler()) {
@@ -1426,20 +1429,20 @@ void Match::TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, flo
   const int defendingID = 1 - attackingTeamID;
   const int defSide = teams[defendingID] ? teams[defendingID]->GetSide() : 1;
   const float goalX = pitchHalfW * static_cast<float>(defSide);
-  const float distToGoal = (Vector3(goalX, 0.0f, 0.0f) - shotOrigin.Get2D()).GetLength();
-  if (distToGoal > 22.0f || fabs(shotOrigin.coords[1]) > 20.0f)
+  const float dxToGoal = fabs(goalX - shotOrigin.coords[0]);
+  if (dxToGoal > 16.5f || fabs(shotOrigin.coords[1]) > 20.16f)
     return;
 
   // Verify the ball is genuinely travelling toward the goalmouth, not a pass/backpass/clearance
   const Vector3 ballVel = ball ? ball->GetMovement() : Vector3(0);
   const float vxTowardGoal = ballVel.coords[0] * static_cast<float>(defSide);
-  if (vxTowardGoal <= 9.0f)
+  if (vxTowardGoal <= 11.0f)
     return;
   const float travelDt =
       static_cast<float>(std::fabs(goalX - shotOrigin.coords[0])) /
       std::max<float>(0.1f, static_cast<float>(std::fabs(ballVel.coords[0])));
   const float projectedY = shotOrigin.coords[1] + ballVel.coords[1] * travelDt;
-  if (fabs(projectedY) > goalHalfWidth + 2.8f)
+  if (fabs(projectedY) > goalHalfWidth + 1.5f)
     return;
 
   recentShotActive = true;
@@ -1447,16 +1450,16 @@ void Match::TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, flo
   lastShotTriggerTime_ms = actualTime_ms;
   lastShotTeamID = attackingTeamID;
 
-  shotDramaDuration_ms = 900;
+  shotDramaDuration_ms = 560;
   shotDramaTimer_ms = shotDramaDuration_ms;
   shotDramaDefendingTeamID = defendingID;
   shotDramaIsSavePhase = false;
   shotDramaFocusPos = Vector3(goalX, 0.0f, 1.35f);
 
-  // Brief film-like slow motion ONLY right as a dangerous shot leaves the foot near the penalty area
+  // Brief film-like slow motion ONLY right as a dangerous shot leaves the foot inside the penalty box
   if (!online::OnlineSession::GetInstance().IsInOnlineMatch()) {
     if (Scheduler* sched = GetScheduler()) {
-      sched->SetTaskSequenceTime("game", 22);
+      sched->SetTaskSequenceTime("game", 18);
     }
     shotDramaSlowMoActive = true;
   }
@@ -1471,13 +1474,13 @@ void Match::ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, 
   shotDramaDefendingTeamID = defendingTeamID;
   shotDramaIsSavePhase = true;
   shotDramaFocusPos = savePos;
-  shotDramaDuration_ms = caught ? 380 : 480;
+  shotDramaDuration_ms = caught ? 240 : 320;
   shotDramaTimer_ms = shotDramaDuration_ms;
 
   // Keep brief save focus without bogging down gameplay pace
   if (!online::OnlineSession::GetInstance().IsInOnlineMatch()) {
     if (Scheduler* sched = GetScheduler()) {
-      sched->SetTaskSequenceTime("game", 20);
+      sched->SetTaskSequenceTime("game", 17);
     }
     shotDramaSlowMoActive = true;
   }
@@ -2139,7 +2142,7 @@ void Match::Process() {
           shotDramaTimer_ms = 200;
         }
       }
-      if (shotDramaTimer_ms <= 200 && shotDramaSlowMoActive) {
+      if (shotDramaTimer_ms <= 160 && shotDramaSlowMoActive) {
         shotDramaSlowMoActive = false;
         const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
         if (Scheduler* sched = GetScheduler()) {

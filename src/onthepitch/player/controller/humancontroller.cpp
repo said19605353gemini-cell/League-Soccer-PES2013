@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "../../../main.hpp"
+#include "../../../managers/usereventmanager.hpp"
 #include "../../AIsupport/AIfunctions.hpp"
 #include "../../humanspeed.hpp"
 #include "../../playercontrolsettings.hpp"
@@ -63,9 +64,15 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
   // cancels
 
   // shot cancel / fake shot
+  const bool touchFakeShot =
+      (actionButton == e_ButtonFunction_Shot &&
+       UserEventManager::GetInstance().PeekTouchShotModifier() == TouchShotModifier::Fake);
   if (actionMode == 2 &&
       (actionButton == e_ButtonFunction_Shot || actionButton == e_ButtonFunction_HighPass) &&
-      hid->GetButton(e_ButtonFunction_ShortPass) && !match->IsInSetPiece()) {
+      (hid->GetButton(e_ButtonFunction_ShortPass) || touchFakeShot) && !match->IsInSetPiece()) {
+    if (touchFakeShot) {
+      UserEventManager::GetInstance().ConsumeTouchShotModifier();
+    }
     actionMode = 0;
     gauge_ms = 0;
     actionBufferTime_ms = 0;
@@ -293,6 +300,16 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
             CastPlayer(), command.touchInfo.inputDirection, command.touchInfo.autoDirectionBias);
         command.touchInfo.desiredPower = clamp(pow(gaugeFactor, 0.6f), 0.01f, 1.0f);
 
+        const TouchShotModifier touchMod = UserEventManager::GetInstance().ConsumeTouchShotModifier();
+        if (touchMod == TouchShotModifier::Chip) {
+          command.modifier |= e_PlayerCommandModifier_Chip;
+        } else if (touchMod == TouchShotModifier::Finesse) {
+          command.modifier |= e_PlayerCommandModifier_Finesse;
+        } else if (touchMod == TouchShotModifier::Power) {
+          command.touchInfo.desiredPower =
+              clamp(std::max(command.touchInfo.desiredPower, 0.90f), 0.90f, 1.0f);
+        }
+
         commandQueue.push_back(command);
       }
     }
@@ -325,6 +342,66 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
     }
   }
 
+  // set piece swipe-line kick (Free Kick / Corner / Penalty)
+  if (match->IsInSetPiece() && team->GetController()->GetPieceTaker() == player) {
+    TouchSetPieceKick spKick;
+    if (UserEventManager::GetInstance().ConsumeTouchSetPieceKick(spKick)) {
+      const Quaternion camRot = match->GetCameraWorldOrientation();
+      Vector3 camRight = (camRot * Vector3(1, 0, 0)).Get2D().GetNormalized(Vector3(1, 0, 0));
+      Vector3 camUp = (camRot * Vector3(0, 1, 0)).Get2D().GetNormalized(Vector3(0, 1, 0));
+      const Vector3 toOppGoal = Vector3(-team->GetSide(), 0, 0);
+      Vector3 aimWorld =
+          (camRight * spKick.aimDx + camUp * spKick.aimDy).GetNormalized(toOppGoal);
+
+      if (spKick.context == TouchGameplayContext::SetPieceCorner) {
+        PlayerCommand command;
+        command.desiredFunctionType = e_FunctionType_HighPass;
+        command.useDesiredMovement = false;
+        command.useDesiredLookAt = false;
+        command.touchInfo.inputDirection = aimWorld;
+        command.touchInfo.inputPower = clamp(spKick.power, 0.30f, 1.0f);
+        command.touchInfo.autoDirectionBias = 0.28f;
+        command.touchInfo.autoPowerBias = 0.25f;
+        AI_GetPass(CastPlayer(), command.desiredFunctionType, command.touchInfo.inputDirection,
+                   command.touchInfo.inputPower, command.touchInfo.autoDirectionBias,
+                   command.touchInfo.autoPowerBias, command.touchInfo.desiredDirection,
+                   command.touchInfo.desiredPower, command.touchInfo.targetPlayer);
+        if (std::fabs(spKick.curve) > 0.14f) {
+          command.modifier |= e_PlayerCommandModifier_Finesse;
+        }
+        commandQueue.push_back(command);
+        actionMode = 0;
+        gauge_ms = 0;
+        actionBufferTime_ms = 0;
+        return;
+      }
+
+      // Free Kick or Penalty: aim forward toward opponent's goal half
+      if (aimWorld.GetDotProduct(toOppGoal) < 0.15f) {
+        aimWorld = (aimWorld + toOppGoal * 1.15f).GetNormalized(toOppGoal);
+      }
+      PlayerCommand command;
+      command.desiredFunctionType = e_FunctionType_Shot;
+      command.useDesiredMovement = false;
+      command.useDesiredLookAt = false;
+      command.desiredVelocityFloat = inputVelocityFloat;
+      command.touchInfo.inputDirection = aimWorld;
+      command.touchInfo.autoDirectionBias =
+          (spKick.context == TouchGameplayContext::SetPiecePenalty) ? 0.18f : 0.35f;
+      command.touchInfo.desiredDirection = AI_GetShotDirection(
+          CastPlayer(), command.touchInfo.inputDirection, command.touchInfo.autoDirectionBias);
+      command.touchInfo.desiredPower = clamp(spKick.power, 0.35f, 1.0f);
+      if (std::fabs(spKick.curve) > 0.14f) {
+        command.modifier |= e_PlayerCommandModifier_Finesse;
+      }
+      commandQueue.push_back(command);
+      actionMode = 0;
+      gauge_ms = 0;
+      actionBufferTime_ms = 0;
+      return;
+    }
+  }
+
   // set piece?
   if ((match->IsInSetPiece() && team->GetController()->GetPieceTaker() == player &&
        (actionMode != 2 || (actionMode == 2 && hid->GetButton(actionButton)) ||
@@ -349,7 +426,8 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
 
   if (match->IsInPlay() && !match->IsInSetPiece() && !IsSuperCancelling()) {
     bool idleTurnToOpponentGoal = false;
-    const bool knockOn = sprintTap.Consume();
+    const bool knockOn =
+        sprintTap.Consume() || UserEventManager::GetInstance().ConsumeTouchSkillMove();
     if (hid->GetButton(e_ButtonFunction_Dribble))
       idleTurnToOpponentGoal = true;
 
@@ -441,9 +519,15 @@ void HumanController::Process() {
   // Defensive (mode 1) actions end when their button is released. Otherwise
   // this waited for the next animation requeue, and an attacking press made
   // in the meantime (e.g. a shot right after winning the ball) was dropped.
-  if (actionMode == 1 && !hid->GetButton(actionButton)) {
-    actionMode = 0;
-    actionBufferTime_ms = 0;
+  if (actionMode == 1) {
+    if (actionButton == e_ButtonFunction_Pressure &&
+        hid->GetButton(e_ButtonFunction_TeamPressure)) {
+      actionButton = e_ButtonFunction_TeamPressure;
+    }
+    if (!hid->GetButton(actionButton)) {
+      actionMode = 0;
+      actionBufferTime_ms = 0;
+    }
   }
 
   Vector3 currentDirection;
@@ -597,6 +681,11 @@ void HumanController::Process() {
   }
 
   if (actionMode == 2) {
+    if ((actionButton == e_ButtonFunction_ShortPass ||
+         actionButton == e_ButtonFunction_LongPass) &&
+        hid->GetButton(e_ButtonFunction_HighPass)) {
+      actionButton = e_ButtonFunction_HighPass;
+    }
     if (hid->GetButton(actionButton)) {
       gauge_ms += 10;
       gauge_ms = clamp(gauge_ms, 10, 1000);

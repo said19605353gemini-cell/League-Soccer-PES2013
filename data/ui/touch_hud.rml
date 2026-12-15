@@ -5,19 +5,64 @@
 </head>
 <body>
   <div id="safe-root">
-    <div id="gameplay-touch-layer">
+    <div id="gameplay-touch-layer" class="mode-attack">
       <div id="touch-stick-base"/>
-      <div id="touch-stick-knob"/>
+      <div id="touch-stick-knob">
+        <img id="touch-stick-cap-img" src="media/ui/touch/icon_joystick_cap.png"/>
+      </div>
 
-      <div class="touch-action-btn touch-btn-pas" id="touch-action-0"><div class="touch-btn-label">PAS</div></div>
-      <div class="touch-action-btn touch-btn-ara" id="touch-action-1"><div class="touch-btn-label">ARA</div></div>
-      <div class="touch-action-btn touch-btn-orta" id="touch-action-2"><div class="touch-btn-label">ORTA</div></div>
-      <div class="touch-action-btn touch-btn-sut" id="touch-action-3"><div class="touch-btn-label">SUT</div></div>
-      <div class="touch-action-btn touch-btn-kosu" id="touch-action-4"><div class="touch-btn-label">KOSU</div></div>
-      <div class="touch-action-btn touch-btn-degis" id="touch-action-5"><div class="touch-btn-label">DEGIS</div></div>
-      <div class="touch-action-btn touch-btn-plase" id="touch-action-6"><div class="touch-btn-label">PLASE</div></div>
+      <div id="touch-setpiece-banner">
+        <div id="touch-setpiece-title">SERBEST VURUŞ</div>
+        <div id="touch-setpiece-hint">Topu vurmak için çizgi çiz</div>
+      </div>
 
-      <div class="touch-top-pill" id="touch-gk-btn"><div class="touch-btn-label">KALECI</div></div>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-0"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-1"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-2"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-3"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-4"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-5"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-6"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-7"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-8"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-9"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-10"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-11"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-12"/>
+      <div class="touch-swipe-dot" id="touch-swipe-dot-13"/>
+
+      <div id="touch-swipe-callout">CHIP SHOT</div>
+
+      <div class="touch-action-btn touch-slot-0" id="touch-action-0">
+        <div class="touch-tick touch-tick-up"/>
+        <img class="touch-btn-icon" id="touch-icon-0" src="media/ui/touch/icon_pass.png"/>
+        <div class="touch-btn-label" id="touch-label-0">PAS</div>
+      </div>
+
+      <div class="touch-action-btn touch-slot-1" id="touch-action-1">
+        <div class="touch-tick touch-tick-up"/>
+        <img class="touch-btn-icon" id="touch-icon-1" src="media/ui/touch/icon_through.png"/>
+        <div class="touch-btn-label" id="touch-label-1">ARA</div>
+      </div>
+
+      <div class="touch-action-btn touch-slot-2" id="touch-action-2">
+        <div class="touch-tick touch-tick-up"/>
+        <div class="touch-tick touch-tick-right"/>
+        <div class="touch-tick touch-tick-down"/>
+        <div class="touch-tick touch-tick-left"/>
+        <img class="touch-btn-icon" id="touch-icon-2" src="media/ui/touch/icon_shoot.png"/>
+        <div class="touch-btn-label" id="touch-label-2">ŞUT</div>
+      </div>
+
+      <div class="touch-action-btn touch-slot-3" id="touch-action-3">
+        <div class="touch-tick touch-tick-up"/>
+        <div class="touch-tick touch-tick-right"/>
+        <div class="touch-tick touch-tick-left"/>
+        <img class="touch-btn-icon touch-btn-icon-lg" id="touch-icon-3" src="media/ui/touch/icon_sprint.png"/>
+        <div class="touch-btn-label touch-btn-label-sm" id="touch-label-3">KOŞU &amp; TEKNİK BECERİLER</div>
+      </div>
+
+      <div class="touch-top-pill" id="touch-gk-btn"><div class="touch-btn-label">KALECİ</div></div>
       <div class="touch-top-pill" id="touch-pause-btn"><div class="touch-btn-label">II</div></div>
     </div>
 
@@ -30,7 +75,7 @@
       </div>
 
       <div class="menu-touch-group">
-        <div class="menu-touch-btn btn-back" id="btn-touch-back"><div class="touch-btn-label">GERI</div></div>
+        <div class="menu-touch-btn btn-back" id="btn-touch-back"><div class="touch-btn-label">GERİ</div></div>
         <div class="menu-touch-btn btn-r1" id="btn-touch-r1"><div class="touch-btn-label">R1</div></div>
         <div class="menu-touch-btn btn-confirm" id="btn-touch-confirm"><div class="touch-btn-label">ONAY</div></div>
       </div>

@@ -21,6 +21,9 @@
 #if defined(__ANDROID__)
 #include <SDL3/SDL_system.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 
 #include "base/properties.hpp"
 #include "environmentmanager.hpp"
@@ -273,6 +276,7 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
     case SDL_EVENT_FINGER_DOWN:
     case SDL_EVENT_FINGER_MOTION:
     case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
       seenTouchInput.store(true);
       HandleTouchEvent(event);
       break;
@@ -491,12 +495,40 @@ void UserEventManager::ReleaseAllInputs() {
   {
     std::lock_guard<std::mutex> tlock(touchMutex);
     touchStickFinger = 0;
+    const TouchControlLayout L = [this]() {
+      const float w = static_cast<float>(std::max(1, windowMetricsW));
+      const float h = static_cast<float>(std::max(1, windowMetricsH));
+      const float aspect = w / h;
+      const float wScale = std::clamp((16.0f / 9.0f) / std::max(0.5f, aspect), 0.72f, 1.05f);
+      const float insetL = std::clamp(static_cast<float>(safeAreaX) / w, 0.0f, 0.12f);
+      const float insetB =
+          std::clamp(static_cast<float>(windowMetricsH - safeAreaY - safeAreaH) / h, 0.0f, 0.10f);
+      TouchControlLayout l;
+      l.stickRx = 0.078f * wScale;
+      l.stickCx = 0.075f + insetL + l.stickRx;
+      l.stickCy = 0.745f - insetB * 0.65f;
+      return l;
+    }();
+    touchStickAnchorX = L.stickCx;
+    touchStickAnchorY = L.stickCy;
     touchStickX = 0.0f;
     touchStickY = 0.0f;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 4; ++i) {
       touchBtnFingers[i] = 0;
       touchBtnStates[i] = false;
+      touchBtnSwipe[i] = TouchSwipeDir::None;
+      touchBtnDownTicks_ms[i] = 0;
+      touchBtnMinHoldUntil_ms[i] = 0;
     }
+    for (int i = 0; i < 18; ++i) {
+      touchPulseUntil_ms[i] = 0;
+    }
+    touchShotModifier = TouchShotModifier::None;
+    touchLobThroughActive = false;
+    touchSkillMovePending = false;
+    setPieceSwipeFinger = 0;
+    setPieceSwipeTrail.clear();
+    pendingSetPieceKick = TouchSetPieceKick{};
   }
 }
 
@@ -652,10 +684,22 @@ void UserEventManager::SetTouchGameplayActive(bool active) {
     touchStickFinger = 0;
     touchStickX = 0.0f;
     touchStickY = 0.0f;
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 4; ++i) {
       touchBtnFingers[i] = 0;
       touchBtnStates[i] = false;
+      touchBtnSwipe[i] = TouchSwipeDir::None;
+      touchBtnDownTicks_ms[i] = 0;
+      touchBtnMinHoldUntil_ms[i] = 0;
     }
+    for (int i = 0; i < 18; ++i) {
+      touchPulseUntil_ms[i] = 0;
+    }
+    touchShotModifier = TouchShotModifier::None;
+    touchLobThroughActive = false;
+    touchSkillMovePending = false;
+    setPieceSwipeFinger = 0;
+    setPieceSwipeTrail.clear();
+    pendingSetPieceKick = TouchSetPieceKick{};
   }
 }
 
@@ -793,15 +837,33 @@ float UserEventManager::GetStandardGamepadValue(int joyID, int controllerButton)
   }
 }
 
-void UserEventManager::RequestTextInput(bool enable) {
+void UserEventManager::RequestTextInput(bool enable, const SDL_Rect* area) {
+  {
+    std::lock_guard<std::mutex> lock(touchMutex);
+    if (enable && area != nullptr && area->w > 0 && area->h > 0) {
+      textInputArea = *area;
+      hasTextInputArea = true;
+    } else if (!enable) {
+      hasTextInputArea = false;
+    }
+  }
+  textInputActive.store(enable);
   textInputRequestState.store(enable ? 2 : 1);
 }
 
-bool UserEventManager::ConsumeTextInputRequest(bool& outEnable) {
+bool UserEventManager::ConsumeTextInputRequest(bool& outEnable, SDL_Rect* outArea) {
   const int val = textInputRequestState.exchange(0);
   if (val == 0)
     return false;
   outEnable = (val == 2);
+  if (outArea != nullptr) {
+    std::lock_guard<std::mutex> lock(touchMutex);
+    if (outEnable && hasTextInputArea) {
+      *outArea = textInputArea;
+    } else {
+      *outArea = SDL_Rect{0, 0, 0, 0};
+    }
+  }
   return true;
 }
 
@@ -828,6 +890,11 @@ bool UserEventManager::ConsumeMenuTouchTap(float& outNormX, float& outNormY) {
   outNormY = pendingMenuTapY;
   pendingMenuTap = false;
   return true;
+}
+
+void UserEventManager::ClearPendingMenuTouchTap() {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  pendingMenuTap = false;
 }
 
 void UserEventManager::UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW,
@@ -857,35 +924,58 @@ TouchControlLayout UserEventManager::GetTouchControlLayout() const {
       std::clamp(static_cast<float>(windowMetricsH - safeAreaY - safeAreaH) / h, 0.0f, 0.10f);
 
   L.aspectScale = wScale;
-  L.stickRx = 0.080f * wScale;
-  L.stickRy = 0.142f;
-  L.stickKnobW = 0.066f * wScale;
-  L.stickKnobH = 0.118f;
-  L.stickCx = 0.065f + insetL + L.stickRx;
-  L.stickCy = 0.740f - insetB * 0.65f;
+  L.stickRx = 0.078f * wScale;
+  L.stickRy = 0.138f;
+  L.stickKnobW = 0.076f * wScale;
+  L.stickKnobH = 0.135f;
+  L.stickCx = 0.075f + insetL + L.stickRx;
+  L.stickCy = 0.745f - insetB * 0.65f;
 
-  static constexpr float kBaseBtnOffsetX[7] = {0.210f, 0.280f, 0.145f, 0.085f,
-                                               0.080f, 0.350f, 0.200f};
-  static constexpr float kBaseBtnCy[7] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f, 0.400f};
-  static constexpr float kBaseBtnW[7] = {0.076f, 0.070f, 0.070f, 0.082f, 0.068f, 0.065f, 0.064f};
-  static constexpr float kBaseBtnH[7] = {0.135f, 0.124f, 0.124f, 0.146f, 0.120f, 0.115f, 0.113f};
-  for (int i = 0; i < 7; ++i) {
+  // 4 Football League-style ergonomic arc buttons:
+  // Slot 0: bottom-left (PAS / DEGIS)
+  // Slot 1: upper-left (ARA / BASIN)
+  // Slot 2: upper-right (SUT / KAYARAK MUDAHALE)
+  // Slot 3: bottom-right largest (KOSU & TEKNIK / KOSU)
+  static constexpr float kBaseBtnOffsetX[4] = {0.235f, 0.205f, 0.095f, 0.100f};
+  static constexpr float kBaseBtnCy[4] = {0.845f, 0.625f, 0.545f, 0.815f};
+  static constexpr float kBaseBtnW[4] = {0.088f, 0.088f, 0.092f, 0.112f};
+  static constexpr float kBaseBtnH[4] = {0.156f, 0.156f, 0.164f, 0.199f};
+  for (int i = 0; i < 4; ++i) {
     L.btnW[i] = kBaseBtnW[i] * wScale;
     L.btnH[i] = kBaseBtnH[i];
     L.btnCx[i] = 1.0f - insetR - kBaseBtnOffsetX[i] * wScale;
     L.btnCy[i] = kBaseBtnCy[i] - insetB * 0.65f;
   }
 
-  L.pauseW = 0.092f * wScale;
-  L.pauseH = 0.064f;
-  L.pauseX = 1.0f - insetR - 0.018f - L.pauseW;
-  L.pauseY = 0.028f + insetT;
+  L.pauseW = 0.052f * wScale;
+  L.pauseH = 0.082f;
+  L.pauseX = 1.0f - insetR - 0.020f - L.pauseW;
+  L.pauseY = 0.022f + insetT;
 
-  L.gkW = 0.185f * wScale;
-  L.gkH = 0.064f;
+  L.gkW = 0.180f * wScale;
+  L.gkH = 0.082f;
   L.gkX = L.pauseX - 0.015f - L.gkW;
-  L.gkY = 0.028f + insetT;
+  L.gkY = 0.022f + insetT;
   return L;
+}
+
+void UserEventManager::SetTouchGameplayContext(TouchGameplayContext ctx) {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  if (touchContext != ctx) {
+    touchContext = ctx;
+    if (ctx != TouchGameplayContext::SetPieceFreeKick &&
+        ctx != TouchGameplayContext::SetPieceCorner &&
+        ctx != TouchGameplayContext::SetPiecePenalty) {
+      setPieceSwipeFinger = 0;
+      setPieceSwipeTrail.clear();
+      pendingSetPieceKick.pending = false;
+    }
+  }
+}
+
+TouchGameplayContext UserEventManager::GetTouchGameplayContext() const {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  return touchContext;
 }
 
 void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
@@ -927,10 +1017,40 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
   const TouchControlLayout L = GetTouchControlLayout();
   const float stickRx = std::max(0.04f, L.stickRx * 1.44f);
   const float stickRy = std::max(0.05f, L.stickRy * 0.81f);
-
   const SDL_FingerID fid = event.tfinger.fingerID;
+  const uint64_t nowMs = SDL_GetTicks();
+
+  auto updateStickFromFinger = [&](float curX, float curY) {
+    float dx = (curX - touchStickAnchorX) / stickRx;
+    float dy = (touchStickAnchorY - curY) / stickRy;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len > 1.0f) {
+      dx /= len;
+      dy /= len;
+    }
+    touchStickX = (len < 0.12f) ? 0.0f : dx;
+    touchStickY = (len < 0.12f) ? 0.0f : dy;
+  };
+
+  auto classifySwipe = [&](int btn, float curX, float curY) {
+    const float dx = curX - touchBtnStartX[btn];
+    const float dy = curY - touchBtnStartY[btn];
+    const float dxScaled = dx / std::max(0.5f, L.aspectScale);
+    const float dist = std::sqrt(dxScaled * dxScaled + dy * dy);
+    if (dist < 0.036f) {
+      return TouchSwipeDir::None;
+    }
+    if (std::fabs(dy) >= std::fabs(dxScaled)) {
+      return (dy < 0.0f) ? TouchSwipeDir::Up : TouchSwipeDir::Down;
+    }
+    return (dxScaled > 0.0f) ? TouchSwipeDir::Right : TouchSwipeDir::Left;
+  };
 
   std::lock_guard<std::mutex> lock(touchMutex);
+  const bool isSetPieceSwipeMode = (touchContext == TouchGameplayContext::SetPieceFreeKick ||
+                                    touchContext == TouchGameplayContext::SetPieceCorner ||
+                                    touchContext == TouchGameplayContext::SetPiecePenalty);
+
   if (event.type == SDL_EVENT_FINGER_DOWN) {
     if (fx >= L.pauseX && fx <= L.pauseX + L.pauseW && fy >= L.pauseY &&
         fy <= L.pauseY + L.pauseH + 0.02f) {
@@ -941,24 +1061,12 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
       touchAcademyGkPending.store(true);
       return;
     }
-    if (touchStickFinger == 0 && fx < 0.45f && fy > 0.30f) {
-      touchStickFinger = fid;
-      float dx = (fx - L.stickCx) / stickRx;
-      float dy = (L.stickCy - fy) / stickRy;
-      const float len = std::sqrt(dx * dx + dy * dy);
-      if (len > 1.0f) {
-        dx /= len;
-        dy /= len;
-      }
-      touchStickX = (len < 0.12f) ? 0.0f : dx;
-      touchStickY = (len < 0.12f) ? 0.0f : dy;
-      return;
-    }
+
     int bestBtn = -1;
     float bestDist2 = 1.0e9f;
-    for (int i = 0; i < 7; ++i) {
-      const float rx = std::max(0.03f, L.btnW[i] * 0.66f);
-      const float ry = std::max(0.04f, L.btnH[i] * 0.66f);
+    for (int i = 0; i < 4; ++i) {
+      const float rx = std::max(0.035f, L.btnW[i] * 0.62f);
+      const float ry = std::max(0.045f, L.btnH[i] * 0.62f);
       const float dx = (fx - L.btnCx[i]) / rx;
       const float dy = (fy - L.btnCy[i]) / ry;
       const float d2 = dx * dx + dy * dy;
@@ -970,29 +1078,155 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
     if (bestBtn >= 0) {
       touchBtnFingers[bestBtn] = fid;
       touchBtnStates[bestBtn] = true;
+      touchBtnStartX[bestBtn] = fx;
+      touchBtnStartY[bestBtn] = fy;
+      touchBtnDownTicks_ms[bestBtn] = nowMs;
+      touchBtnMinHoldUntil_ms[bestBtn] = nowMs + 35;
+      touchBtnSwipe[bestBtn] = TouchSwipeDir::None;
+      if (touchContext != TouchGameplayContext::Defense) {
+        if (bestBtn == 1) {
+          touchLobThroughActive = false;
+        } else if (bestBtn == 2) {
+          touchShotModifier = TouchShotModifier::None;
+        }
+      }
+      return;
+    }
+
+    if (isSetPieceSwipeMode && setPieceSwipeFinger == 0 && fy > 0.14f) {
+      // Allow drawing a free-kick / corner / penalty trajectory anywhere in the open pitch area.
+      const bool inRestStickCore =
+          (fx < L.stickCx + stickRx * 0.85f && fy > L.stickCy - stickRy * 0.85f &&
+           touchContext != TouchGameplayContext::SetPiecePenalty);
+      if (!inRestStickCore) {
+        setPieceSwipeFinger = fid;
+        setPieceSwipeTrail.clear();
+        setPieceSwipeTrail.push_back(TouchSwipeTrailPoint{fx, fy});
+        return;
+      }
+    }
+
+    if (touchStickFinger == 0 && fx < 0.45f && fy > 0.24f) {
+      touchStickFinger = fid;
+      // Floating joystick centered smoothly near initial thumb press within left comfort zone
+      touchStickAnchorX = std::clamp(fx, L.stickRx + 0.02f, 0.34f);
+      touchStickAnchorY = std::clamp(fy, 0.45f, 0.86f);
+      updateStickFromFinger(fx, fy);
+      return;
     }
   } else if (event.type == SDL_EVENT_FINGER_MOTION) {
-    if (fid == touchStickFinger && touchStickFinger != 0) {
-      float dx = (fx - L.stickCx) / stickRx;
-      float dy = (L.stickCy - fy) / stickRy;
-      const float len = std::sqrt(dx * dx + dy * dy);
-      if (len > 1.0f) {
-        dx /= len;
-        dy /= len;
+    if (fid == setPieceSwipeFinger && setPieceSwipeFinger != 0) {
+      if (setPieceSwipeTrail.empty()) {
+        setPieceSwipeTrail.push_back(TouchSwipeTrailPoint{fx, fy});
+      } else {
+        const auto& last = setPieceSwipeTrail.back();
+        const float dx = fx - last.x;
+        const float dy = fy - last.y;
+        if (dx * dx + dy * dy >= 0.00025f && setPieceSwipeTrail.size() < 16) {
+          setPieceSwipeTrail.push_back(TouchSwipeTrailPoint{fx, fy});
+        }
       }
-      touchStickX = (len < 0.12f) ? 0.0f : dx;
-      touchStickY = (len < 0.12f) ? 0.0f : dy;
+      return;
     }
-  } else if (event.type == SDL_EVENT_FINGER_UP) {
+    if (fid == touchStickFinger && touchStickFinger != 0) {
+      updateStickFromFinger(fx, fy);
+      return;
+    }
+    for (int i = 0; i < 4; ++i) {
+      if (touchBtnFingers[i] == fid && touchBtnStates[i]) {
+        const TouchSwipeDir dir = classifySwipe(i, fx, fy);
+        if (dir != TouchSwipeDir::None && dir != touchBtnSwipe[i]) {
+          touchBtnSwipe[i] = dir;
+          if (touchContext != TouchGameplayContext::Defense) {
+            if (i == 0 && dir == TouchSwipeDir::Up) {
+              // PAS swipe UP -> Lob Pass (HighPass pulse)
+              touchPulseUntil_ms[5] = nowMs + 140;
+            } else if (i == 1 && dir == TouchSwipeDir::Up) {
+              // ARA swipe UP -> Lob Through
+              touchLobThroughActive = true;
+              touchPulseUntil_ms[5] = nowMs + 140;
+            } else if (i == 2) {
+              // SUT 4-way swipes
+              if (dir == TouchSwipeDir::Up) {
+                touchShotModifier = TouchShotModifier::Chip;
+              } else if (dir == TouchSwipeDir::Down) {
+                touchShotModifier = TouchShotModifier::Finesse;
+              } else if (dir == TouchSwipeDir::Right) {
+                touchShotModifier = TouchShotModifier::Power;
+              } else if (dir == TouchSwipeDir::Left) {
+                touchShotModifier = TouchShotModifier::Fake;
+              }
+            } else if (i == 3 &&
+                       (dir == TouchSwipeDir::Left || dir == TouchSwipeDir::Up ||
+                        dir == TouchSwipeDir::Right)) {
+              // KOSU & TEKNIK BECERILER swipe -> Skill Move
+              touchSkillMovePending = true;
+              touchPulseUntil_ms[15] = nowMs + 150;
+            }
+          } else {
+            if (i == 1 && dir == TouchSwipeDir::Up) {
+              // BASIN swipe UP -> Teammate Press
+              touchPulseUntil_ms[11] = nowMs + 180;
+            }
+          }
+        }
+      }
+    }
+  } else if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED) {
+    if (fid == setPieceSwipeFinger && setPieceSwipeFinger != 0) {
+      if (event.type == SDL_EVENT_FINGER_UP) {
+        if (setPieceSwipeTrail.empty() ||
+            (std::fabs(fx - setPieceSwipeTrail.back().x) +
+             std::fabs(fy - setPieceSwipeTrail.back().y)) > 0.004f) {
+          if (setPieceSwipeTrail.size() < 16) {
+            setPieceSwipeTrail.push_back(TouchSwipeTrailPoint{fx, fy});
+          } else {
+            setPieceSwipeTrail.back() = TouchSwipeTrailPoint{fx, fy};
+          }
+        }
+        if (setPieceSwipeTrail.size() >= 2) {
+          const auto& p0 = setPieceSwipeTrail.front();
+          const auto& pN = setPieceSwipeTrail.back();
+          const float cdx = pN.x - p0.x;
+          const float cdy = p0.y - pN.y;  // screen-up positive
+          const float chordLen = std::sqrt(cdx * cdx + cdy * cdy);
+          if (chordLen >= 0.055f) {
+            // Compute lateral bend from midpoint to start->end chord
+            float maxSignedPerp = 0.0f;
+            const float ux = cdx / chordLen;
+            const float uy = cdy / chordLen;
+            for (const auto& pt : setPieceSwipeTrail) {
+              const float relX = pt.x - p0.x;
+              const float relY = p0.y - pt.y;
+              const float cross = relX * uy - relY * ux;
+              if (std::fabs(cross) > std::fabs(maxSignedPerp)) {
+                maxSignedPerp = cross;
+              }
+            }
+            pendingSetPieceKick.pending = true;
+            pendingSetPieceKick.aimDx = ux;
+            pendingSetPieceKick.aimDy = uy;
+            pendingSetPieceKick.power = std::clamp((chordLen - 0.04f) / 0.36f, 0.28f, 1.0f);
+            pendingSetPieceKick.curve = std::clamp((maxSignedPerp / chordLen) * 3.2f, -1.0f, 1.0f);
+            pendingSetPieceKick.context = touchContext;
+          }
+        }
+      }
+      setPieceSwipeFinger = 0;
+      setPieceSwipeTrail.clear();
+    }
     if (fid == touchStickFinger && touchStickFinger != 0) {
       touchStickFinger = 0;
+      touchStickAnchorX = L.stickCx;
+      touchStickAnchorY = L.stickCy;
       touchStickX = 0.0f;
       touchStickY = 0.0f;
     }
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 4; ++i) {
       if (touchBtnFingers[i] == fid) {
         touchBtnFingers[i] = 0;
         touchBtnStates[i] = false;
+        touchBtnSwipe[i] = TouchSwipeDir::None;
       }
     }
   }
@@ -1010,29 +1244,94 @@ bool UserEventManager::GetTouchButton(int buttonFunction) const {
   if (!touchGameplayActive.load()) {
     return false;
   }
+  const uint64_t nowMs = SDL_GetTicks();
   std::lock_guard<std::mutex> lock(touchMutex);
+  if (buttonFunction >= 0 && buttonFunction < 18 && touchPulseUntil_ms[buttonFunction] > nowMs) {
+    return true;
+  }
+  auto slotDown = [&](int slot) -> bool {
+    return touchBtnStates[slot] || touchBtnMinHoldUntil_ms[slot] > nowMs;
+  };
+  const bool defense = (touchContext == TouchGameplayContext::Defense);
+
+  if (defense) {
+    switch (buttonFunction) {
+      case 12:  // e_ButtonFunction_Switch (DEGIS)
+        return slotDown(0);
+      case 10:  // e_ButtonFunction_Pressure (BASIN - hold)
+        return slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up;
+      case 11:  // e_ButtonFunction_TeamPressure (BASIN - swipe UP)
+        return slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up;
+      case 9:   // e_ButtonFunction_Sliding (KAYARAK MUDAHALE)
+        return slotDown(2);
+      case 14:  // e_ButtonFunction_Sprint (KOSU)
+        return slotDown(3);
+      default:
+        return false;
+    }
+  }
+
+  // Attack / KickOff / ThrowIn / GoalKick / SetPiece fallback
   switch (buttonFunction) {
-    case 6:   // e_ButtonFunction_ShortPass
-    case 10:  // e_ButtonFunction_Pressure
-      return touchBtnStates[0];
-    case 4:  // e_ButtonFunction_LongPass
-    case 8:  // e_ButtonFunction_KeeperRush
-      return touchBtnStates[1];
-    case 5:  // e_ButtonFunction_HighPass
-    case 9:  // e_ButtonFunction_Sliding
-      return touchBtnStates[2];
-    case 7:   // e_ButtonFunction_Shot
-    case 11:  // e_ButtonFunction_TeamPressure
-      return touchBtnStates[3];
-    case 14:  // e_ButtonFunction_Sprint
-      return touchBtnStates[4];
-    case 12:  // e_ButtonFunction_Switch
-      return touchBtnStates[5];
-    case 15:  // e_ButtonFunction_Dribble (PLASE / R2)
-      return touchBtnStates[6];
+    case 6:   // e_ButtonFunction_ShortPass (PAS)
+      return slotDown(0) && touchBtnSwipe[0] != TouchSwipeDir::Up;
+    case 5:   // e_ButtonFunction_HighPass (Lob Pass / Lob Through)
+      return (slotDown(0) && touchBtnSwipe[0] == TouchSwipeDir::Up) ||
+             (slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up);
+    case 4:   // e_ButtonFunction_LongPass (ARA)
+      return slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up;
+    case 7:   // e_ButtonFunction_Shot (SUT)
+      return slotDown(2);
+    case 12:  // e_ButtonFunction_Switch (Chip Shot modifier when SUT swiped UP)
+      return slotDown(2) && touchShotModifier == TouchShotModifier::Chip;
+    case 15:  // e_ButtonFunction_Dribble (Finesse Shot modifier when SUT swiped DOWN)
+      return slotDown(2) && touchShotModifier == TouchShotModifier::Finesse;
+    case 14:  // e_ButtonFunction_Sprint (KOSU & TEKNIK BECERILER)
+      return slotDown(3);
     default:
       return false;
   }
+}
+
+TouchShotModifier UserEventManager::PeekTouchShotModifier() const {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  return touchShotModifier;
+}
+
+TouchShotModifier UserEventManager::ConsumeTouchShotModifier() {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  const TouchShotModifier m = touchShotModifier;
+  touchShotModifier = TouchShotModifier::None;
+  return m;
+}
+
+bool UserEventManager::PeekTouchLobThrough() const {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  return touchLobThroughActive;
+}
+
+bool UserEventManager::ConsumeTouchLobThrough() {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  const bool v = touchLobThroughActive;
+  touchLobThroughActive = false;
+  return v;
+}
+
+bool UserEventManager::ConsumeTouchSkillMove() {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  const bool v = touchSkillMovePending;
+  touchSkillMovePending = false;
+  return v;
+}
+
+bool UserEventManager::ConsumeTouchSetPieceKick(TouchSetPieceKick& outKick) {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  if (!pendingSetPieceKick.pending) {
+    return false;
+  }
+  outKick = pendingSetPieceKick;
+  pendingSetPieceKick.pending = false;
+  return true;
 }
 
 bool UserEventManager::ConsumeTouchPauseRequested() {
@@ -1043,15 +1342,41 @@ bool UserEventManager::ConsumeTouchAcademyGkRequested() {
   return touchAcademyGkPending.exchange(false);
 }
 
-void UserEventManager::GetTouchVisualState(float& outStickX, float& outStickY, bool& outStickActive,
-                                           bool outButtons[7]) const {
+TouchVisualSnapshot UserEventManager::GetTouchVisualSnapshot() const {
+  const TouchControlLayout L = GetTouchControlLayout();
   std::lock_guard<std::mutex> lock(touchMutex);
-  outStickX = touchStickX;
-  outStickY = touchStickY;
-  outStickActive = (touchStickFinger != 0);
-  for (int i = 0; i < 7; ++i) {
-    outButtons[i] = touchBtnStates[i];
+  TouchVisualSnapshot snap;
+  snap.context = touchContext;
+  snap.stickActive = (touchStickFinger != 0);
+  snap.stickAnchorX = snap.stickActive ? touchStickAnchorX : L.stickCx;
+  snap.stickAnchorY = snap.stickActive ? touchStickAnchorY : L.stickCy;
+  snap.stickX = touchStickX;
+  snap.stickY = touchStickY;
+  for (int i = 0; i < 4; ++i) {
+    snap.btnActive[i] = touchBtnStates[i];
+    snap.btnSwipe[i] = touchBtnSwipe[i];
   }
+  snap.swipeTrailActive = (setPieceSwipeFinger != 0 && !setPieceSwipeTrail.empty());
+  snap.swipeTrail = setPieceSwipeTrail;
+  return snap;
 }
 
 }  // namespace blunted
+
+#ifdef __EMSCRIPTEN__
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void gf_inject_ime_text(const char* utf8) {
+  if (!utf8 || utf8[0] == '\0')
+    return;
+  SDL_Event ev{};
+  ev.type = SDL_EVENT_TEXT_INPUT;
+  ev.text.text = utf8;
+  blunted::UserEventManager::GetInstance().InputSDLEvent(ev);
+}
+
+EMSCRIPTEN_KEEPALIVE void gf_inject_ime_key(int sdlKey) {
+  blunted::UserEventManager::GetInstance().InjectVirtualKeyTap(
+      static_cast<SDL_Keycode>(sdlKey));
+}
+}
+#endif

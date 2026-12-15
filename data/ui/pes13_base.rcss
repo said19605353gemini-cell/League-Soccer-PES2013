@@ -420,51 +420,184 @@ body {
 #touch-stick-base {
   position: absolute;
   border-radius: 999dp;
-  border-width: 2.5dp;
-  border-color: #6ed7ffd8;
-  background-color: #0c16267d;
+  border-width: 1.5dp;
+  border-color: #ffffff38;
+  background-color: #0b141e58;
   pointer-events: none;
 }
 
 #touch-stick-knob {
   position: absolute;
   border-radius: 999dp;
-  border-width: 2dp;
-  border-color: #ebf8fff0;
-  background-color: #19c3ffc8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+#touch-stick-cap-img {
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
 .touch-action-btn {
   position: absolute;
   border-radius: 999dp;
-  border-width: 2dp;
-  border-color: #ebf2ffd2;
+  border-width: 2.5dp;
+  background-color: #0d16249e;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 13dp;
-  color: #f5faff;
+  padding: 4dp;
+  color: #f8fcff;
   pointer-events: none;
 }
 
+.touch-slot-0 { border-color: #5fd946eb; }
+.touch-slot-1 { border-color: #e6cc3ceb; }
+.touch-slot-2 { border-color: #df5353eb; }
+.touch-slot-3 { border-color: #34b8eaeb; }
+
 .touch-action-btn.active {
-  border-color: #ffe150ff;
-  color: #ffe150;
+  background-color: #1c2c44d4;
+  border-color: #fffffffa;
 }
 
-.touch-btn-pas { background-color: #1e78e191; }
-.touch-btn-ara { background-color: #10afc891; }
-.touch-btn-orta { background-color: #d79b1891; }
-.touch-btn-sut { background-color: #d72d3a91; }
-.touch-btn-kosu { background-color: #20af5f91; }
-.touch-btn-degis { background-color: #55698791; }
-.touch-btn-plase { background-color: #874bd291; }
+.touch-slot-0.active { background-color: #214e22cc; border-color: #9aff7cff; }
+.touch-slot-1.active { background-color: #4f4619cc; border-color: #fff078ff; }
+.touch-slot-2.active { background-color: #521e22cc; border-color: #ff8e8eff; }
+.touch-slot-3.active { background-color: #16445acc; border-color: #82e5ffff; }
+
+.touch-btn-icon {
+  width: 44dp;
+  height: 44dp;
+  margin-bottom: 1dp;
+  pointer-events: none;
+}
+
+.touch-btn-icon-lg {
+  width: 54dp;
+  height: 54dp;
+}
+
+.touch-btn-label {
+  display: block;
+  text-align: center;
+  font-size: 9.5dp;
+  color: #ffffffef;
+  pointer-events: none;
+}
+
+.touch-btn-label-sm {
+  font-size: 8.5dp;
+  line-height: 1.05;
+}
+
+.touch-tick {
+  position: absolute;
+  width: 7dp;
+  height: 7dp;
+  border-radius: 999dp;
+  pointer-events: none;
+}
+
+.touch-tick-up    { top: -5dp; left: 50%; margin-left: -3.5dp; }
+.touch-tick-down  { bottom: -5dp; left: 50%; margin-left: -3.5dp; }
+.touch-tick-left  { left: -5dp; top: 50%; margin-top: -3.5dp; }
+.touch-tick-right { right: -5dp; top: 50%; margin-top: -3.5dp; }
+
+.touch-slot-0 .touch-tick { background-color: #5fd946eb; }
+.touch-slot-1 .touch-tick { background-color: #e6cc3ceb; }
+.touch-slot-2 .touch-tick { background-color: #df5353eb; }
+.touch-slot-3 .touch-tick { background-color: #34b8eaeb; }
+
+/* Hide swipe ticks on Defense buttons that have no swipe gesture */
+#gameplay-touch-layer.mode-defense .touch-slot-0 .touch-tick,
+#gameplay-touch-layer.mode-defense .touch-slot-2 .touch-tick,
+#gameplay-touch-layer.mode-defense .touch-slot-3 .touch-tick {
+  display: none;
+}
+
+.touch-action-btn.swipe-up .touch-tick-up,
+.touch-action-btn.swipe-down .touch-tick-down,
+.touch-action-btn.swipe-left .touch-tick-left,
+.touch-action-btn.swipe-right .touch-tick-right {
+  width: 11dp;
+  height: 11dp;
+  margin-left: -5.5dp;
+  margin-top: -5.5dp;
+  background-color: #ffe866ff;
+}
+
+#touch-swipe-callout {
+  display: none;
+  position: absolute;
+  right: 9%;
+  bottom: 48%;
+  padding: 4dp 12dp;
+  border-radius: 6dp;
+  border-width: 1.5dp;
+  border-color: #ffe266e8;
+  background-color: #0c1728d8;
+  font-size: 13dp;
+  color: #ffe87aff;
+  pointer-events: none;
+}
+
+#touch-setpiece-banner {
+  display: none;
+  position: absolute;
+  left: 30%;
+  width: 40%;
+  bottom: 18%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+#touch-setpiece-title {
+  padding: 2dp 10dp;
+  border-radius: 4dp;
+  background-color: #102444d0;
+  border-width: 1dp;
+  border-color: #46d6ffe0;
+  font-size: 12dp;
+  color: #7ee8ffff;
+  margin-bottom: 4dp;
+}
+
+#touch-setpiece-hint {
+  padding: 5dp 16dp;
+  border-radius: 5dp;
+  background-color: #0a1424cc;
+  border-width: 1dp;
+  border-color: #ffffff55;
+  font-size: 14dp;
+  color: #fffffffa;
+  text-align: center;
+}
+
+.touch-swipe-dot {
+  display: none;
+  position: absolute;
+  width: 10dp;
+  height: 10dp;
+  margin-left: -5dp;
+  margin-top: -5dp;
+  border-radius: 999dp;
+  background-color: #ffffffeb;
+  border-width: 2dp;
+  border-color: #34d8ffea;
+  pointer-events: none;
+}
 
 .touch-top-pill {
   position: absolute;
-  border-radius: 8dp;
-  border-width: 2dp;
+  border-radius: 7dp;
+  border-width: 1.5dp;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -474,9 +607,9 @@ body {
 }
 
 #touch-pause-btn {
-  border-color: #a0d2ffd8;
-  background-color: #0e182aa6;
-  color: #f5faff;
+  border-color: #ffffff77;
+  background-color: #0b121eb4;
+  color: #fffffff0;
 }
 
 #touch-gk-btn {

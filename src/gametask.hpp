@@ -1,6 +1,8 @@
 #ifndef _HPP_FOOTBALL_GAMETASK
 #define _HPP_FOOTBALL_GAMETASK
 
+#include <atomic>
+
 #include "hid/gamepad.hpp"
 #include "hid/keyboard.hpp"
 #include "menu/menuscene.hpp"
@@ -73,6 +75,10 @@ public:
 
   Match* GetMatch() { return match; }
   MenuScene* GetMenuScene() { return menuScene; }
+  bool IsMatchLivePlaying() const { return matchLivePlaying_.load(std::memory_order_relaxed); }
+  void SetMatchLivePlaying(bool playing) {
+    matchLivePlaying_.store(playing, std::memory_order_relaxed);
+  }
 
   MessageQueue<e_GameTaskMessage> messageQueue;
 
@@ -83,6 +89,7 @@ public:
 protected:
   Match* match;
   MenuScene* menuScene;
+  std::atomic<bool> matchLivePlaying_{false};
 
   std::timed_mutex matchPutBufferMutex;
   std::mutex menuSceneLifetimeMutex;

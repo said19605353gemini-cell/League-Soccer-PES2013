@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "managers/usereventmanager.hpp"
+
 namespace Rml {
 class Context;
 class ElementDocument;
@@ -65,9 +67,17 @@ struct RmlTouchHudState {
   bool menuBarVisible = false;
   bool academyGkVisible = false;
   bool academyGkActive = false;
-  float stickX = 0.0f;
-  float stickY = 0.0f;
-  std::array<bool, 7> btnActive{};
+  TouchVisualSnapshot snap;
+  std::array<std::string, 4> btnLabels = {"PAS", "ARA", "SUT", "KOSU"};
+  std::array<std::string, 4> btnIcons = {
+      "media/ui/touch/icon_pass.png",
+      "media/ui/touch/icon_through.png",
+      "media/ui/touch/icon_shoot.png",
+      "media/ui/touch/icon_sprint.png",
+  };
+  std::string swipeCallout;
+  std::string setPieceTitle;
+  std::string setPieceHint;
 };
 
 struct RmlUiAction {
@@ -114,8 +124,11 @@ public:
   void SetScoreboardVisibility(bool visible);
   void SetTelemetryState(bool visible, const std::array<std::string, 6>& lines);
 
-  void UpdateGameplayTouchState(bool visible, bool academyGkVisible, float stickX, float stickY,
-                                const bool btnActive[7]);
+  void UpdateGameplayTouchState(bool visible, bool academyGkVisible, const TouchVisualSnapshot& snap,
+                                const std::array<std::string, 4>& labels,
+                                const std::array<std::string, 4>& icons,
+                                const std::string& swipeCallout, const std::string& setPieceTitle,
+                                const std::string& setPieceHint);
   void UpdateMenuTouchBarState(bool visible);
 
   // Thread-safe action queue drained by MenuTask / MainMenuPage / GamePage
@@ -175,7 +188,13 @@ private:
   bool touchLayoutPlaced_ = false;
   bool prevGameplayVisible_ = false;
   bool prevAcademyGkVisible_ = false;
-  std::array<bool, 7> prevBtnActive_{};
+  int prevTouchContext_ = -1;
+  std::array<bool, 4> prevBtnActive_{};
+  std::array<int, 4> prevBtnSwipe_{};
+  std::string prevSwipeCallout_;
+  std::string prevSetPieceTitle_;
+  float prevStickAnchorX_ = -99.0f;
+  float prevStickAnchorY_ = -99.0f;
   float prevStickX_ = -99.0f;
   float prevStickY_ = -99.0f;
 

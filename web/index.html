@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="brand">
       <span>LEAGUE-SOCCER</span>
-      <span class="badge">PES 2013 • v0.8.11 WASM</span>
+      <span class="badge">PES 2013 • v0.8.12 WASM</span>
     </div>
 
     <div id="crossBadge" class="cross-pill">
@@ -28,6 +28,8 @@
 
   <main class="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
+    <input id="mobileImeInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+           style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;" />
 
     <div id="loadingOverlay" class="overlay">
       <div class="card">
@@ -99,6 +101,51 @@
       window.addEventListener("touchstart", unlockAudio, { passive: true });
       window.addEventListener("mousedown", unlockAudio, { passive: true });
       window.addEventListener("keydown", unlockAudio, { passive: true });
+
+      const mobileImeInput = document.getElementById("mobileImeInput");
+      window.__gfMobileImeArmed = false;
+      window.__gfSetMobileIme = (enable) => {
+        window.__gfMobileImeArmed = !!enable;
+        if (!mobileImeInput) return;
+        const isTouchDevice = (navigator.maxTouchPoints > 0) ||
+          (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+        if (!isTouchDevice) return;
+        if (enable) {
+          mobileImeInput.value = "";
+          try { mobileImeInput.focus({ preventScroll: true }); } catch (_) {}
+        } else {
+          try { mobileImeInput.blur(); } catch (_) {}
+          try { canvas.focus({ preventScroll: true }); } catch (_) {}
+        }
+      };
+      if (mobileImeInput) {
+        canvas.addEventListener("touchend", () => {
+          if (window.__gfMobileImeArmed) {
+            mobileImeInput.value = "";
+            try { mobileImeInput.focus({ preventScroll: true }); } catch (_) {}
+          }
+        }, { passive: true });
+        mobileImeInput.addEventListener("input", () => {
+          const val = mobileImeInput.value;
+          if (val && window.Module && Module.ccall) {
+            try {
+              Module.ccall("gf_inject_ime_text", null, ["string"], [val]);
+            } catch (_) {}
+          }
+          mobileImeInput.value = "";
+        });
+        mobileImeInput.addEventListener("keydown", (e) => {
+          if (!window.Module || !Module._gf_inject_ime_key) return;
+          if (e.key === "Backspace" || e.keyCode === 8) {
+            e.preventDefault();
+            Module._gf_inject_ime_key(8);
+          } else if (e.key === "Enter" || e.keyCode === 13) {
+            e.preventDefault();
+            Module._gf_inject_ime_key(13);
+            window.__gfSetMobileIme(false);
+          }
+        });
+      }
       btnAudio.addEventListener("click", () => {
         unlockAudio();
         canvas.focus();

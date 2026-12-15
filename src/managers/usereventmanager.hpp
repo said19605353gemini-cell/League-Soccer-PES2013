@@ -30,6 +30,58 @@ class Properties;
 
 enum class TouchControlsMode { Auto = 0, AlwaysOn = 1, AlwaysOff = 2 };
 
+enum class TouchGameplayContext : int {
+  Attack = 0,
+  Defense = 1,
+  SetPieceFreeKick = 2,
+  SetPieceCorner = 3,
+  SetPiecePenalty = 4
+};
+
+enum class TouchSwipeDir : int {
+  None = 0,
+  Up = 1,
+  Right = 2,
+  Down = 3,
+  Left = 4
+};
+
+enum class TouchShotModifier : int {
+  None = 0,
+  Chip = 1,
+  Finesse = 2,
+  Power = 3,
+  Fake = 4
+};
+
+struct TouchSetPieceKick {
+  bool pending = false;
+  float aimDx = 0.0f;   // normalized screen-right delta
+  float aimDy = 0.0f;   // normalized screen-up delta
+  float power = 0.6f;   // 0.25 .. 1.0
+  float curve = 0.0f;   // -1.0 .. +1.0 (negative = bend left, positive = bend right)
+  TouchGameplayContext context = TouchGameplayContext::SetPieceFreeKick;
+};
+
+struct TouchSwipeTrailPoint {
+  float x = 0.0f;  // normalized 0..1 screen X
+  float y = 0.0f;  // normalized 0..1 screen Y
+};
+
+struct TouchVisualSnapshot {
+  TouchGameplayContext context = TouchGameplayContext::Attack;
+  float stickAnchorX = 0.153f;
+  float stickAnchorY = 0.745f;
+  float stickX = 0.0f;
+  float stickY = 0.0f;
+  bool stickActive = false;
+  bool btnActive[4] = {false, false, false, false};
+  TouchSwipeDir btnSwipe[4] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
+                               TouchSwipeDir::None};
+  bool swipeTrailActive = false;
+  std::vector<TouchSwipeTrailPoint> swipeTrail;
+};
+
 const int _JOYSTICK_MAX = 8;
 const int _JOYSTICK_MAXBUTTONS = 32;
 const int _JOYSTICK_MAXAXES = 8;
@@ -39,24 +91,29 @@ struct TimedKeyPress {
 };
 
 struct TouchControlLayout {
-  float stickCx = 0.145f;
-  float stickCy = 0.740f;
-  float stickRx = 0.080f;
-  float stickRy = 0.142f;
-  float stickKnobW = 0.066f;
-  float stickKnobH = 0.118f;
-  float btnCx[7] = {0.790f, 0.720f, 0.855f, 0.915f, 0.920f, 0.650f, 0.805f};
-  float btnCy[7] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f, 0.400f};
-  float btnW[7] = {0.076f, 0.070f, 0.070f, 0.082f, 0.068f, 0.065f, 0.064f};
-  float btnH[7] = {0.135f, 0.124f, 0.124f, 0.146f, 0.120f, 0.115f, 0.113f};
-  float pauseX = 0.890f;
-  float pauseY = 0.028f;
-  float pauseW = 0.092f;
-  float pauseH = 0.064f;
-  float gkX = 0.690f;
-  float gkY = 0.028f;
-  float gkW = 0.185f;
-  float gkH = 0.064f;
+  float stickCx = 0.153f;
+  float stickCy = 0.745f;
+  float stickRx = 0.078f;
+  float stickRy = 0.138f;
+  float stickKnobW = 0.076f;
+  float stickKnobH = 0.135f;
+  // 4 ergonomic Football League-style action buttons:
+  // Slot 0 (bottom-left green):  PAS / DEGIS
+  // Slot 1 (upper-left yellow):  ARA / BASIN
+  // Slot 2 (upper-right red):    SUT / KAYARAK MUDAHALE
+  // Slot 3 (bottom-right cyan):  KOSU & TEKNIK BECERILER / KOSU (largest)
+  float btnCx[4] = {0.765f, 0.795f, 0.905f, 0.900f};
+  float btnCy[4] = {0.845f, 0.625f, 0.545f, 0.815f};
+  float btnW[4] = {0.088f, 0.088f, 0.092f, 0.112f};
+  float btnH[4] = {0.156f, 0.156f, 0.164f, 0.199f};
+  float pauseX = 0.928f;
+  float pauseY = 0.022f;
+  float pauseW = 0.052f;
+  float pauseH = 0.082f;
+  float gkX = 0.728f;
+  float gkY = 0.022f;
+  float gkW = 0.180f;
+  float gkH = 0.082f;
   float aspectScale = 1.0f;
 };
 
@@ -110,19 +167,28 @@ public:
   bool ShouldShowTouchControls(const Properties& config) const;
   bool HasStandardGamepad(int joyID) const;
   float GetStandardGamepadValue(int joyID, int controllerButton) const;
-  void RequestTextInput(bool enable);
-  bool ConsumeTextInputRequest(bool& outEnable);
+  void RequestTextInput(bool enable, const SDL_Rect* area = nullptr);
+  bool ConsumeTextInputRequest(bool& outEnable, SDL_Rect* outArea = nullptr);
+  bool IsTextInputRequested() const { return textInputActive.load(); }
   void InjectVirtualKeyTap(SDL_Keycode key);
   bool PeekMenuTouchTap(float& outNormX, float& outNormY) const;
   bool ConsumeMenuTouchTap(float& outNormX, float& outNormY);
+  void ClearPendingMenuTouchTap();
   void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
   TouchControlLayout GetTouchControlLayout() const;
+  void SetTouchGameplayContext(TouchGameplayContext ctx);
+  TouchGameplayContext GetTouchGameplayContext() const;
   Vector3 GetTouchDirection() const;
   bool GetTouchButton(int buttonFunction) const;
+  TouchShotModifier PeekTouchShotModifier() const;
+  TouchShotModifier ConsumeTouchShotModifier();
+  bool PeekTouchLobThrough() const;
+  bool ConsumeTouchLobThrough();
+  bool ConsumeTouchSkillMove();
+  bool ConsumeTouchSetPieceKick(TouchSetPieceKick& outKick);
   bool ConsumeTouchPauseRequested();
   bool ConsumeTouchAcademyGkRequested();
-  void GetTouchVisualState(float& outStickX, float& outStickY, bool& outStickActive,
-                           bool outButtons[7]) const;
+  TouchVisualSnapshot GetTouchVisualSnapshot() const;
   bool GetJoyButtonState(int joyID, int sdlJoyButtonID) const;
   void SetJoyButtonState(int joyID, int sdlJoyButtonID, bool newState);
 
@@ -172,13 +238,32 @@ protected:
   std::atomic<bool> touchMenuBarActive{false};
   std::atomic<bool> seenTouchInput{false};
   std::atomic<int> textInputRequestState{0};  // 0 = none, 1 = stop, 2 = start
+  std::atomic<bool> textInputActive{false};
+  SDL_Rect textInputArea{0, 0, 0, 0};
+  bool hasTextInputArea = false;
   std::atomic<bool> touchPausePending{false};
   std::atomic<bool> touchAcademyGkPending{false};
+  TouchGameplayContext touchContext = TouchGameplayContext::Attack;
   SDL_FingerID touchStickFinger = 0;
+  float touchStickAnchorX = 0.153f;
+  float touchStickAnchorY = 0.745f;
   float touchStickX = 0.0f;
   float touchStickY = 0.0f;
-  SDL_FingerID touchBtnFingers[7] = {0, 0, 0, 0, 0, 0, 0};
-  bool touchBtnStates[7] = {false, false, false, false, false, false, false};
+  SDL_FingerID touchBtnFingers[4] = {0, 0, 0, 0};
+  bool touchBtnStates[4] = {false, false, false, false};
+  float touchBtnStartX[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  float touchBtnStartY[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  uint64_t touchBtnDownTicks_ms[4] = {0, 0, 0, 0};
+  uint64_t touchBtnMinHoldUntil_ms[4] = {0, 0, 0, 0};
+  TouchSwipeDir touchBtnSwipe[4] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
+                                    TouchSwipeDir::None};
+  TouchShotModifier touchShotModifier = TouchShotModifier::None;
+  bool touchLobThroughActive = false;
+  bool touchSkillMovePending = false;
+  uint64_t touchPulseUntil_ms[18] = {};
+  SDL_FingerID setPieceSwipeFinger = 0;
+  std::vector<TouchSwipeTrailPoint> setPieceSwipeTrail;
+  TouchSetPieceKick pendingSetPieceKick;
   bool pendingMenuTap = false;
   float pendingMenuTapX = 0.0f;
   float pendingMenuTapY = 0.0f;

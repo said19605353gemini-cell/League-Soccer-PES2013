@@ -164,29 +164,36 @@ void MenuTask::ProcessPhase() {
   }
 
   if (GetScheduler() && GetConfiguration()) {
-    const int targetFps = ResolveTargetFps(*GetConfiguration());
-    const int desiredFrameMs = TargetFpsToFrameTimeMs(targetFps);
-    int schedulerFrameMs = desiredFrameMs;
+    auto gameTask = GetGameTask();
+    const bool isLivePlaying = gameTask ? gameTask->IsMatchLivePlaying() : false;
+    const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+    if (!menuTouchInitSync_ || isLivePlaying != lastLivePlayingState_ ||
+        lastPerfSync_ms == 0 || now_ms >= lastPerfSync_ms + 250) {
+      lastPerfSync_ms = now_ms;
+      const int targetFps = ResolveTargetFps(*GetConfiguration());
+      const int desiredFrameMs = TargetFpsToFrameTimeMs(targetFps);
+      int schedulerFrameMs = desiredFrameMs;
 #if defined(__ANDROID__)
-    if (targetFps == 60) {
-      schedulerFrameMs = 12;
-    }
-#endif
-    bool isLivePlaying = false;
-    if (auto gameTask = GetGameTask()) {
-      std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
-      if (Match* match = gameTask->GetMatch()) {
-        isLivePlaying = !match->GetPause();
+      if (targetFps == 60) {
+        schedulerFrameMs = 12;
       }
-    }
-    if (schedulerFrameMs != lastGraphicsFrametime_ms) {
-      GetScheduler()->SetTaskSequenceTime("graphics", schedulerFrameMs);
-      lastGraphicsFrametime_ms = schedulerFrameMs;
-    }
-#ifdef __EMSCRIPTEN__
-    SetEmscriptenDesiredRafInterval(targetFps <= 30 ? 2 : 1);
 #endif
-    UpdateMenuTouchBarVisibility(isLivePlaying);
+      if (schedulerFrameMs != lastGraphicsFrametime_ms) {
+        GetScheduler()->SetTaskSequenceTime("graphics", schedulerFrameMs);
+        lastGraphicsFrametime_ms = schedulerFrameMs;
+      }
+#ifdef __EMSCRIPTEN__
+      SetEmscriptenDesiredRafInterval(targetFps <= 30 ? 2 : 1);
+#endif
+    }
+    const bool textInputReq = UserEventManager::GetInstance().IsTextInputRequested();
+    if (!menuTouchInitSync_ || isLivePlaying != lastLivePlayingState_ ||
+        textInputReq != lastTextInputRequested_ || (now_ms == lastPerfSync_ms && !isLivePlaying)) {
+      lastLivePlayingState_ = isLivePlaying;
+      lastTextInputRequested_ = textInputReq;
+      menuTouchInitSync_ = true;
+      UpdateMenuTouchBarVisibility(isLivePlaying);
+    }
   }
 
   HandleRemovedControllers();
@@ -351,7 +358,9 @@ void MenuTask::UpdateMenuTouchBarVisibility(bool isLivePlaying) {
   onRmlMainMenu = RmlUiManager::GetInstance().IsMainMenuVisible();
 #endif
   const bool wantBar =
-      !isLivePlaying && !onRmlMainMenu && GetConfiguration() &&
+      !isLivePlaying && !onRmlMainMenu &&
+      !UserEventManager::GetInstance().IsTextInputRequested() &&
+      GetConfiguration() &&
       UserEventManager::GetInstance().ShouldShowTouchControls(*GetConfiguration());
   UserEventManager::GetInstance().SetTouchMenuBarActive(wantBar);
   if (wantBar == menuTouchVisible) {

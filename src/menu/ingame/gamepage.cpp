@@ -11,6 +11,8 @@
 
 #include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
+#include "../../onthepitch/team.hpp"
+#include "../../onthepitch/teamAIcontroller.hpp"
 #include "../pagefactory.hpp"
 #include "gameover.hpp"
 #include "main.hpp"
@@ -52,7 +54,7 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   UserEventManager::GetInstance().ReleaseAllInputs();
 
   Gui2Caption* betaSign =
-      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.11");
+      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.12");
   betaSign->SetColor(Vector3(180, 180, 180));
   betaSign->SetTransparency(0.65f);
   this->AddView(betaSign);
@@ -98,7 +100,9 @@ GamePage::~GamePage() {
   UserEventManager::GetInstance().SetTouchGameplayActive(false);
 #ifdef GF_USE_RMLUI
   RmlUiManager::GetInstance().SetTelemetryState(false, {});
-  RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, 0.0f, 0.0f, nullptr);
+  RmlUiManager::GetInstance().UpdateGameplayTouchState(
+      false, false, TouchVisualSnapshot{}, std::array<std::string, 4>{},
+      std::array<std::string, 4>{}, "", "", "");
 #endif
 
   // todonow: only when connected in the first place?
@@ -239,11 +243,72 @@ void GamePage::Process() {
   // A playing gamepad was unplugged: pause and ask the player to reconnect or
   // reassign controllers, instead of leaving that team silently uncontrolled.
   if (match) {
-    const bool wantTouch =
-        UserEventManager::GetInstance().ShouldShowTouchControls(*GetConfiguration());
-    UserEventManager::GetInstance().SetTouchGameplayActive(wantTouch && !match->GetPause());
+    auto& uem = UserEventManager::GetInstance();
+    const bool wantTouch = uem.ShouldShowTouchControls(*GetConfiguration());
+    const bool touchActive = wantTouch && !match->GetPause();
+    uem.SetTouchGameplayActive(touchActive);
     if (touchControls) {
-      if (wantTouch && !match->GetPause()) {
+      if (touchActive) {
+        int localTeamId = -1;
+        if (online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+          localTeamId =
+              (online::OnlineSession::GetInstance().GetLocalSideSelection() > 0) ? 1 : 0;
+        } else {
+          for (int t = 0; t < 2; ++t) {
+            if (match->GetTeam(t) && match->GetTeam(t)->GetHumanGamerCount() > 0) {
+              localTeamId = t;
+              break;
+            }
+          }
+        }
+        TouchGameplayContext desiredCtx = lastTouchContext;
+        if (localTeamId >= 0 && match->GetTeam(localTeamId)) {
+          Team* localTeam = match->GetTeam(localTeamId);
+          Team* oppTeam = match->GetTeam(1 - localTeamId);
+          TeamAIController* tc = localTeam->GetController();
+          if (match->IsInSetPiece()) {
+            if (tc && tc->GetPieceTaker() && localTeam->IsHumanControlled(tc->GetPieceTaker()->GetID())) {
+              const e_SetPiece sp = tc->GetSetPieceType();
+              if (sp == e_SetPiece_FreeKick) {
+                desiredCtx = TouchGameplayContext::SetPieceFreeKick;
+              } else if (sp == e_SetPiece_Corner) {
+                desiredCtx = TouchGameplayContext::SetPieceCorner;
+              } else if (sp == e_SetPiece_Penalty) {
+                desiredCtx = TouchGameplayContext::SetPiecePenalty;
+              } else {
+                desiredCtx = TouchGameplayContext::Attack;
+              }
+            } else {
+              desiredCtx = TouchGameplayContext::Defense;
+            }
+          } else {
+            Player* dp = match->GetDesignatedPossessionPlayer();
+            const bool localHas =
+                localTeam->HasPossession() || (dp && dp->GetTeamID() == localTeamId);
+            const bool oppHas =
+                oppTeam && (oppTeam->HasPossession() || (dp && dp->GetTeamID() == (1 - localTeamId)));
+            if (localHas && !oppHas) {
+              desiredCtx = TouchGameplayContext::Attack;
+              looseBallSwitchCooldownUntil_ms = now_ms + 240;
+            } else if (oppHas && !localHas) {
+              desiredCtx = TouchGameplayContext::Defense;
+              looseBallSwitchCooldownUntil_ms = now_ms + 240;
+            } else if (now_ms >= looseBallSwitchCooldownUntil_ms) {
+              const int bestTeam = match->GetBestPossessionTeamID();
+              if (bestTeam >= 0) {
+                desiredCtx = (bestTeam == localTeamId) ? TouchGameplayContext::Attack
+                                                       : TouchGameplayContext::Defense;
+              }
+            }
+            if (lastTouchContext == TouchGameplayContext::SetPieceFreeKick ||
+                lastTouchContext == TouchGameplayContext::SetPieceCorner ||
+                lastTouchContext == TouchGameplayContext::SetPiecePenalty) {
+              desiredCtx = TouchGameplayContext::Attack;
+            }
+          }
+        }
+        lastTouchContext = desiredCtx;
+        uem.SetTouchGameplayContext(desiredCtx);
         touchControls->Show();
         touchControls->UpdateVisuals(match->IsAcademyMode());
       } else {
