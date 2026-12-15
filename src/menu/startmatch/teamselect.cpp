@@ -460,13 +460,12 @@ void TeamSelectPage::ConfirmSide(int side) {
     needsRedraw = true;
   } else {
     sideStage[side] = 2;
-    if (side == 0) {
-      singleSideFocus = 1;
-      if (sideStage[1] > 1)
-        sideStage[1] = 1;
-      needsRedraw = true;
-    } else {
+    const int other = 1 - side;
+    if (sideStage[other] == 2) {
       GoOptionsMenu();
+    } else {
+      singleSideFocus = other;
+      needsRedraw = true;
     }
   }
 }
@@ -985,7 +984,8 @@ void TeamSelectPage::Process() {
     const float stripXFracs[2] = {1.5f, 51.5f};
     const float stripWFrac = 47.0f;
     for (int side = 0; side < 2; ++side) {
-      if (!IsSideInteractive(side))
+      const bool canPointerHit = onlineFlow ? (side == myOnlineSide) : true;
+      if (!canPointerHit)
         continue;
       const bool pickingTeam = (sideStage[side] >= 1);
       const auto& list = pickingTeam ? teams[side] : leagues;
@@ -1020,17 +1020,24 @@ void TeamSelectPage::Process() {
   if (mouse.clicked) {
     // Strip left/right page arrows (jump by kVisibleStripTilesPerSide)
     for (int side = 0; side < 2; ++side) {
-      if (!IsSideInteractive(side))
+      const bool canPointerHit = onlineFlow ? (side == myOnlineSide) : true;
+      if (!canPointerHit)
         continue;
       const float sxPct = (side == 0) ? 1.5f : 51.5f;
       const float swPct = 47.0f;
       const auto& list = (sideStage[side] >= 1) ? teams[side] : leagues;
       if (static_cast<int>(list.size()) > kVisibleStripTilesPerSide) {
         if (pes13::HitRect(mouse, sxPct, 73.0f, 3.0f, 15.5f)) {
+          if (!onlineFlow && !dualLocalMode) {
+            singleSideFocus = side;
+          }
           MoveStripSelection(side, -kVisibleStripTilesPerSide);
           return;
         }
         if (pes13::HitRect(mouse, sxPct + swPct - 3.0f, 73.0f, 3.0f, 15.5f)) {
+          if (!onlineFlow && !dualLocalMode) {
+            singleSideFocus = side;
+          }
           MoveStripSelection(side, kVisibleStripTilesPerSide);
           return;
         }
@@ -1038,6 +1045,12 @@ void TeamSelectPage::Process() {
     }
 
     if (newHoverSide >= 0 && newHoverTile >= 0) {
+      if (!onlineFlow && !dualLocalMode) {
+        singleSideFocus = newHoverSide;
+        if (sideStage[newHoverSide] == 2) {
+          sideStage[newHoverSide] = 1;
+        }
+      }
       if (sideStage[newHoverSide] >= 1) {
         teamIdx[newHoverSide] = newHoverTile;
       } else {

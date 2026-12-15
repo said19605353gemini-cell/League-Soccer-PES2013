@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -171,9 +173,9 @@ public:
   bool ConsumeTextInputRequest(bool& outEnable, SDL_Rect* outArea = nullptr);
   bool IsTextInputRequested() const { return textInputActive.load(); }
   void InjectVirtualKeyTap(SDL_Keycode key);
-  bool PeekMenuTouchTap(float& outNormX, float& outNormY) const;
+  bool PeekMenuTouchTap(float& outNormX, float& outNormY, uint64_t* outSeq = nullptr) const;
   bool ConsumeMenuTouchTap(float& outNormX, float& outNormY);
-  void ClearPendingMenuTouchTap();
+  void ClearPendingMenuTouchTap(uint64_t maxSeq = UINT64_MAX);
   void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
   TouchControlLayout GetTouchControlLayout() const;
   void SetTouchGameplayContext(TouchGameplayContext ctx);
@@ -264,9 +266,14 @@ protected:
   SDL_FingerID setPieceSwipeFinger = 0;
   std::vector<TouchSwipeTrailPoint> setPieceSwipeTrail;
   TouchSetPieceKick pendingSetPieceKick;
-  bool pendingMenuTap = false;
-  float pendingMenuTapX = 0.0f;
-  float pendingMenuTapY = 0.0f;
+  struct PendingMenuTap {
+    float x = 0.0f;
+    float y = 0.0f;
+    uint64_t ticksMs = 0;
+    uint64_t seq = 0;
+  };
+  mutable std::deque<PendingMenuTap> pendingMenuTaps;
+  uint64_t nextMenuTapSeq = 0;
   int windowMetricsW = 1280;
   int windowMetricsH = 720;
   int safeAreaX = 0;

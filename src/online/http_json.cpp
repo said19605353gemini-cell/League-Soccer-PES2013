@@ -559,6 +559,109 @@ const std::string& GetBundledCaCertPem(std::string& outPath) {
 }  // namespace
 #endif
 
+#if !defined(GF_USE_CURL) && defined(__ANDROID__)
+namespace {
+
+bool ResolveAndroidHttpClient(JNIEnv* env, jclass& outCls, jmethodID& outMid,
+                              std::string& outError) {
+  static std::mutex s_jniMtx;
+  static jclass s_cls = nullptr;
+  static jmethodID s_requestMid = nullptr;
+
+  std::lock_guard<std::mutex> lock(s_jniMtx);
+  if (s_cls && s_requestMid) {
+    outCls = s_cls;
+    outMid = s_requestMid;
+    return true;
+  }
+
+  jclass localCls = env->FindClass("com/leaguesoccer/game/AndroidHttpClient");
+  if (!localCls) {
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!activity) {
+      outError = "Android activity unavailable";
+      return false;
+    }
+    jclass actCls = env->GetObjectClass(activity);
+    jmethodID getClMid =
+        actCls ? env->GetMethodID(actCls, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      getClMid = nullptr;
+    }
+    jobject classLoader = getClMid ? env->CallObjectMethod(activity, getClMid) : nullptr;
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      classLoader = nullptr;
+    }
+    if (classLoader) {
+      jclass clCls = env->FindClass("java/lang/ClassLoader");
+      jmethodID loadClsMid =
+          clCls ? env->GetMethodID(clCls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;")
+                : nullptr;
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        loadClsMid = nullptr;
+      }
+      if (loadClsMid) {
+        jstring jName = env->NewStringUTF("com.leaguesoccer.game.AndroidHttpClient");
+        if (jName) {
+          localCls = static_cast<jclass>(env->CallObjectMethod(classLoader, loadClsMid, jName));
+          if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            localCls = nullptr;
+          }
+          env->DeleteLocalRef(jName);
+        }
+      }
+      if (clCls) {
+        env->DeleteLocalRef(clCls);
+      }
+      env->DeleteLocalRef(classLoader);
+    }
+    if (actCls) {
+      env->DeleteLocalRef(actCls);
+    }
+    env->DeleteLocalRef(activity);
+  }
+
+  if (!localCls) {
+    outError = "AndroidHttpClient class not found";
+    return false;
+  }
+
+  jmethodID mid = env->GetStaticMethodID(
+      localCls, "request",
+      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;");
+  if (!mid) {
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    env->DeleteLocalRef(localCls);
+    outError = "AndroidHttpClient.request method not found";
+    return false;
+  }
+
+  jclass globalCls = static_cast<jclass>(env->NewGlobalRef(localCls));
+  env->DeleteLocalRef(localCls);
+  if (!globalCls) {
+    outError = "Failed to retain global ref for AndroidHttpClient";
+    return false;
+  }
+
+  s_cls = globalCls;
+  s_requestMid = mid;
+  outCls = s_cls;
+  outMid = s_requestMid;
+  return true;
+}
+
+}  // namespace
+#endif
+
 bool HttpRequest(const std::string& method, const std::string& url, const std::string& body,
                  const std::string& bearerToken, std::string& outResponse, int& outStatusCode,
                  std::string& outError) {
@@ -687,20 +790,9 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
     outError = "Android JNIEnv unavailable";
     return false;
   }
-  jclass cls = env->FindClass("com/leaguesoccer/game/AndroidHttpClient");
-  if (!cls) {
-    if (env->ExceptionCheck())
-      env->ExceptionClear();
-    outError = "AndroidHttpClient class not found";
-    return false;
-  }
-  jmethodID mid = env->GetStaticMethodID(
-      cls, "request", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;");
-  if (!mid) {
-    if (env->ExceptionCheck())
-      env->ExceptionClear();
-    env->DeleteLocalRef(cls);
-    outError = "AndroidHttpClient.request method not found";
+  jclass cls = nullptr;
+  jmethodID mid = nullptr;
+  if (!ResolveAndroidHttpClient(env, cls, mid, outError)) {
     return false;
   }
   jstring jMethod = env->NewStringUTF(method.c_str());
@@ -709,11 +801,14 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
   jstring jToken = env->NewStringUTF(bearerToken.c_str());
   auto jArr = static_cast<jobjectArray>(
       env->CallStaticObjectMethod(cls, mid, jMethod, jUrl, jBody, jToken));
-  env->DeleteLocalRef(jMethod);
-  env->DeleteLocalRef(jUrl);
-  env->DeleteLocalRef(jBody);
-  env->DeleteLocalRef(jToken);
-  env->DeleteLocalRef(cls);
+  if (jMethod)
+    env->DeleteLocalRef(jMethod);
+  if (jUrl)
+    env->DeleteLocalRef(jUrl);
+  if (jBody)
+    env->DeleteLocalRef(jBody);
+  if (jToken)
+    env->DeleteLocalRef(jToken);
   if (env->ExceptionCheck() || !jArr || env->GetArrayLength(jArr) < 3) {
     if (env->ExceptionCheck())
       env->ExceptionClear();

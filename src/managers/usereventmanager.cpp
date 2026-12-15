@@ -529,6 +529,7 @@ void UserEventManager::ReleaseAllInputs() {
     setPieceSwipeFinger = 0;
     setPieceSwipeTrail.clear();
     pendingSetPieceKick = TouchSetPieceKick{};
+    pendingMenuTaps.clear();
   }
 }
 
@@ -679,6 +680,10 @@ void UserEventManager::SetJoystickAxisCalibration(int joyID, int axisID, float m
 
 void UserEventManager::SetTouchGameplayActive(bool active) {
   const bool prev = touchGameplayActive.exchange(active);
+  if (active) {
+    std::lock_guard<std::mutex> lock(touchMutex);
+    pendingMenuTaps.clear();
+  }
   if (prev && !active) {
     std::lock_guard<std::mutex> lock(touchMutex);
     touchStickFinger = 0;
@@ -700,6 +705,7 @@ void UserEventManager::SetTouchGameplayActive(bool active) {
     setPieceSwipeFinger = 0;
     setPieceSwipeTrail.clear();
     pendingSetPieceKick = TouchSetPieceKick{};
+    pendingMenuTaps.clear();
   }
 }
 
@@ -873,28 +879,45 @@ void UserEventManager::InjectVirtualKeyTap(SDL_Keycode key) {
   pendingKeyDowns.push_back(key);
 }
 
-bool UserEventManager::PeekMenuTouchTap(float& outNormX, float& outNormY) const {
+bool UserEventManager::PeekMenuTouchTap(float& outNormX, float& outNormY, uint64_t* outSeq) const {
+  const uint64_t nowMs = SDL_GetTicks();
   std::lock_guard<std::mutex> lock(touchMutex);
-  if (!pendingMenuTap)
+  while (!pendingMenuTaps.empty() && (nowMs - pendingMenuTaps.front().ticksMs) > 400) {
+    pendingMenuTaps.pop_front();
+  }
+  if (pendingMenuTaps.empty())
     return false;
-  outNormX = pendingMenuTapX;
-  outNormY = pendingMenuTapY;
+  outNormX = pendingMenuTaps.front().x;
+  outNormY = pendingMenuTaps.front().y;
+  if (outSeq != nullptr) {
+    *outSeq = pendingMenuTaps.front().seq;
+  }
   return true;
 }
 
 bool UserEventManager::ConsumeMenuTouchTap(float& outNormX, float& outNormY) {
+  const uint64_t nowMs = SDL_GetTicks();
   std::lock_guard<std::mutex> lock(touchMutex);
-  if (!pendingMenuTap)
+  while (!pendingMenuTaps.empty() && (nowMs - pendingMenuTaps.front().ticksMs) > 400) {
+    pendingMenuTaps.pop_front();
+  }
+  if (pendingMenuTaps.empty())
     return false;
-  outNormX = pendingMenuTapX;
-  outNormY = pendingMenuTapY;
-  pendingMenuTap = false;
+  outNormX = pendingMenuTaps.front().x;
+  outNormY = pendingMenuTaps.front().y;
+  pendingMenuTaps.pop_front();
   return true;
 }
 
-void UserEventManager::ClearPendingMenuTouchTap() {
+void UserEventManager::ClearPendingMenuTouchTap(uint64_t maxSeq) {
+  const uint64_t nowMs = SDL_GetTicks();
   std::lock_guard<std::mutex> lock(touchMutex);
-  pendingMenuTap = false;
+  while (!pendingMenuTaps.empty() && (nowMs - pendingMenuTaps.front().ticksMs) > 400) {
+    pendingMenuTaps.pop_front();
+  }
+  while (!pendingMenuTaps.empty() && pendingMenuTaps.front().seq <= maxSeq) {
+    pendingMenuTaps.pop_front();
+  }
 }
 
 void UserEventManager::UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW,
@@ -1007,9 +1030,10 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
         }
       }
       std::lock_guard<std::mutex> lock(touchMutex);
-      pendingMenuTap = true;
-      pendingMenuTapX = fx;
-      pendingMenuTapY = fy;
+      while (pendingMenuTaps.size() >= 4) {
+        pendingMenuTaps.pop_front();
+      }
+      pendingMenuTaps.push_back({fx, fy, SDL_GetTicks(), ++nextMenuTapSeq});
     }
     return;
   }
@@ -1264,8 +1288,8 @@ bool UserEventManager::GetTouchButton(int buttonFunction) const {
         return slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up;
       case 9:   // e_ButtonFunction_Sliding (KAYARAK MUDAHALE)
         return slotDown(2);
-      case 14:  // e_ButtonFunction_Sprint (KOSU)
-        return slotDown(3);
+      case 14:  // e_ButtonFunction_Sprint (KOSU) — holding BASIN also sprints into the press
+        return slotDown(3) || (slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up);
       default:
         return false;
     }

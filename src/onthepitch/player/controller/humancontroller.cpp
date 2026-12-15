@@ -479,6 +479,8 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
     if (actionMode != 2 && hid->GetButton(e_ButtonFunction_Pressure)) {
       forceMagnet = true;
       extraHaste = true;
+      inputVelocityFloat = std::max(
+          inputVelocityFloat, ReadConfiguredHumanSpeed(*GetConfiguration(), HumanSpeedType::Sprint));
     }
     if (actionMode == 2) {
       forceMagnet = true;
@@ -760,17 +762,20 @@ void HumanController::Reset() {
 void HumanController::_GetHidInput(Vector3& rawInputDirection, float& rawInputVelocityFloat) {
   rawInputDirection = hid->GetDirection();
   float stickLen = rawInputDirection.GetLength();
+  const float sprintSpeed = ReadConfiguredHumanSpeed(*GetConfiguration(), HumanSpeedType::Sprint);
+  const bool pressureSprint = !IsSuperCancelling() &&
+                              hid->GetButton(e_ButtonFunction_Pressure) &&
+                              !hid->GetButton(e_ButtonFunction_Dribble);
 
   if (stickLen < analogStickDeadzone) {
     rawInputDirection = CastPlayer()->GetDirectionVec();
-    rawInputVelocityFloat = idleVelocity;
+    rawInputVelocityFloat = pressureSprint ? sprintSpeed : idleVelocity;
   } else {
-    float sprintSpeed = ReadConfiguredHumanSpeed(*GetConfiguration(), HumanSpeedType::Sprint);
     float runSpeed = ReadConfiguredHumanSpeed(*GetConfiguration(), HumanSpeedType::Run);
     float slowDribbleSpeed =
         ReadConfiguredHumanSpeed(*GetConfiguration(), HumanSpeedType::SlowDribble);
 
-    if (hid->GetButton(e_ButtonFunction_Sprint)) {
+    if (hid->GetButton(e_ButtonFunction_Sprint) || pressureSprint) {
       rawInputVelocityFloat = sprintSpeed;
     } else if (hid->GetButton(e_ButtonFunction_Dribble)) {
       rawInputVelocityFloat = slowDribbleSpeed;

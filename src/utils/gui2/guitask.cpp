@@ -93,9 +93,14 @@ void Gui2Task::ProcessPhase() {
   windowManager->GetRoot()->SetRecursiveZPriority(
       0);  // todo: this can probably be optimized (like, doing it every frame seems redundant?)
   // windowManager->GetRoot()->PrintTree(0);
+  uint64_t tapSeqBeforeFrame = 0;
+  float dummyTapX = 0.0f, dummyTapY = 0.0f;
+  UserEventManager::GetInstance().PeekMenuTouchTap(dummyTapX, dummyTapY, &tapSeqBeforeFrame);
   ProcessEvents();
   windowManager->Process();
-  UserEventManager::GetInstance().ClearPendingMenuTouchTap();
+  if (tapSeqBeforeFrame != 0) {
+    UserEventManager::GetInstance().ClearPendingMenuTouchTap(tapSeqBeforeFrame);
+  }
 }
 
 void Gui2Task::PutPhase() {}

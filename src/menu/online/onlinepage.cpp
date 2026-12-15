@@ -428,7 +428,8 @@ void OnlinePage::DrawActionButton(SDL_Surface* dst, TTF_Font* font, const RectPc
 
 void OnlinePage::RenderAuthView(SDL_Surface* dst, TTF_Font* font, int W, int H) {
   auto& sess = online::OnlineSession::GetInstance();
-  const SDL_Rect panel = PctToPx(dst, 24.0f, 16.5f, 52.0f, 70.0f);
+  const bool touchBar = UserEventManager::GetInstance().IsTouchMenuBarActive();
+  const SDL_Rect panel = PctToPx(dst, 24.0f, 16.5f, 52.0f, touchBar ? 66.0f : 70.0f);
   pes13::DrawBevelPill(dst, panel, {14, 34, 68, 232}, {8, 18, 38, 240}, {0, 198, 255, 225}, 2);
   pes13::DrawDotPattern(dst, {panel.x + 4, panel.y + 4, panel.w - 8, panel.h - 8}, 16, 1, 20, 75,
                         145, 48);
@@ -511,7 +512,8 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
                    {255, 230, 230, 255});
 
   // Left Panel: Public Room List
-  const SDL_Rect leftPanel = PctToPx(dst, 3.5f, 19.5f, 54.0f, 70.5f);
+  const bool touchBar = UserEventManager::GetInstance().IsTouchMenuBarActive();
+  const SDL_Rect leftPanel = PctToPx(dst, 3.5f, 19.5f, 54.0f, touchBar ? 63.5f : 70.5f);
   pes13::DrawBevelPill(dst, leftPanel, {12, 28, 56, 228}, {7, 15, 32, 238}, {0, 198, 255, 220}, 2);
   pes13::DrawTextUTF8(dst, font,
                       TR("online_room_list_title") + " (" + std::to_string(rooms.size()) + ")",
@@ -538,8 +540,9 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
     for (int i = 0; i < kRowsPerPage && (roomScroll + i) < static_cast<int>(rooms.size()); ++i) {
       const int idx = roomScroll + i;
       const auto& rm = rooms[idx];
-      const float rowY = 25.5f + i * 8.6f;
-      const SDL_Rect rowPx = PctToPx(dst, 4.6f, rowY, 51.8f, 7.6f);
+      const float rowY = (touchBar ? 25.0f : 25.5f) + i * (touchBar ? 7.8f : 8.6f);
+      const float rowH = touchBar ? 6.9f : 7.6f;
+      const SDL_Rect rowPx = PctToPx(dst, 4.6f, rowY, 51.8f, rowH);
       const bool verOk = online::IsVersionCompatible(rm.version);
 
       pes13::DrawBevelPill(dst, rowPx, {18, 44, 84, 225}, {10, 24, 50, 234},
@@ -576,8 +579,8 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
       const bool isLiveMatch = (rm.status == "in_match");
       const bool canJoin = verOk && ((rm.status == "waiting" && rm.guestUid.empty()) || isLiveMatch);
       const std::string btnText = isLiveMatch ? "KATIL (MAC)" : TR("online_btn_join");
-      DrawActionButton(dst, font, {45.6f, rowY + 1.2f, 9.8f, 5.2f}, btnText,
-                       "join_list_room", idx,
+      DrawActionButton(dst, font, {45.6f, rowY + (touchBar ? 0.9f : 1.2f), 9.8f, touchBar ? 4.9f : 5.2f},
+                       btnText, "join_list_room", idx,
                        canJoin ? (isLiveMatch ? SDL_Color{208, 138, 22, 244} : SDL_Color{28, 138, 224, 242})
                                : SDL_Color{48, 56, 70, 210},
                        canJoin ? (isLiveMatch ? SDL_Color{132, 74, 10, 248} : SDL_Color{12, 72, 142, 245})
@@ -589,22 +592,24 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
 
   // Inline password modal at bottom of left panel if joining a locked room
   if (showPasswordPrompt) {
-    const SDL_Rect modal = PctToPx(dst, 4.6f, 76.2f, 51.8f, 12.5f);
+    const float modalY = touchBar ? 71.0f : 76.2f;
+    const float modalH = touchBar ? 11.2f : 12.5f;
+    const SDL_Rect modal = PctToPx(dst, 4.6f, modalY, 51.8f, modalH);
     pes13::DrawBevelPill(dst, modal, {20, 48, 92, 246}, {10, 24, 52, 250},
                          {255, 210, 52, 255}, 2);
-    DrawInputBox(dst, font, {6.0f, 77.2f, 26.0f, 5.2f},
+    DrawInputBox(dst, font, {6.0f, modalY + 1.0f, 26.0f, 5.2f},
                  TR("online_enter_room_pass") + ": " + pendingPromptRoom.roomName,
                  promptPasswordInput, true, kFieldPromptPass, "Sifre");
-    DrawActionButton(dst, font, {33.5f, 80.2f, 10.5f, 5.2f}, TR("online_btn_join"),
+    DrawActionButton(dst, font, {33.5f, modalY + 4.0f, 10.5f, 5.2f}, TR("online_btn_join"),
                      "prompt_confirm", 0, {235, 182, 42, 250}, {165, 112, 16, 252},
                      {255, 235, 140, 255}, {20, 16, 8, 255});
-    DrawActionButton(dst, font, {44.8f, 80.2f, 10.2f, 5.2f}, TR("action_cancel"), "prompt_cancel",
+    DrawActionButton(dst, font, {44.8f, modalY + 4.0f, 10.2f, 5.2f}, TR("action_cancel"), "prompt_cancel",
                      0, {118, 36, 44, 235}, {76, 18, 24, 242}, {255, 120, 120, 225},
                      {255, 235, 235, 255});
   }
 
   // Right Top Panel: Create Room
-  const SDL_Rect createPanel = PctToPx(dst, 59.0f, 19.5f, 37.5f, 43.0f);
+  const SDL_Rect createPanel = PctToPx(dst, 59.0f, 19.5f, 37.5f, touchBar ? 39.5f : 43.0f);
   pes13::DrawBevelPill(dst, createPanel, {12, 32, 64, 230}, {7, 16, 36, 238}, {0, 198, 255, 220}, 2);
   pes13::DrawTextUTF8(dst, font, TR("online_create_room_title"), createPanel.x + 14,
                       createPanel.y + 8, std::max(15, static_cast<int>(H * 0.028f)),
@@ -612,10 +617,10 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
 
   DrawInputBox(dst, font, {60.8f, 24.5f, 33.8f, 4.8f}, TR("online_room_name"), createRoomName,
                false, kFieldCreateName, "Oda adi");
-  DrawInputBox(dst, font, {60.8f, 34.5f, 33.8f, 4.8f}, TR("online_room_pass_opt"), createRoomPass,
+  DrawInputBox(dst, font, {60.8f, touchBar ? 33.8f : 34.5f, 33.8f, 4.8f}, TR("online_room_pass_opt"), createRoomPass,
                true, kFieldCreatePass, "Bos birak = sifresiz");
 
-  DrawActionButton(dst, font, {60.8f, 45.5f, 33.8f, 6.4f},
+  DrawActionButton(dst, font, {60.8f, touchBar ? 43.8f : 45.5f, 33.8f, touchBar ? 5.8f : 6.4f},
                    TR("online_btn_create_room") + "  (v" + std::string(online::kOnlineGameVersion) +
                        ")",
                    "create_room", 0, {235, 182, 42, 250}, {165, 112, 16, 252},
@@ -623,22 +628,22 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
 
   pes13::DrawTextUTF8(dst, font, "Takim, forma ve mac ayarlari sonraki mac menusunde secilir.",
                       createPanel.x + createPanel.w / 2,
-                      createPanel.y + createPanel.h - 34,
+                      createPanel.y + createPanel.h - (touchBar ? 26 : 34),
                       std::max(10, static_cast<int>(H * 0.019f)), {165, 212, 245, 225},
                       createPanel.w - 24, true, true);
 
   // Right Bottom Panel: Join by Key
-  const SDL_Rect keyPanel = PctToPx(dst, 59.0f, 64.0f, 37.5f, 26.0f);
+  const SDL_Rect keyPanel = PctToPx(dst, 59.0f, touchBar ? 60.0f : 64.0f, 37.5f, touchBar ? 23.0f : 26.0f);
   pes13::DrawBevelPill(dst, keyPanel, {12, 32, 64, 230}, {7, 16, 36, 238}, {0, 198, 255, 220}, 2);
   pes13::DrawTextUTF8(dst, font, TR("online_join_by_key_title"), keyPanel.x + 14, keyPanel.y + 7,
                       std::max(14, static_cast<int>(H * 0.025f)), {125, 228, 255, 255},
                       keyPanel.w - 28, false, true);
 
-  DrawInputBox(dst, font, {60.8f, 68.5f, 16.5f, 4.6f}, TR("online_room_key"), joinKeyInput, false,
+  DrawInputBox(dst, font, {60.8f, touchBar ? 64.5f : 68.5f, 16.5f, 4.6f}, TR("online_room_key"), joinKeyInput, false,
                kFieldJoinKey, "LS-XXXXXX");
-  DrawInputBox(dst, font, {78.1f, 68.5f, 16.5f, 4.6f}, TR("online_password"), joinPassInput, true,
+  DrawInputBox(dst, font, {78.1f, touchBar ? 64.5f : 68.5f, 16.5f, 4.6f}, TR("online_password"), joinPassInput, true,
                kFieldJoinPass, "Varsa sifre");
-  DrawActionButton(dst, font, {60.8f, 79.0f, 33.8f, 5.6f}, TR("online_btn_join_key"),
+  DrawActionButton(dst, font, {60.8f, touchBar ? 75.5f : 79.0f, 33.8f, 5.6f}, TR("online_btn_join_key"),
                    "join_by_key", 0, {26, 134, 228, 245}, {12, 68, 146, 248},
                    {120, 228, 255, 255}, {255, 255, 255, 255});
 }
@@ -837,7 +842,8 @@ void OnlinePage::RenderCanvas() {
     // Bottom status / error banner
     const std::string err = sess.GetErrorMessage();
     const std::string status = sess.GetStatusMessage();
-    const SDL_Rect footer = PctToPx(dst, 3.5f, 91.5f, 93.0f, 5.2f);
+    const bool touchBar = UserEventManager::GetInstance().IsTouchMenuBarActive();
+    const SDL_Rect footer = PctToPx(dst, 3.5f, touchBar ? 83.8f : 91.5f, 93.0f, touchBar ? 4.6f : 5.2f);
     pes13::DrawBevelPill(dst, footer,
                          err.empty() ? SDL_Color{10, 26, 52, 228} : SDL_Color{88, 22, 28, 238},
                          err.empty() ? SDL_Color{6, 14, 30, 236} : SDL_Color{52, 12, 16, 244},
@@ -1117,6 +1123,21 @@ void OnlinePage::Process() {
     needsRedraw = true;
   }
   if (mouse.clicked) {
+    if (nowHover < 0 && mouse.inBounds) {
+      float bestDistSq = 1e9f;
+      for (int i = static_cast<int>(clickTargets.size()) - 1; i >= 0; --i) {
+        const auto& r = clickTargets[i].rect;
+        if (pes13::HitRect(mouse, r.x - 0.8f, r.y - 0.8f, r.w + 1.6f, r.h + 1.6f)) {
+          const float cx = r.x + r.w * 0.5f;
+          const float cy = r.y + r.h * 0.5f;
+          const float distSq = (mouse.x - cx) * (mouse.x - cx) + (mouse.y - cy) * (mouse.y - cy);
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            nowHover = i;
+          }
+        }
+      }
+    }
     if (nowHover >= 0 && nowHover < static_cast<int>(clickTargets.size())) {
       selectedTargetIdx = nowHover;
       const auto target = clickTargets[nowHover];

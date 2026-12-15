@@ -1061,7 +1061,7 @@ void main() {
 #ifdef GF_MOBILE_FAST_FS
     float grain = 0.0;
 #else
-    float grain = frac(sin(dot(floor(v_worldPos.xy * 18.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    float grain = fract(sin(dot(floor(v_worldPos.xy * 18.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
 #endif
     albedo *= vec3(0.76, 0.86, 0.78);
     albedo *= 1.0 + stripe * 0.065 + grain * 0.028;
@@ -1598,12 +1598,21 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       1.0f,
   };
   EnsureFramePassOpen(clearColor);
-  const double sx = static_cast<double>(drawable_width) / static_cast<double>(std::max(1, context_width));
-  const double sy = static_cast<double>(drawable_height) / static_cast<double>(std::max(1, context_height));
-  const int vx = static_cast<int>(std::llround(view.x * sx));
-  const int vy = static_cast<int>(std::llround(view.y * sy));
-  const int vw = std::max(1, static_cast<int>(std::llround(view.width * sx)));
-  const int vh = std::max(1, static_cast<int>(std::llround(view.height * sy)));
+  int vx = 0;
+  int vy = 0;
+  int vw = drawable_width;
+  int vh = drawable_height;
+  if (!(view.x == 0 && view.y == 0 && std::abs(view.width - context_width) <= 2 &&
+        std::abs(view.height - context_height) <= 2)) {
+    const double sx =
+        static_cast<double>(drawable_width) / static_cast<double>(std::max(1, context_width));
+    const double sy =
+        static_cast<double>(drawable_height) / static_cast<double>(std::max(1, context_height));
+    vx = static_cast<int>(std::llround(view.x * sx));
+    vy = static_cast<int>(std::llround(view.y * sy));
+    vw = std::max(1, static_cast<int>(std::llround(view.width * sx)));
+    vh = std::max(1, static_cast<int>(std::llround(view.height * sy)));
+  }
   sg_apply_viewport(vx, vy, vw, vh, true);
 
   const float aspect = (vh > 0) ? (static_cast<float>(vw) / static_cast<float>(vh)) : 1.777f;
@@ -1845,6 +1854,7 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
     s_loggedFirstMatch3D = true;
     int validTexTotal = 0;
     int whiteFallbackTotal = 0;
+    std::string firstMissInfo = "none";
     for (const auto& entry : buffer.visibleGeometry) {
       for (const auto& idxChunk : entry.vertexBufferIndices) {
         if (idxChunk.size <= 0) {
@@ -1858,6 +1868,16 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
           ++validTexTotal;
         } else {
           ++whiteFallbackTotal;
+          if (firstMissInfo == "none") {
+            const std::string ident = idxChunk.material.diffuseTexture
+                                          ? idxChunk.material.diffuseTexture->GetIdentString()
+                                          : std::string("<null>");
+            firstMissInfo = ident + "(id=" + std::to_string(texId) +
+                            ",inMap=" + std::to_string(it != sgState->textures.end() ? 1 : 0) +
+                            ",img=" +
+                            std::to_string(it != sgState->textures.end() ? it->second.img.id : 0) +
+                            ")";
+          }
         }
       }
     }
@@ -1872,12 +1892,17 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
             std::to_string(vy) + "," + std::to_string(vw) + "x" + std::to_string(vh) +
             " drawable=" + std::to_string(drawable_width) + "x" +
             std::to_string(drawable_height) +
+            " shdS=" + std::to_string(static_cast<int>(sg_query_shader_state(sgState->shdSceneStatic))) +
+            " shdK=" + std::to_string(static_cast<int>(sg_query_shader_state(sgState->shdSceneSkinned))) +
+            " pipS=" + std::to_string(static_cast<int>(sg_query_pipeline_state(sgState->pipSceneStaticCull))) +
             " sky=" + std::to_string(buffer.skyboxes.size()) +
             " lights=" + std::to_string(buffer.visibleLights.size()) +
             " geom=" + std::to_string(buffer.visibleGeometry.size()) +
             " drawnChunks=" + std::to_string(drawnChunksTotal) +
             " validTex=" + std::to_string(validTexTotal) +
             " whiteFallbacks=" + std::to_string(whiteFallbackTotal) +
+            " texMapSize=" + std::to_string(sgState->textures.size()) +
+            " miss=" + firstMissInfo +
             " crowd=" + std::to_string(crowdInstanceCount) +
             " cam=(" + std::to_string(camPos.coords[0]) + "," +
             std::to_string(camPos.coords[1]) + "," + std::to_string(camPos.coords[2]) + ")" +
@@ -3307,8 +3332,13 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
 
   desc.num_mipmaps = mipLevels;
   sg_image createdImg = sg_make_image(&desc);
-  if (createdImg.id != SG_INVALID_ID &&
-      sg_query_image_state(createdImg) != SG_RESOURCESTATE_VALID) {
+  if (createdImg.id == SG_INVALID_ID) {
+    Log(e_Warning, "SokolRenderer3D", "UploadTextureRgba8",
+        "sg_make_image returned SG_INVALID_ID for textureID=" + std::to_string(textureID) +
+            " size=" + std::to_string(w) + "x" + std::to_string(h) +
+            " mips=" + std::to_string(mipLevels));
+    mipLevels = 1;
+  } else if (sg_query_image_state(createdImg) != SG_RESOURCESTATE_VALID) {
     Log(e_Warning, "SokolRenderer3D", "UploadTextureRgba8",
         "sg_make_image returned non-VALID state for textureID=" + std::to_string(textureID) +
             " size=" + std::to_string(w) + "x" + std::to_string(h) +
