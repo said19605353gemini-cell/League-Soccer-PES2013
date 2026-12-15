@@ -15,7 +15,14 @@
 #include <cctype>
 #include <cmath>
 #include <string>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(__ANDROID__)
+#include <SDL3/SDL_system.h>
+#endif
 
+#include "base/properties.hpp"
 #include "environmentmanager.hpp"
 
 extern void AddGamepad(int deviceIndex, int gamepadID);
@@ -654,6 +661,52 @@ bool UserEventManager::HasPhysicalGamepadConnected() const {
       return true;
   }
   return false;
+}
+
+TouchControlsMode UserEventManager::ParseTouchControlsMode(const Properties& config) {
+  const std::string modeStr = config.Get("input_touch_controls_mode", "");
+  if (modeStr == "off") {
+    return TouchControlsMode::AlwaysOff;
+  }
+  if (modeStr == "on") {
+    return TouchControlsMode::AlwaysOn;
+  }
+  if (modeStr == "auto") {
+    return TouchControlsMode::Auto;
+  }
+  return config.GetBool("input_touch_controls", false) ? TouchControlsMode::AlwaysOn
+                                                       : TouchControlsMode::Auto;
+}
+
+void UserEventManager::SaveTouchControlsMode(Properties& config, TouchControlsMode mode) {
+  const char* modeName = "auto";
+  if (mode == TouchControlsMode::AlwaysOn) {
+    modeName = "on";
+  } else if (mode == TouchControlsMode::AlwaysOff) {
+    modeName = "off";
+  }
+  config.Set("input_touch_controls_mode", modeName);
+  config.SetBool("input_touch_controls", mode == TouchControlsMode::AlwaysOn);
+}
+
+bool UserEventManager::ShouldShowTouchControls(const Properties& config) const {
+  const TouchControlsMode mode = ParseTouchControlsMode(config);
+  if (mode == TouchControlsMode::AlwaysOff) {
+    return false;
+  }
+  if (mode == TouchControlsMode::AlwaysOn) {
+    return true;
+  }
+  if (HasPhysicalGamepadConnected()) {
+    return false;
+  }
+  bool isMobileTouchPlatform = false;
+#if defined(__ANDROID__)
+  isMobileTouchPlatform = !SDL_IsTV();
+#elif defined(__APPLE__) && TARGET_OS_IOS
+  isMobileTouchPlatform = true;
+#endif
+  return isMobileTouchPlatform || HasSeenTouchInput();
 }
 
 bool UserEventManager::HasStandardGamepad(int joyID) const {

@@ -8,8 +8,13 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 #include "../main.hpp"
+#include "framework/scheduler.hpp"
+#include "managers/usereventmanager.hpp"
 #include "menuscene.hpp"
 #include "onthepitch/humanspeed.hpp"
 #include "onthepitch/match.hpp"
@@ -607,49 +612,69 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   };
 
   buttonPreset100 =
-      new Gui2Button(windowManager, "button_settings_gameplay_preset_100", 2.0f, 75.5f, 11.4f, 3.8f,
+      new Gui2Button(windowManager, "button_settings_gameplay_preset_100", 2.0f, 74.0f, 11.4f, 3.6f,
                      "Yardim %100");
   buttonPreset100->sig_OnClick.connect([this](...) { ApplyAssistPreset(1.00f); });
   frame->AddView(buttonPreset100);
   buttonPreset100->Show();
 
   buttonPreset80 =
-      new Gui2Button(windowManager, "button_settings_gameplay_preset_80", 14.3f, 75.5f, 11.4f, 3.8f,
+      new Gui2Button(windowManager, "button_settings_gameplay_preset_80", 14.3f, 74.0f, 11.4f, 3.6f,
                      "Yardim %80");
   buttonPreset80->sig_OnClick.connect([this](...) { ApplyAssistPreset(0.80f); });
   frame->AddView(buttonPreset80);
   buttonPreset80->Show();
 
   buttonPreset70 =
-      new Gui2Button(windowManager, "button_settings_gameplay_preset_70", 26.6f, 75.5f, 11.4f, 3.8f,
+      new Gui2Button(windowManager, "button_settings_gameplay_preset_70", 26.6f, 74.0f, 11.4f, 3.6f,
                      "Yardim %70");
   buttonPreset70->sig_OnClick.connect([this](...) { ApplyAssistPreset(0.70f); });
   frame->AddView(buttonPreset70);
   buttonPreset70->Show();
 
   buttonTouchControls = new Gui2Button(windowManager, "button_settings_gameplay_touch", 39.2f,
-                                         75.5f, 36.8f, 3.8f, "");
+                                         74.0f, 36.8f, 3.6f, "");
   buttonTouchControls->sig_OnClick.connect([this](...) { OnToggleTouchControls(); });
   frame->AddView(buttonTouchControls);
   buttonTouchControls->Show();
   UpdateTouchControlsCaption();
 
+  buttonSensitivity = new Gui2Button(windowManager, "button_settings_gameplay_sensitivity", 2.0f,
+                                       78.6f, 24.0f, 3.6f, "");
+  buttonSensitivity->sig_OnClick.connect([this](...) { OnCycleSensitivity(); });
+  frame->AddView(buttonSensitivity);
+  buttonSensitivity->Show();
+
+  buttonInstantShot = new Gui2Button(windowManager, "button_settings_gameplay_instant_shot", 27.0f,
+                                       78.6f, 24.0f, 3.6f, "");
+  buttonInstantShot->sig_OnClick.connect([this](...) { OnToggleInstantShot(); });
+  frame->AddView(buttonInstantShot);
+  buttonInstantShot->Show();
+
+  buttonInstantPass = new Gui2Button(windowManager, "button_settings_gameplay_instant_pass", 52.0f,
+                                       78.6f, 24.0f, 3.6f, "");
+  buttonInstantPass->sig_OnClick.connect([this](...) { OnToggleInstantPass(); });
+  frame->AddView(buttonInstantPass);
+  buttonInstantPass->Show();
+  UpdateSensitivityCaptions();
+
   buttonDefaults =
-      new Gui2Button(windowManager, "button_settings_gameplay_defaults", 16.0f, 82.0f, 22.0f, 3.8f,
+      new Gui2Button(windowManager, "button_settings_gameplay_defaults", 16.0f, 83.6f, 22.0f, 3.6f,
                      Localization::GetInstance().Translate("settings_reset_defaults"));
   buttonDefaults->sig_OnClick.connect([this](...) { SetDefaults(); });
   frame->AddView(buttonDefaults);
   buttonDefaults->Show();
 
   backButton =
-      new Gui2Button(windowManager, "button_settings_gameplay_back", 42.0f, 82.0f, 22.0f, 3.8f,
+      new Gui2Button(windowManager, "button_settings_gameplay_back", 42.0f, 83.6f, 22.0f, 3.6f,
                      Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
   frame->AddView(backButton);
   backButton->Show();
 
-  bottomButtons = {buttonPreset100, buttonPreset80, buttonPreset70,
-                   buttonTouchControls, buttonDefaults, backButton};
+  bottomButtons = {buttonPreset100, buttonPreset80, buttonPreset70, buttonTouchControls,
+                   buttonSensitivity, buttonInstantShot, buttonInstantPass, buttonDefaults,
+                   backButton};
 
   frame->Show();
   this->AddView(frame);
@@ -692,11 +717,16 @@ void GameplayPage::SetDefaults() {
   slider_PlayerSwitchMode->SetValue(0.0f);
   slider_Quantization->SetValue(_default_QuantizedDirectionBias);
 
+  GetConfiguration()->SetInt("gameplay_button_sensitivity", 0);
+  GetConfiguration()->SetBool("gameplay_instant_shot", false);
+  GetConfiguration()->SetBool("gameplay_instant_pass", false);
+
   UpdateAssistanceCaptions();
   UpdatePhysicsCaptions();
   UpdateHumanSpeedCaptions();
   UpdatePlayerSwitchCaption();
   UpdateQuantizationCaption();
+  UpdateSensitivityCaptions();
 }
 
 void GameplayPage::UpdateAssistanceCaptions() {
@@ -778,8 +808,16 @@ void GameplayPage::UpdateQuantizationCaption() {
 
 void GameplayPage::OnToggleTouchControls() {
   windowManager->PlayClickSound();
-  const bool next = !GetConfiguration()->GetBool("input_touch_controls", false);
-  GetConfiguration()->SetBool("input_touch_controls", next);
+  const TouchControlsMode cur = UserEventManager::ParseTouchControlsMode(*GetConfiguration());
+  TouchControlsMode next = TouchControlsMode::AlwaysOn;
+  if (cur == TouchControlsMode::Auto) {
+    next = TouchControlsMode::AlwaysOn;
+  } else if (cur == TouchControlsMode::AlwaysOn) {
+    next = TouchControlsMode::AlwaysOff;
+  } else {
+    next = TouchControlsMode::Auto;
+  }
+  UserEventManager::SaveTouchControlsMode(*GetConfiguration(), next);
   GetConfiguration()->SaveFile(GetConfigFilename());
   UpdateTouchControlsCaption();
 }
@@ -787,10 +825,63 @@ void GameplayPage::OnToggleTouchControls() {
 void GameplayPage::UpdateTouchControlsCaption() {
   if (!buttonTouchControls || !buttonTouchControls->GetCaptionWidget())
     return;
-  const bool alwaysOn = GetConfiguration()->GetBool("input_touch_controls", false);
-  buttonTouchControls->GetCaptionWidget()->SetCaption(
-      TR("settings_touch_controls") + ": " +
-      (alwaysOn ? TR("touch_always_on") : TR("touch_auto")));
+  const TouchControlsMode mode = UserEventManager::ParseTouchControlsMode(*GetConfiguration());
+  const char* stateKey = "touch_auto";
+  if (mode == TouchControlsMode::AlwaysOn) {
+    stateKey = "touch_always_on";
+  } else if (mode == TouchControlsMode::AlwaysOff) {
+    stateKey = "touch_off";
+  }
+  buttonTouchControls->GetCaptionWidget()->SetCaption(TR("settings_touch_controls") + ": " +
+                                                      TR(stateKey));
+}
+
+void GameplayPage::OnCycleSensitivity() {
+  windowManager->PlayClickSound();
+  const int cur = std::clamp(GetConfiguration()->GetInt("gameplay_button_sensitivity", 0), 0, 2);
+  const int next = (cur + 1) % 3;
+  GetConfiguration()->SetInt("gameplay_button_sensitivity", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  UpdateSensitivityCaptions();
+}
+
+void GameplayPage::OnToggleInstantShot() {
+  windowManager->PlayClickSound();
+  const bool next = !GetConfiguration()->GetBool("gameplay_instant_shot", false);
+  GetConfiguration()->SetBool("gameplay_instant_shot", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  UpdateSensitivityCaptions();
+}
+
+void GameplayPage::OnToggleInstantPass() {
+  windowManager->PlayClickSound();
+  const bool next = !GetConfiguration()->GetBool("gameplay_instant_pass", false);
+  GetConfiguration()->SetBool("gameplay_instant_pass", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  UpdateSensitivityCaptions();
+}
+
+void GameplayPage::UpdateSensitivityCaptions() {
+  const int sens = std::clamp(GetConfiguration()->GetInt("gameplay_button_sensitivity", 0), 0, 2);
+  const char* sensKey =
+      (sens == 2) ? "gameplay_btn_sens_instant"
+                  : ((sens == 1) ? "gameplay_btn_sens_sensitive" : "gameplay_btn_sens_normal");
+  if (buttonSensitivity && buttonSensitivity->GetCaptionWidget()) {
+    buttonSensitivity->GetCaptionWidget()->SetCaption(TR("gameplay_btn_sensitivity") + ": " +
+                                                      TR(sensKey));
+  }
+  const bool instantShot = GetConfiguration()->GetBool("gameplay_instant_shot", false);
+  if (buttonInstantShot && buttonInstantShot->GetCaptionWidget()) {
+    buttonInstantShot->GetCaptionWidget()->SetCaption(
+        TR("gameplay_instant_shot") + ": " +
+        TR(instantShot ? "graphics_level_on" : "graphics_level_off"));
+  }
+  const bool instantPass = GetConfiguration()->GetBool("gameplay_instant_pass", false);
+  if (buttonInstantPass && buttonInstantPass->GetCaptionWidget()) {
+    buttonInstantPass->GetCaptionWidget()->SetCaption(
+        TR("gameplay_instant_pass") + ": " +
+        TR(instantPass ? "graphics_level_on" : "graphics_level_off"));
+  }
 }
 
 void GameplayPage::Process() {
@@ -2758,7 +2849,40 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   frame->AddView(hint);
   hint->Show();
 
+  int ctxW = 1280;
+  int ctxH = 720;
+  int ctxBpp = 32;
+  GetScene2D()->GetContextSize(ctxW, ctxH, ctxBpp);
+
   SDL_DisplayID display = SDL_GetPrimaryDisplay();
+  const SDL_DisplayMode* desktopMode = display ? SDL_GetDesktopDisplayMode(display) : nullptr;
+  const int nativeW = (desktopMode && desktopMode->w > 0) ? desktopMode->w : std::max(640, ctxW);
+  const int nativeH = (desktopMode && desktopMode->h > 0) ? desktopMode->h : std::max(360, ctxH);
+  const int nativeBpp = (desktopMode && SDL_BITSPERPIXEL(desktopMode->format) > 0)
+                            ? static_cast<int>(SDL_BITSPERPIXEL(desktopMode->format))
+                            : std::max(16, ctxBpp);
+
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  const float scales[4] = {1.0f, 0.85f, 0.75f, 0.60f};
+  for (float s : scales) {
+    Resolution res;
+    res.x = std::max(640, (static_cast<int>(std::lround(nativeW * s)) / 2) * 2);
+    res.y = std::max(360, (static_cast<int>(std::lround(nativeH * s)) / 2) * 2);
+    res.bpp = nativeBpp;
+    res.fullscreen = true;
+    if (!CheckDuplicate(resolutions, res.x, res.y)) {
+      resolutions.push_back(res);
+    }
+  }
+#ifdef __EMSCRIPTEN__
+  const unsigned int mobileBaseCount = static_cast<unsigned int>(resolutions.size());
+  for (unsigned int i = 0; i < mobileBaseCount; ++i) {
+    Resolution winRes = resolutions.at(i);
+    winRes.fullscreen = false;
+    resolutions.insert(resolutions.begin() + i, winRes);
+  }
+#endif
+#else
   int modes = 0;
   SDL_DisplayMode** modeList = SDL_GetFullscreenDisplayModes(display, &modes);
   if (modeList) {
@@ -2769,32 +2893,51 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       res.y = modeList[i]->h;
       res.bpp = SDL_BITSPERPIXEL(modeList[i]->format);
       res.fullscreen = false;
-      if (Is16By9Resolution(res.x, res.y) && !CheckDuplicate(resolutions, res.x, res.y))
+      if (res.x >= 800 && res.y >= 480 && res.x <= nativeW && res.y <= nativeH && res.x >= res.y &&
+          !CheckDuplicate(resolutions, res.x, res.y)) {
         resolutions.push_back(res);
+      }
     }
     SDL_free(modeList);
   }
 
+  if (!CheckDuplicate(resolutions, nativeW, nativeH)) {
+    Resolution nativeRes;
+    nativeRes.x = nativeW;
+    nativeRes.y = nativeH;
+    nativeRes.bpp = nativeBpp;
+    nativeRes.fullscreen = false;
+    resolutions.push_back(nativeRes);
+  }
+
+  std::sort(resolutions.begin(), resolutions.end(), [](const Resolution& a, const Resolution& b) {
+    const long areaA = static_cast<long>(a.x) * static_cast<long>(a.y);
+    const long areaB = static_cast<long>(b.x) * static_cast<long>(b.y);
+    if (areaA != areaB)
+      return areaA > areaB;
+    return a.x > b.x;
+  });
+  if (resolutions.size() > 8) {
+    resolutions.resize(8);
+  }
+
   if (resolutions.empty()) {
     Resolution fallback;
-    fallback.x = GetConfiguration()->GetInt("context_x", 1280);
-    fallback.y = GetConfiguration()->GetInt("context_y", 720);
-    if (!Is16By9Resolution(fallback.x, fallback.y)) {
-      fallback.x = 1280;
-      fallback.y = 720;
-    }
-    fallback.bpp = 32;
+    fallback.x = std::clamp(GetConfiguration()->GetInt("context_x", 1280), 640, nativeW);
+    fallback.y = std::clamp(GetConfiguration()->GetInt("context_y", 720), 360, nativeH);
+    fallback.bpp = nativeBpp;
     fallback.fullscreen = false;
     resolutions.push_back(fallback);
   }
 
   // add fullscreen res'es
-  unsigned int resolutionsSize = resolutions.size();
+  unsigned int resolutionsSize = static_cast<unsigned int>(resolutions.size());
   for (unsigned int i = 0; i < resolutionsSize; i++) {
     Resolution res = resolutions.at(i);
     res.fullscreen = true;
     resolutions.push_back(res);
   }
+#endif
 
   Gui2Grid* grid = new Gui2Grid(windowManager, "grid_settings_graphics_reslist", 2, 10, 66, 75);
 
@@ -2958,20 +3101,13 @@ void GraphicsPage::RefreshFilterCaptions() {
   if (anisotropyButton && anisotropyButton->GetCaptionWidget())
     anisotropyButton->GetCaptionWidget()->SetCaption(anisoLabel);
 
-  const int frameMs = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
-  std::string fpsVal = TR("graphics_fps_unlimited");
-  if (frameMs >= 28)
-    fpsVal = "30 FPS";
-  else if (frameMs >= 13)
-    fpsVal = "60 FPS";
-  else if (frameMs > 0)
-    fpsVal = "120 FPS";
+  const int rawFrameMs = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
+  const std::string fpsVal = (rawFrameMs >= 28) ? "30 FPS" : "60 FPS";
   if (fpsCapButton && fpsCapButton->GetCaptionWidget())
     fpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_fps_cap") + ": " + fpsVal);
 
-  const int menuFps = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
-  std::string menuVal =
-      (menuFps <= 0) ? TR("graphics_fps_unlimited") : (int_to_str(menuFps) + " FPS");
+  const int rawMenuFps = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
+  const std::string menuVal = (rawMenuFps > 0 && rawMenuFps <= 45) ? "30 FPS" : "60 FPS";
   if (menuFpsCapButton && menuFpsCapButton->GetCaptionWidget())
     menuFpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_menu_fps_cap") + ": " + menuVal);
 
@@ -3088,29 +3224,18 @@ void GraphicsPage::ApplyLiveGraphicsSettings() {
 
 void GraphicsPage::OnCycleFpsCap() {
   const int cur = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
-  int next = 16;
-  if (cur >= 28)
-    next = 16;
-  else if (cur >= 13)
-    next = 8;
-  else if (cur > 0)
-    next = 0;
-  else
-    next = 33;
+  const int next = (cur >= 28) ? 16 : 33;  // Strict 30 FPS / 60 FPS max across all platforms
   GetConfiguration()->SetInt("graphics3d_frametime_ms", next);
   GetConfiguration()->SaveFile(GetConfigFilename());
+  if (Scheduler* sched = GetScheduler()) {
+    sched->SetTaskSequenceTime("graphics", next);
+  }
   RefreshFilterCaptions();
 }
 
 void GraphicsPage::OnCycleMenuFpsCap() {
   const int cur = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
-  int next = 30;
-  if (cur == 30)
-    next = 60;
-  else if (cur == 60)
-    next = 0;
-  else
-    next = 30;
+  const int next = (cur <= 45) ? 60 : 30;
   GetConfiguration()->SetInt("graphics_menu_fps_cap", next);
   GetConfiguration()->SaveFile(GetConfigFilename());
   RefreshFilterCaptions();
@@ -3120,6 +3245,14 @@ void GraphicsPage::OnCycleSsaoQuality() {
   const bool on = GetConfiguration()->GetBool("graphics_ssao", true);
   const int cur = on ? GetConfiguration()->GetInt("graphics_ssao_samples", 12) : 0;
   int next = 12;
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  if (cur <= 0)
+    next = 8;
+  else if (cur <= 8)
+    next = 12;
+  else
+    next = 0;
+#else
   if (cur <= 0)
     next = 12;
   else if (cur <= 12)
@@ -3128,6 +3261,7 @@ void GraphicsPage::OnCycleSsaoQuality() {
     next = 32;
   else
     next = 0;
+#endif
   GetConfiguration()->SetBool("graphics_ssao", next > 0);
   GetConfiguration()->SetInt("graphics_ssao_samples", next > 0 ? next : 12);
   GetConfiguration()->SaveFile(GetConfigFilename());
@@ -3139,12 +3273,21 @@ void GraphicsPage::OnCyclePcfQuality() {
   const bool on = GetConfiguration()->GetBool("graphics_shadows", true);
   const int cur = on ? GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8) : 0;
   int next = 8;
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  if (cur <= 0)
+    next = 4;
+  else if (cur <= 4)
+    next = 8;
+  else
+    next = 0;
+#else
   if (cur <= 0)
     next = 8;
   else if (cur <= 8)
     next = 16;
   else
     next = 0;
+#endif
   GetConfiguration()->SetBool("graphics_shadows", next > 0);
   GetConfiguration()->SetInt("graphics_shadow_pcf_samples", next > 0 ? next : 8);
   GetConfiguration()->SaveFile(GetConfigFilename());
@@ -3155,7 +3298,11 @@ void GraphicsPage::OnCyclePcfQuality() {
 void GraphicsPage::OnCycleBloomQuality() {
   const bool on = GetConfiguration()->GetBool("graphics_bloom", true);
   const int cur = on ? GetConfiguration()->GetInt("graphics_bloom_quality", 1) : 0;
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  const int next = (cur + 1) % 2;
+#else
   const int next = (cur + 1) % 3;
+#endif
   GetConfiguration()->SetBool("graphics_bloom", next > 0);
   GetConfiguration()->SetInt("graphics_bloom_quality", next);
   GetConfiguration()->SaveFile(GetConfigFilename());
@@ -3188,7 +3335,15 @@ void GraphicsPage::OnCycleQualityPreset() {
   } else if (pcfSamples >= 16 && ssaoSamples >= 16) {
     cur = 2;
   }
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  const int level = (cur + 1) % 3;
+#else
   const int level = (cur + 1) % 4;
+#endif
+  float maxAniso = 8.0f;
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    maxAniso = GetGraphicsSystem()->GetRenderer3D()->GetMaxSupportedAnisotropy();
+  }
   static const int kSsaoVals[4] = {0, 12, 16, 32};
   static const float kAnisoVals[4] = {1.0f, 4.0f, 8.0f, 16.0f};
   GetConfiguration()->SetBool("graphics_shadows", level > 0);
@@ -3197,15 +3352,15 @@ void GraphicsPage::OnCycleQualityPreset() {
   GetConfiguration()->SetInt("graphics_ssao_samples", level > 0 ? kSsaoVals[level] : 12);
   GetConfiguration()->SetBool("graphics_bloom", level > 0);
   GetConfiguration()->SetInt("graphics_bloom_quality", level == 0 ? 0 : (level <= 2 ? 1 : 2));
-  GetConfiguration()->SetInt("graphics3d_frametime_ms", level >= 3 ? 8 : 16);
+  GetConfiguration()->SetInt("graphics3d_frametime_ms", level == 0 ? 33 : 16);  // 30 or 60 FPS max
   GetConfiguration()->SetInt("graphics_menu_fps_cap", level >= 3 ? 60 : 30);
   GetConfiguration()->SetBool("graphics_fxaa", level >= 1);
   GetConfiguration()->SetBool("graphics_sharpen", level >= 3);
   const int texFilt = (level >= 1) ? 2 : 1;
-  const float aniso = kAnisoVals[level];
+  const float aniso = std::min(kAnisoVals[level], maxAniso);
   GetConfiguration()->SetInt("graphics_texture_filtering", texFilt);
   GetConfiguration()->Set("graphics_anisotropy", aniso);
-  if (level == 3) {
+  if (level >= 2) {
     GetConfiguration()->SetBool("graphics_vsync", true);
   }
   GetConfiguration()->SaveFile(GetConfigFilename());
@@ -3218,8 +3373,12 @@ void GraphicsPage::OnCycleQualityPreset() {
 }
 
 void GraphicsPage::OnToggleColorDepth() {
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  GetConfiguration()->SetInt("context_bpp", 32);
+#else
   const int cur = GetConfiguration()->GetInt("context_bpp", 32);
   GetConfiguration()->SetInt("context_bpp", (cur == 16) ? 32 : 16);
+#endif
   GetConfiguration()->SaveFile(GetConfigFilename());
   RefreshFilterCaptions();
 }
@@ -3306,17 +3465,28 @@ void GraphicsPage::OnCycleTextureFiltering() {
 }
 
 void GraphicsPage::OnCycleAnisotropy() {
+  float maxSupported = 16.0f;
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    maxSupported = GetGraphicsSystem()->GetRenderer3D()->GetMaxSupportedAnisotropy();
+  }
   static const int kLevels[] = {1, 2, 4, 8, 16};
+  int validCount = 0;
+  for (int i = 0; i < 5; ++i) {
+    if (static_cast<float>(kLevels[i]) <= maxSupported + 0.1f) {
+      validCount = i + 1;
+    }
+  }
+  validCount = std::max(1, validCount);
   const int cur = static_cast<int>(
       std::lround(GetConfiguration()->GetReal("graphics_anisotropy", 8.0f)));
   int next = 1;
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < validCount; ++i) {
     if (cur < kLevels[i]) {
       next = kLevels[i];
       break;
     }
     if (cur == kLevels[i]) {
-      next = kLevels[(i + 1) % 5];
+      next = kLevels[(i + 1) % validCount];
       break;
     }
   }

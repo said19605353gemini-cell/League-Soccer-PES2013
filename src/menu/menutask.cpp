@@ -1,6 +1,9 @@
 #include "menutask.hpp"
 
 #include <algorithm>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "../main.hpp"
 #include "../onthepitch/match.hpp"
@@ -160,8 +163,10 @@ void MenuTask::ProcessPhase() {
   }
 
   if (GetScheduler() && GetConfiguration()) {
-    const int matchFrameMs = std::clamp(GetConfiguration()->GetInt("graphics3d_frametime_ms", 16), 0, 100);
-    const int menuFpsCap = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
+    const int rawMatchFrameMs = GetConfiguration()->GetInt("graphics3d_frametime_ms", 16);
+    const int matchFrameMs = (rawMatchFrameMs >= 28) ? 33 : 16;  // strict 30 / 60 FPS cap
+    const int rawMenuFpsCap = GetConfiguration()->GetInt("graphics_menu_fps_cap", 30);
+    const int menuFrameMs = (rawMenuFpsCap > 0 && rawMenuFpsCap <= 45) ? 33 : 16;
     bool isLivePlaying = false;
     if (auto gameTask = GetGameTask()) {
       std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
@@ -169,14 +174,16 @@ void MenuTask::ProcessPhase() {
         isLivePlaying = !match->GetPause();
       }
     }
-    int desiredFrameMs = matchFrameMs;
-    if (!isLivePlaying && menuFpsCap > 0) {
-      const int menuFrameMs = std::clamp(1000 / menuFpsCap, 1, 100);
-      desiredFrameMs = (matchFrameMs == 0) ? menuFrameMs : std::max(matchFrameMs, menuFrameMs);
-    }
+    const int desiredFrameMs = isLivePlaying ? matchFrameMs : std::max(matchFrameMs, menuFrameMs);
     if (desiredFrameMs != lastGraphicsFrametime_ms) {
       GetScheduler()->SetTaskSequenceTime("graphics", desiredFrameMs);
       lastGraphicsFrametime_ms = desiredFrameMs;
+#ifdef __EMSCRIPTEN__
+      emscripten_set_main_loop_timing(EM_TIMING_RAF, desiredFrameMs >= 28 ? 2 : 1);
+#endif
+    }
+    if (!isLivePlaying) {
+      GetScheduler()->SetTaskSequenceTime("game", desiredFrameMs);
     }
     UpdateMenuTouchBarVisibility(isLivePlaying);
   }
@@ -311,20 +318,9 @@ void MenuTask::InitMenuTouchBar() {
 }
 
 void MenuTask::UpdateMenuTouchBarVisibility(bool isLivePlaying) {
-  const bool physicalPad = UserEventManager::GetInstance().HasPhysicalGamepadConnected();
-  const bool forceTouch =
-      GetConfiguration() && GetConfiguration()->GetBool("input_touch_controls", false);
-  bool isMobileTouchPlatform = false;
-#if defined(__ANDROID__)
-  isMobileTouchPlatform = !SDL_IsTV();
-#elif defined(__APPLE__) && TARGET_OS_IOS
-  isMobileTouchPlatform = true;
-#endif
   const bool wantBar =
-      !isLivePlaying &&
-      (forceTouch ||
-       (!physicalPad &&
-        (isMobileTouchPlatform || UserEventManager::GetInstance().HasSeenTouchInput())));
+      !isLivePlaying && GetConfiguration() &&
+      UserEventManager::GetInstance().ShouldShowTouchControls(*GetConfiguration());
   UserEventManager::GetInstance().SetTouchMenuBarActive(wantBar);
   if (wantBar == menuTouchVisible) {
     return;

@@ -71,6 +71,10 @@ protected:
   void UpdateQuantizationCaption();
   void OnToggleTouchControls();
   void UpdateTouchControlsCaption();
+  void OnCycleSensitivity();
+  void OnToggleInstantShot();
+  void OnToggleInstantPass();
+  void UpdateSensitivityCaptions();
 
   Gui2Slider* slider_ShortPass_AutoDirection;
   Gui2Slider* slider_ShortPass_AutoPower;
@@ -92,6 +96,9 @@ protected:
   Gui2Button* buttonPreset80 = nullptr;
   Gui2Button* buttonPreset70 = nullptr;
   Gui2Button* buttonTouchControls = nullptr;
+  Gui2Button* buttonSensitivity = nullptr;
+  Gui2Button* buttonInstantShot = nullptr;
+  Gui2Button* buttonInstantPass = nullptr;
   Gui2Button* buttonDefaults = nullptr;
   Gui2Button* backButton = nullptr;
   std::vector<Gui2Slider*> allSliders;

@@ -97,6 +97,7 @@ public:
                                      e_PixelFormat pixelFormat, bool alpha) override;
   virtual void DeleteTexture(int textureID) override;
   virtual void SetTextureFiltering(int textureFiltering, float maxAnisotropy) override;
+  virtual float GetMaxSupportedAnisotropy() const override { return largestSupportedAnisotropy; }
   virtual void CopyFrameBufferToTexture(int textureID, int width, int height) override;
   virtual void BindTexture(int textureID) override;
   virtual void SetTextureUnit(int textureUnit) override;

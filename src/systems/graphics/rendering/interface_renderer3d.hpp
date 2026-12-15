@@ -263,6 +263,7 @@ public:
                                      e_PixelFormat pixelFormat, bool alpha) = 0;
   virtual void DeleteTexture(int textureID) = 0;
   virtual void SetTextureFiltering(int textureFiltering, float maxAnisotropy) = 0;
+  virtual float GetMaxSupportedAnisotropy() const { return 8.0f; }
   virtual void CopyFrameBufferToTexture(int textureID, int width, int height) = 0;
   virtual void BindTexture(int textureID) = 0;
   virtual void SetTextureUnit(int textureUnit) = 0;

@@ -909,8 +909,12 @@ static int RunGameMain(int argc, const char** argv) {
 
   GetScheduler()->RegisterTaskSequence(gameSequence);
 
+  const int rawFrameMs = config->GetInt("graphics3d_frametime_ms", 16);
+  const int clampedFrameMs = (rawFrameMs >= 28) ? 33 : 16;  // max 30 or 60 FPS across platforms
+  config->SetInt("graphics3d_frametime_ms", clampedFrameMs);
+
   graphicsSequence = std::shared_ptr<TaskSequence>(
-      new TaskSequence("graphics", config->GetInt("graphics3d_frametime_ms", 16), true));
+      new TaskSequence("graphics", clampedFrameMs, true));
 
   graphicsSequence->AddUserTaskEntry(gameTask, e_TaskPhase_Put);
   graphicsSequence->AddSystemTaskEntry(graphicsSystem, e_TaskPhase_Get);

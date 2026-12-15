@@ -26,6 +26,10 @@
 
 namespace blunted {
 
+class Properties;
+
+enum class TouchControlsMode { Auto = 0, AlwaysOn = 1, AlwaysOff = 2 };
+
 const int _JOYSTICK_MAX = 8;
 const int _JOYSTICK_MAXBUTTONS = 32;
 const int _JOYSTICK_MAXAXES = 8;
@@ -101,6 +105,9 @@ public:
   bool IsTouchMenuBarActive() const { return touchMenuBarActive.load(); }
   bool HasSeenTouchInput() const { return seenTouchInput.load(); }
   bool HasPhysicalGamepadConnected() const;
+  static TouchControlsMode ParseTouchControlsMode(const Properties& config);
+  static void SaveTouchControlsMode(Properties& config, TouchControlsMode mode);
+  bool ShouldShowTouchControls(const Properties& config) const;
   bool HasStandardGamepad(int joyID) const;
   float GetStandardGamepadValue(int joyID, int controllerButton) const;
   void RequestTextInput(bool enable);

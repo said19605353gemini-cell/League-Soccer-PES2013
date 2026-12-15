@@ -11,8 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 21
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.8.6"
+        versionCode = 11
+        versionName = "0.8.7"
 
         externalNativeBuild {
             cmake {

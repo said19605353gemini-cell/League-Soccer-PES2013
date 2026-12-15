@@ -2554,6 +2554,25 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     return false;
   }
 
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  largestSupportedAnisotropy = 8.0f;
+#else
+  largestSupportedAnisotropy = 16.0f;
+#endif
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(__linux__)
+  if (sg_query_backend() == SG_BACKEND_GLCORE || sg_query_backend() == SG_BACKEND_GLES3) {
+    GLfloat maxAnisoGl = 0.0f;
+#ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
+#endif
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisoGl);
+    if (glGetError() == GL_NO_ERROR && maxAnisoGl >= 1.0f) {
+      largestSupportedAnisotropy = std::clamp(static_cast<float>(maxAnisoGl), 1.0f, 16.0f);
+    }
+  }
+#endif
+  configuredAnisotropy = std::clamp(configuredAnisotropy, 1.0f, largestSupportedAnisotropy);
+
   InitializePipelines();
   InitializeCrowdBuffers();
   RefreshDrawableSize();

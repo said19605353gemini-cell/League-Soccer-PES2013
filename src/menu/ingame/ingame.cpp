@@ -13,6 +13,7 @@
 #include "../pes13_ui.hpp"
 #include "../settings.hpp"
 #include "main.hpp"
+#include "managers/usereventmanager.hpp"
 #include "onthepitch/match.hpp"
 #include "onthepitch/matchclock.hpp"
 #include "replaymenu.hpp"
@@ -22,7 +23,7 @@ using namespace blunted;
 
 namespace {
 
-constexpr int kBasePauseItemCount = 9;
+constexpr int kBasePauseItemCount = 10;
 
 void DrawDottedSep(SDL_Surface* dst, int x0, int x1, int y, SDL_Color col, int stepPx = 10,
                    int dotSz = 3) {
@@ -126,6 +127,14 @@ void IngamePage::RenderCanvas() {
                           static_cast<int>(W * 0.72f), false, true);
     }
 
+    const TouchControlsMode touchMode =
+        UserEventManager::ParseTouchControlsMode(*GetConfiguration());
+    const char* touchKey = "touch_auto";
+    if (touchMode == TouchControlsMode::AlwaysOn) {
+      touchKey = "touch_always_on";
+    } else if (touchMode == TouchControlsMode::AlwaysOff) {
+      touchKey = "touch_off";
+    }
     const bool academyMode = (match && match->IsAcademyMode());
     std::vector<std::string> items = {
         TR("ingame_resume_match"),
@@ -135,6 +144,7 @@ void IngamePage::RenderCanvas() {
         TR("ingame_replay"),
         TR("ingame_system_settings"),
         TR("ingame_camera_settings"),
+        TR("settings_touch_controls") + ": " + TR(touchKey),
         TR("ingame_return_teamselect"),
         TR("ingame_forfeit_match"),
     };
@@ -143,8 +153,8 @@ void IngamePage::RenderCanvas() {
                    TR(match->IsAcademyWithKeeper() ? "academy_gk_on" : "academy_gk_off"));
     }
 
-    const float startYPct = 23.5f;
-    const float stepYPct = academyMode ? 5.7f : 6.2f;
+    const float startYPct = 22.5f;
+    const float stepYPct = academyMode ? 5.2f : 5.6f;
     const int itemCount = static_cast<int>(items.size());
     const int fontPx = std::max(16, static_cast<int>(H * 0.031f));
     for (int i = 0; i < itemCount; ++i) {
@@ -243,8 +253,24 @@ void IngamePage::ActivateItem(int idx) {
     case 6:
       GoCameraSettings();
       break;
-    case 7:
+    case 7: {
+      const TouchControlsMode cur =
+          UserEventManager::ParseTouchControlsMode(*GetConfiguration());
+      TouchControlsMode next = TouchControlsMode::AlwaysOn;
+      if (cur == TouchControlsMode::Auto) {
+        next = TouchControlsMode::AlwaysOn;
+      } else if (cur == TouchControlsMode::AlwaysOn) {
+        next = TouchControlsMode::AlwaysOff;
+      } else {
+        next = TouchControlsMode::Auto;
+      }
+      UserEventManager::SaveTouchControlsMode(*GetConfiguration(), next);
+      GetConfiguration()->SaveFile(GetConfigFilename());
+      needsRedraw = true;
+      break;
+    }
     case 8:
+    case 9:
       GoPreQuit();
       break;
     default:

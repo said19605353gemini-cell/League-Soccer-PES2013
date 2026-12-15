@@ -108,20 +108,52 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
   // execute buffer?
 
   if (actionMode == 2) {
-    if (!hid->GetButton(actionButton) ||
+    const int btnSens = std::clamp(GetConfiguration()->GetInt("gameplay_button_sensitivity", 0), 0, 2);
+    const bool instantShot = GetConfiguration()->GetBool("gameplay_instant_shot", false);
+    const bool instantPass = GetConfiguration()->GetBool("gameplay_instant_pass", false);
+    const bool isPassBtn = (actionButton == e_ButtonFunction_ShortPass ||
+                            actionButton == e_ButtonFunction_LongPass ||
+                            actionButton == e_ButtonFunction_HighPass);
+    const bool isShotBtn = (actionButton == e_ButtonFunction_Shot);
+    const bool triggerInstant =
+        (btnSens >= 2) || (instantShot && isShotBtn) || (instantPass && isPassBtn);
+    const int maxHoldMs = (btnSens == 1) ? 320 : 500;
+
+    if (triggerInstant || !hid->GetButton(actionButton) ||
         (hid->GetButton(actionButton) &&
          gauge_ms >
-             500) ||  // allow anim to kick in before queue is complete (before button is released),
-                      // it will usually touch ball after the remaining time anyway, so we still
-                      // have time to add more power, yet still respond as fast as possible
+             maxHoldMs) ||  // allow anim to kick in before queue is complete (before button is released),
+                            // it will usually touch ball after the remaining time anyway, so we still
+                            // have time to add more power, yet still respond as fast as possible
         (!CastPlayer()->HasPossession() && !match->IsInSetPiece() && actionBufferTime_ms > 0)) {
-      int baseTime_ms =
-          60;  // substract a little because we can't really press a button shorter than this
-      float gaugeFactor = (gauge_ms - baseTime_ms) * (1.0f / float(1000 - baseTime_ms));
-      gaugeFactor = clamp(gaugeFactor, 0.0f, 1.0f);
-      // The command's power is fixed once its animation is selected, so the
-      // HUD shows this value from here on rather than the still-growing gauge.
-      dispatchedGauge_ms = gauge_ms;
+      float gaugeFactor = 0.0f;
+      if (triggerInstant && hid->GetButton(actionButton) && gauge_ms < 80) {
+        if (isShotBtn) {
+          const float distToGoal =
+              fabs(pitchHalfW * -team->GetSide() - player->GetPosition().coords[0]);
+          gaugeFactor = clamp(0.46f + (distToGoal / 45.0f) * 0.34f, 0.46f, 0.80f);
+        } else if (actionButton == e_ButtonFunction_ShortPass) {
+          gaugeFactor = 0.36f;
+        } else if (actionButton == e_ButtonFunction_LongPass) {
+          gaugeFactor = 0.54f;
+        } else {
+          gaugeFactor = 0.64f;
+        }
+        dispatchedGauge_ms = static_cast<int>(gaugeFactor * 1000.0f);
+      } else if (btnSens == 1) {
+        const int baseTime_ms = 25;
+        gaugeFactor =
+            clamp(((gauge_ms - baseTime_ms) / 700.0f) * 1.35f, 0.22f, 1.0f);
+        dispatchedGauge_ms = gauge_ms;
+      } else {
+        const int baseTime_ms =
+            60;  // substract a little because we can't really press a button shorter than this
+        gaugeFactor = (gauge_ms - baseTime_ms) * (1.0f / float(1000 - baseTime_ms));
+        gaugeFactor = clamp(gaugeFactor, 0.0f, 1.0f);
+        // The command's power is fixed once its animation is selected, so the
+        // HUD shows this value from here on rather than the still-growing gauge.
+        dispatchedGauge_ms = gauge_ms;
+      }
 
       // action button released!
 
@@ -538,24 +570,28 @@ void HumanController::Process() {
           !hid->GetPreviousButtonState(e_ButtonFunction_ShortPass) && allowShortPass) {
         actionMode = 2;
         actionButton = e_ButtonFunction_ShortPass;
+        gauge_ms = 10;
       }
 
       if (hid->GetButton(e_ButtonFunction_LongPass) &&
           !hid->GetPreviousButtonState(e_ButtonFunction_LongPass) && allowLongPass) {
         actionMode = 2;
         actionButton = e_ButtonFunction_LongPass;
+        gauge_ms = 10;
       }
 
       if (hid->GetButton(e_ButtonFunction_HighPass) &&
           !hid->GetPreviousButtonState(e_ButtonFunction_HighPass) && allowHighPass) {
         actionMode = 2;
         actionButton = e_ButtonFunction_HighPass;
+        gauge_ms = 10;
       }
 
       if (hid->GetButton(e_ButtonFunction_Shot) &&
           !hid->GetPreviousButtonState(e_ButtonFunction_Shot) && allowShot) {
         actionMode = 2;
         actionButton = e_ButtonFunction_Shot;
+        gauge_ms = 10;
       }
     }
   }
