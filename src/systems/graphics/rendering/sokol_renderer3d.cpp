@@ -39,6 +39,10 @@
 #define SOKOL_IMPL
 #endif
 #include <sokol_gfx.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+#endif
 
 #include "base/geometry/trianglemeshutils.hpp"
 #include "base/log.hpp"
