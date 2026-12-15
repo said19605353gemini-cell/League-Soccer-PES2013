@@ -245,6 +245,8 @@ public:
   virtual void Process();
 
 protected:
+  void OnCycleResolution();
+  void OnToggleDisplayMode();
   void SetResolution(int resIndex);
   void OnCycleTextureFiltering();
   void OnCycleAnisotropy();
@@ -266,6 +268,9 @@ protected:
   void ApplyLiveGraphicsSettings();
 
   std::vector<Resolution> resolutions;
+  int selectedResolutionIndex = 0;
+  Gui2Button* resolutionButton = nullptr;
+  Gui2Button* displayModeButton = nullptr;
   Gui2Button* texFilterButton = nullptr;
   Gui2Button* anisotropyButton = nullptr;
   Gui2Button* fpsCapButton = nullptr;

@@ -3013,14 +3013,6 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     devRes.label = int_to_str(devRes.x) + " x " + int_to_str(devRes.y);
     resolutions.insert(resolutions.begin(), devRes);
   }
-  Resolution fsRes;
-  fsRes.x = nativeW;
-  fsRes.y = nativeH;
-  fsRes.bpp = nativeBpp;
-  fsRes.fullscreen = true;
-  fsRes.label = int_to_str(fsRes.x) + " x " + int_to_str(fsRes.y) + " (" +
-                TR("graphics_fullscreen") + ")";
-  resolutions.push_back(fsRes);
 #else
   int modes = 0;
   SDL_DisplayMode** modeList = SDL_GetFullscreenDisplayModes(display, &modes);
@@ -3077,20 +3069,30 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     fallback.fullscreen = false;
     resolutions.push_back(fallback);
   }
-
-  // add fullscreen res'es
-  unsigned int resolutionsSize = static_cast<unsigned int>(resolutions.size());
-  for (unsigned int i = 0; i < resolutionsSize; i++) {
-    Resolution res = resolutions.at(i);
-    res.fullscreen = true;
-    resolutions.push_back(res);
-  }
 #endif
 
   Gui2Grid* grid = new Gui2Grid(windowManager, "grid_settings_graphics_reslist", 2, 10, 66, 75);
 
   int context_width, context_height, context_bpp;
   GetScene2D()->GetContextSize(context_width, context_height, context_bpp);
+
+  const int cfgResX = GetConfiguration()->GetInt("context_x", context_width);
+  const int cfgResY = GetConfiguration()->GetInt("context_y", context_height);
+  selectedResolutionIndex = 0;
+  long bestAreaDiff = 1000000000L;
+  for (int i = 0; i < static_cast<int>(resolutions.size()); ++i) {
+    if (resolutions[i].x == cfgResX && resolutions[i].y == cfgResY) {
+      selectedResolutionIndex = i;
+      break;
+    }
+    const long dArea = std::labs(
+        static_cast<long>(resolutions[i].x) * static_cast<long>(resolutions[i].y) -
+        static_cast<long>(cfgResX) * static_cast<long>(cfgResY));
+    if (dArea < bestAreaDiff) {
+      bestAreaDiff = dArea;
+      selectedResolutionIndex = i;
+    }
+  }
 
   int row = 0;
   int col = 0;
@@ -3104,6 +3106,18 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       row++;
     }
   };
+
+  resolutionButton =
+      new Gui2Button(windowManager, "button_graphics_resolution", 0, 0, 30, 3, "");
+  resolutionButton->sig_OnClick.connect([this](...) { OnCycleResolution(); });
+  addOpt(resolutionButton);
+
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS)
+  displayModeButton =
+      new Gui2Button(windowManager, "button_graphics_displaymode", 0, 0, 30, 3, "");
+  displayModeButton->sig_OnClick.connect([this](...) { OnToggleDisplayMode(); });
+  addOpt(displayModeButton);
+#endif
 
   qualityPresetButton =
       new Gui2Button(windowManager, "button_graphics_preset", 0, 0, 30, 3, "");
@@ -3195,45 +3209,7 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
   RefreshFilterCaptions();
 
-  bool fullscreen =
-      (GetConfiguration()->Get("context_fullscreen", "false").compare("true") == 0) ? true : false;
-
-  for (unsigned int i = 0; i < resolutions.size(); i++) {
-    std::string nameSuffix = "";
-    std::string caption = resolutions.at(i).label;
-    if (caption.empty()) {
-      std::string fullscreenString = "";
-      if (resolutions.at(i).fullscreen) {
-        fullscreenString = " (" + Localization::GetInstance().Translate("graphics_fullscreen") + ")";
-      }
-      caption = int_to_str(resolutions.at(i).x) + " x " + int_to_str(resolutions.at(i).y) +
-                fullscreenString;
-    }
-    if (resolutions.at(i).fullscreen) {
-      nameSuffix = "_fs";
-    }
-    Gui2Button* button = new Gui2Button(
-        windowManager,
-        "button_graphics_res" + int_to_str(resolutions.at(i).x) + "x" +
-            int_to_str(resolutions.at(i).y) + nameSuffix,
-        0, 0, 30, 3, caption);
-    button->sig_OnClick.connect(std::bind(&GraphicsPage::SetResolution, this, i));
-    grid->AddView(button, row, col);
-
-    if (i == 0)
-      button->SetFocus();
-
-    if (context_width == resolutions.at(i).x && context_height == resolutions.at(i).y &&
-        fullscreen == resolutions.at(i).fullscreen) {
-      button->SetFocus();
-    }
-
-    col++;
-    if (col == 2) {
-      col = 0;
-      row++;
-    }
-  }
+  resolutionButton->SetFocus();
 
   grid->SetMaxVisibleRows(18);
   grid->UpdateLayout(0.5);
@@ -3258,6 +3234,21 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 }
 
 void GraphicsPage::RefreshFilterCaptions() {
+  if (resolutionButton && resolutionButton->GetCaptionWidget() && !resolutions.empty()) {
+    const int idx = std::clamp(selectedResolutionIndex, 0, static_cast<int>(resolutions.size()) - 1);
+    const Resolution& r = resolutions[idx];
+    const std::string resVal = !r.label.empty()
+                                   ? r.label
+                                   : (int_to_str(r.x) + " x " + int_to_str(r.y));
+    resolutionButton->GetCaptionWidget()->SetCaption(TR("graphics_resolution") + ": " + resVal);
+  }
+  const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", false);
+  if (displayModeButton && displayModeButton->GetCaptionWidget()) {
+    displayModeButton->GetCaptionWidget()->SetCaption(
+        TR("graphics_display_mode") + ": " +
+        TR(fullscreen ? "graphics_fullscreen" : "graphics_windowed"));
+  }
+
   const int filt = GetConfiguration()->GetInt("graphics_texture_filtering", 2);
   const float aniso = static_cast<float>(GetConfiguration()->GetReal("graphics_anisotropy", 8.0f));
   const std::string filtLabel =
@@ -3377,6 +3368,51 @@ void GraphicsPage::RefreshFilterCaptions() {
   if (weatherButton && weatherButton->GetCaptionWidget()) {
     weatherButton->GetCaptionWidget()->SetCaption(TR("match_weather") + ": " + TR(weatherKey));
   }
+}
+
+void GraphicsPage::OnCycleResolution() {
+  if (resolutions.empty()) {
+    return;
+  }
+  selectedResolutionIndex =
+      (selectedResolutionIndex + 1) % static_cast<int>(resolutions.size());
+  const Resolution& chosen = resolutions[selectedResolutionIndex];
+  GetConfiguration()->SetInt("context_x", chosen.x);
+  GetConfiguration()->SetInt("context_y", chosen.y);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+#ifdef __EMSCRIPTEN__
+  MAIN_THREAD_EM_ASM(
+      {
+        var c = document.getElementById('canvas');
+        if (c) {
+          c.width = $0;
+          c.height = $1;
+        }
+      },
+      chosen.x, chosen.y);
+#endif
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnToggleDisplayMode() {
+  const bool nextFs = !GetConfiguration()->GetBool("context_fullscreen", false);
+  GetConfiguration()->SetBool("context_fullscreen", nextFs);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+#ifdef __EMSCRIPTEN__
+  MAIN_THREAD_EM_ASM(
+      {
+        var c = document.getElementById('canvas');
+        if ($0 && c && !document.fullscreenElement) {
+          var req = c.requestFullscreen || c.webkitRequestFullscreen || c.mozRequestFullScreen;
+          if (req) Promise.resolve(req.call(c)).catch(function() {});
+        } else if (!$0 && document.fullscreenElement) {
+          var ex = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
+          if (ex) Promise.resolve(ex.call(document)).catch(function() {});
+        }
+      },
+      nextFs ? 1 : 0);
+#endif
+  RefreshFilterCaptions();
 }
 
 void GraphicsPage::ApplyLiveGraphicsSettings() {
