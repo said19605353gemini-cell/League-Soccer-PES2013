@@ -133,7 +133,7 @@ fragment float4 fs_main(FSIn inp [[stage_in]]) {
 
 #else
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-#define GF_RML_GLSL_HEADER "#version 300 es\nprecision mediump float;\nprecision highp int;\n"
+#define GF_RML_GLSL_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #else
 #define GF_RML_GLSL_HEADER "#version 330\n"
 #endif
@@ -587,17 +587,10 @@ void RmlSokolRenderInterface::ReleaseGeometry(Rml::CompiledGeometryHandle geomet
   if (it == geometries_.end()) {
     return;
   }
-  if (inFrame_) {
-    if (it->second.vbId != SG_INVALID_ID)
-      deferredDestroyBuffers_.push_back(it->second.vbId);
-    if (it->second.ibId != SG_INVALID_ID)
-      deferredDestroyBuffers_.push_back(it->second.ibId);
-  } else if (sg_isvalid()) {
-    if (it->second.vbId != SG_INVALID_ID)
-      sg_destroy_buffer({it->second.vbId});
-    if (it->second.ibId != SG_INVALID_ID)
-      sg_destroy_buffer({it->second.ibId});
-  }
+  if (it->second.vbId != SG_INVALID_ID)
+    deferredDestroyBuffers_.push_back(it->second.vbId);
+  if (it->second.ibId != SG_INVALID_ID)
+    deferredDestroyBuffers_.push_back(it->second.ibId);
   geometries_.erase(it);
 }
 
@@ -707,13 +700,8 @@ void RmlSokolRenderInterface::ReleaseTexture(Rml::TextureHandle texture) {
   if (it == textures_.end()) {
     return;
   }
-  if (inFrame_) {
-    if (it->second.imgId != SG_INVALID_ID)
-      deferredDestroyImages_.push_back(it->second.imgId);
-  } else if (sg_isvalid()) {
-    if (it->second.imgId != SG_INVALID_ID)
-      sg_destroy_image({it->second.imgId});
-  }
+  if (it->second.imgId != SG_INVALID_ID)
+    deferredDestroyImages_.push_back(it->second.imgId);
   textures_.erase(it);
 }
 

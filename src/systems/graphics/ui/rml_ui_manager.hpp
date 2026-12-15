@@ -97,6 +97,8 @@ public:
   void OnResizeOnRenderThread(int drawableW, int drawableH, int winW, int winH,
                               const SDL_Rect& safeRect);
   bool ProcessSDLEventOnRenderThread(const SDL_Event& event);
+  void PrepareFrameOnRenderThread(int drawableW, int drawableH);
+  void RenderOnRenderThread(int drawableW, int drawableH);
   void UpdateAndRenderOnRenderThread(int drawableW, int drawableH);
   void FlushDeferredDestroysOnRenderThread();
 
@@ -169,6 +171,13 @@ private:
   bool safeAreaDirty_ = false;
 
   std::string lastMainItemsSignature_;
+
+  bool touchLayoutPlaced_ = false;
+  bool prevGameplayVisible_ = false;
+  bool prevAcademyGkVisible_ = false;
+  std::array<bool, 7> prevBtnActive_{};
+  float prevStickX_ = -99.0f;
+  float prevStickY_ = -99.0f;
 
   std::mutex actionMutex_;
   std::vector<RmlUiAction> pendingActions_;

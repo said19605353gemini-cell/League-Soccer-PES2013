@@ -537,3 +537,9 @@ body {
 .menu-touch-btn.btn-confirm {
   background-color: #168048a8;
 }
+
+.touch-btn-label {
+  display: block;
+  text-align: center;
+  pointer-events: none;
+}

@@ -11,8 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 21
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.8.9"
+        versionCode = 14
+        versionName = "0.8.10"
 
         externalNativeBuild {
             cmake {
@@ -77,6 +77,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

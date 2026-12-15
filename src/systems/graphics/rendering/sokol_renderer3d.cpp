@@ -239,8 +239,6 @@ struct VSIn {
   float3 position : TEXCOORD0;
   float3 normal : TEXCOORD1;
   float3 texcoord : TEXCOORD2;
-  float3 tangent : TEXCOORD3;
-  float3 bitangent : TEXCOORD4;
 };
 struct VSOut {
   float3 v_worldPos : TEXCOORD0;
@@ -279,10 +277,8 @@ struct VSIn {
   float3 position : TEXCOORD0;
   float3 normal : TEXCOORD1;
   float3 texcoord : TEXCOORD2;
-  float3 tangent : TEXCOORD3;
-  float3 bitangent : TEXCOORD4;
-  float4 joints_0 : TEXCOORD5;
-  float4 weights_0 : TEXCOORD6;
+  float4 joints_0 : TEXCOORD3;
+  float4 weights_0 : TEXCOORD4;
 };
 struct VSOut {
   float3 v_worldPos : TEXCOORD0;
@@ -584,8 +580,6 @@ struct VSIn {
   float3 position [[attribute(0)]];
   float3 normal [[attribute(1)]];
   float3 texcoord [[attribute(2)]];
-  float3 tangent [[attribute(3)]];
-  float3 bitangent [[attribute(4)]];
 };
 struct VSOut {
   float4 pos [[position]];
@@ -626,10 +620,8 @@ struct VSIn {
   float3 position [[attribute(0)]];
   float3 normal [[attribute(1)]];
   float3 texcoord [[attribute(2)]];
-  float3 tangent [[attribute(3)]];
-  float3 bitangent [[attribute(4)]];
-  float4 joints_0 [[attribute(5)]];
-  float4 weights_0 [[attribute(6)]];
+  float4 joints_0 [[attribute(3)]];
+  float4 weights_0 [[attribute(4)]];
 };
 struct VSOut {
   float4 pos [[position]];
@@ -925,8 +917,6 @@ uniform vec4 useSkinning;
 in vec3 position;
 in vec3 normal;
 in vec3 texcoord;
-in vec3 tangent;
-in vec3 bitangent;
 
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
@@ -957,8 +947,6 @@ uniform mat4 jointMatrices[32];
 in vec3 position;
 in vec3 normal;
 in vec3 texcoord;
-in vec3 tangent;
-in vec3 bitangent;
 in vec4 joints_0;
 in vec4 weights_0;
 
@@ -1378,12 +1366,23 @@ void SokolRenderer3D::RefreshDrawableSize() {
     if (!SDL_GetWindowSafeArea(window, &safeRect)) {
       safeRect = {0, 0, std::max(1, winW), std::max(1, winH)};
     }
-    UserEventManager::GetInstance().UpdateWindowMetrics(
-        std::max(1, winW), std::max(1, winH), safeRect.x, safeRect.y, safeRect.w, safeRect.h);
+    const int curWinW = std::max(1, winW);
+    const int curWinH = std::max(1, winH);
+    if (dw != lastMetricsDw_ || dh != lastMetricsDh_ || curWinW != lastMetricsWinW_ ||
+        curWinH != lastMetricsWinH_ || safeRect.x != lastMetricsSafe_.x ||
+        safeRect.y != lastMetricsSafe_.y || safeRect.w != lastMetricsSafe_.w ||
+        safeRect.h != lastMetricsSafe_.h) {
+      lastMetricsDw_ = dw;
+      lastMetricsDh_ = dh;
+      lastMetricsWinW_ = curWinW;
+      lastMetricsWinH_ = curWinH;
+      lastMetricsSafe_ = safeRect;
+      UserEventManager::GetInstance().UpdateWindowMetrics(curWinW, curWinH, safeRect.x, safeRect.y,
+                                                          safeRect.w, safeRect.h);
 #ifdef GF_USE_RMLUI
-    RmlUiManager::GetInstance().OnResizeOnRenderThread(dw, dh, std::max(1, winW), std::max(1, winH),
-                                                       safeRect);
+      RmlUiManager::GetInstance().OnResizeOnRenderThread(dw, dh, curWinW, curWinH, safeRect);
 #endif
+    }
 #ifdef _WIN32
     if (d3d11State && d3d11State->swapChain &&
         (d3d11State->width != dw || d3d11State->height != dh)) {
@@ -1413,6 +1412,9 @@ void SokolRenderer3D::EnsureFramePassOpen(const float clearRgba[4]) {
     return;
   }
   RefreshDrawableSize();
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().PrepareFrameOnRenderThread(drawable_width, drawable_height);
+#endif
   sg_pass_action action{};
   action.colors[0].load_action = SG_LOADACTION_CLEAR;
   action.colors[0].store_action = SG_STOREACTION_STORE;
@@ -1478,7 +1480,7 @@ void SokolRenderer3D::SwapBuffers() {
     EnsureFramePassOpen(bg);
     RefreshDrawableSize();
     sg_apply_viewport(0, 0, drawable_width, drawable_height, true);
-    RmlUiManager::GetInstance().UpdateAndRenderOnRenderThread(drawable_width, drawable_height);
+    RmlUiManager::GetInstance().RenderOnRenderThread(drawable_width, drawable_height);
   }
 #endif
   sg_end_pass();
@@ -1690,15 +1692,15 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       }
 
       sg_bindings bind{};
-      for (int a = 0; a < 5; ++a) {
+      for (int a = 0; a < 3; ++a) {
         bind.vertex_buffers[a] = vbEntry.vb;
         bind.vertex_buffer_offsets[a] = vbEntry.planeBytes * a;
       }
       if (useSkin) {
-        bind.vertex_buffers[5] = vbEntry.skinVb;
-        bind.vertex_buffer_offsets[5] = 0;
-        bind.vertex_buffers[6] = vbEntry.skinVb;
-        bind.vertex_buffer_offsets[6] = vbEntry.skinWeightsOffsetBytes;
+        bind.vertex_buffers[3] = vbEntry.skinVb;
+        bind.vertex_buffer_offsets[3] = 0;
+        bind.vertex_buffers[4] = vbEntry.skinVb;
+        bind.vertex_buffer_offsets[4] = vbEntry.skinWeightsOffsetBytes;
       }
       bind.index_buffer = vbEntry.ib;
 
@@ -1955,11 +1957,9 @@ void SokolRenderer3D::InitializePipelines() {
     sd.attrs[0] = {"position", "TEXCOORD", 0};
     sd.attrs[1] = {"normal", "TEXCOORD", 1};
     sd.attrs[2] = {"texcoord", "TEXCOORD", 2};
-    sd.attrs[3] = {"tangent", "TEXCOORD", 3};
-    sd.attrs[4] = {"bitangent", "TEXCOORD", 4};
     if (skinned) {
-      sd.attrs[5] = {"joints_0", "TEXCOORD", 5};
-      sd.attrs[6] = {"weights_0", "TEXCOORD", 6};
+      sd.attrs[3] = {"joints_0", "TEXCOORD", 3};
+      sd.attrs[4] = {"weights_0", "TEXCOORD", 4};
     }
 #if defined(_WIN32)
     sd.vs.source = skinned ? kScene3DSkinnedVsHlsl : kScene3DStaticVsHlsl;
@@ -2024,21 +2024,21 @@ void SokolRenderer3D::InitializePipelines() {
     pd.cull_mode = cullBack ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
     pd.depth.compare = depthOn ? SG_COMPAREFUNC_LESS : SG_COMPAREFUNC_ALWAYS;
     pd.depth.write_enabled = depthOn;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 3; ++i) {
       pd.layout.buffers[i].stride = 12;
       pd.layout.attrs[i].buffer_index = i;
       pd.layout.attrs[i].offset = 0;
       pd.layout.attrs[i].format = SG_VERTEXFORMAT_FLOAT3;
     }
     if (skinned) {
-      pd.layout.buffers[5].stride = 16;
-      pd.layout.attrs[5].buffer_index = 5;
-      pd.layout.attrs[5].offset = 0;
-      pd.layout.attrs[5].format = SG_VERTEXFORMAT_FLOAT4;
-      pd.layout.buffers[6].stride = 16;
-      pd.layout.attrs[6].buffer_index = 6;
-      pd.layout.attrs[6].offset = 0;
-      pd.layout.attrs[6].format = SG_VERTEXFORMAT_FLOAT4;
+      pd.layout.buffers[3].stride = 16;
+      pd.layout.attrs[3].buffer_index = 3;
+      pd.layout.attrs[3].offset = 0;
+      pd.layout.attrs[3].format = SG_VERTEXFORMAT_FLOAT4;
+      pd.layout.buffers[4].stride = 16;
+      pd.layout.attrs[4].buffer_index = 4;
+      pd.layout.attrs[4].offset = 0;
+      pd.layout.attrs[4].format = SG_VERTEXFORMAT_FLOAT4;
     }
     pd.label = label;
     return sg_make_pipeline(&pd);
@@ -2105,6 +2105,19 @@ void SokolRenderer3D::InitializePipelines() {
   cPip.layout.attrs[4] = {1, 4 * static_cast<int>(sizeof(float)), SG_VERTEXFORMAT_FLOAT4};
   cPip.label = "crowd_pip";
   sgState->pipCrowd = sg_make_pipeline(&cPip);
+
+  auto verifyPip = [](const char* name, sg_pipeline p) {
+    if (p.id == SG_INVALID_ID || sg_query_pipeline_state(p) != SG_RESOURCESTATE_VALID) {
+      Log(e_Error, "SokolRenderer3D", "InitializePipelines",
+          std::string("Pipeline invalid: ") + name);
+    }
+  };
+  verifyPip("pipOverlay", sgState->pipOverlay);
+  verifyPip("pipSceneStaticCull", sgState->pipSceneStaticCull);
+  verifyPip("pipSceneStaticNoCull", sgState->pipSceneStaticNoCull);
+  verifyPip("pipSceneSkinnedCull", sgState->pipSceneSkinnedCull);
+  verifyPip("pipSkybox", sgState->pipSkybox);
+  verifyPip("pipCrowd", sgState->pipCrowd);
 }
 
 void SokolRenderer3D::InitializeCrowdBuffers() {
@@ -2374,7 +2387,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
@@ -2585,7 +2598,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   largestSupportedAnisotropy = 16.0f;
 #endif
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(__linux__)
-  if (sg_query_backend() == SG_BACKEND_GLCORE33 || sg_query_backend() == SG_BACKEND_GLES3) {
+  if ((sg_query_backend() == SG_BACKEND_GLCORE33 || sg_query_backend() == SG_BACKEND_GLES3) &&
+      SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
     GLfloat maxAnisoGl = 0.0f;
 #ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
@@ -3330,16 +3344,11 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
   }
 
   const uint64_t startMs = SDL_GetTicks();
-#ifdef GF_USE_RMLUI
-  const bool hasRmlVisible = RmlUiManager::GetInstance().HasVisibleDocuments();
-#else
-  const bool hasRmlVisible = false;
-#endif
   for (;;) {
     bool isMessage = false;
     boost::intrusive_ptr<Command> message = messageQueue.GetMessage(isMessage);
     if (!isMessage) {
-      const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty() || hasRmlVisible;
+      const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty();
       if (frameStarted && (SDL_GetTicks() - startMs) < 12) {
         message = messageQueue.WaitForMessage(isMessage, 12);
       }
@@ -3358,7 +3367,7 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
     if (isSwap) {
       break;
     }
-    const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty() || hasRmlVisible;
+    const bool frameStarted = !deferredViews_.empty() || !deferredOverlay2D_.empty();
     if (!frameStarted && (SDL_GetTicks() - startMs) >= 12) {
       break;
     }

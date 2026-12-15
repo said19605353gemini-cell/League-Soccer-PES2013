@@ -9,30 +9,30 @@
       <div id="touch-stick-base"/>
       <div id="touch-stick-knob"/>
 
-      <div class="touch-action-btn touch-btn-pas" id="touch-action-0">PAS</div>
-      <div class="touch-action-btn touch-btn-ara" id="touch-action-1">ARA</div>
-      <div class="touch-action-btn touch-btn-orta" id="touch-action-2">ORTA</div>
-      <div class="touch-action-btn touch-btn-sut" id="touch-action-3">SUT</div>
-      <div class="touch-action-btn touch-btn-kosu" id="touch-action-4">KOSU</div>
-      <div class="touch-action-btn touch-btn-degis" id="touch-action-5">DEGIS</div>
-      <div class="touch-action-btn touch-btn-plase" id="touch-action-6">PLASE</div>
+      <div class="touch-action-btn touch-btn-pas" id="touch-action-0"><div class="touch-btn-label">PAS</div></div>
+      <div class="touch-action-btn touch-btn-ara" id="touch-action-1"><div class="touch-btn-label">ARA</div></div>
+      <div class="touch-action-btn touch-btn-orta" id="touch-action-2"><div class="touch-btn-label">ORTA</div></div>
+      <div class="touch-action-btn touch-btn-sut" id="touch-action-3"><div class="touch-btn-label">SUT</div></div>
+      <div class="touch-action-btn touch-btn-kosu" id="touch-action-4"><div class="touch-btn-label">KOSU</div></div>
+      <div class="touch-action-btn touch-btn-degis" id="touch-action-5"><div class="touch-btn-label">DEGIS</div></div>
+      <div class="touch-action-btn touch-btn-plase" id="touch-action-6"><div class="touch-btn-label">PLASE</div></div>
 
-      <div class="touch-top-pill" id="touch-gk-btn">KALECI</div>
-      <div class="touch-top-pill" id="touch-pause-btn">II</div>
+      <div class="touch-top-pill" id="touch-gk-btn"><div class="touch-btn-label">KALECI</div></div>
+      <div class="touch-top-pill" id="touch-pause-btn"><div class="touch-btn-label">II</div></div>
     </div>
 
     <div id="menu-touch-bar">
       <div class="menu-touch-group">
-        <div class="menu-touch-btn" id="btn-touch-left">&lt;</div>
-        <div class="menu-touch-btn" id="btn-touch-up">^</div>
-        <div class="menu-touch-btn" id="btn-touch-down">v</div>
-        <div class="menu-touch-btn" id="btn-touch-right">&gt;</div>
+        <div class="menu-touch-btn" id="btn-touch-left"><div class="touch-btn-label">&lt;</div></div>
+        <div class="menu-touch-btn" id="btn-touch-up"><div class="touch-btn-label">^</div></div>
+        <div class="menu-touch-btn" id="btn-touch-down"><div class="touch-btn-label">v</div></div>
+        <div class="menu-touch-btn" id="btn-touch-right"><div class="touch-btn-label">&gt;</div></div>
       </div>
 
       <div class="menu-touch-group">
-        <div class="menu-touch-btn btn-back" id="btn-touch-back">GERI</div>
-        <div class="menu-touch-btn btn-r1" id="btn-touch-r1">R1</div>
-        <div class="menu-touch-btn btn-confirm" id="btn-touch-confirm">ONAY</div>
+        <div class="menu-touch-btn btn-back" id="btn-touch-back"><div class="touch-btn-label">GERI</div></div>
+        <div class="menu-touch-btn btn-r1" id="btn-touch-r1"><div class="touch-btn-label">R1</div></div>
+        <div class="menu-touch-btn btn-confirm" id="btn-touch-confirm"><div class="touch-btn-label">ONAY</div></div>
       </div>
     </div>
   </div>

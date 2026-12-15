@@ -176,6 +176,11 @@ private:
   int context_height = 720;
   int drawable_width = 1280;
   int drawable_height = 720;
+  int lastMetricsDw_ = 0;
+  int lastMetricsDh_ = 0;
+  int lastMetricsWinW_ = 0;
+  int lastMetricsWinH_ = 0;
+  SDL_Rect lastMetricsSafe_{0, 0, 0, 0};
   int context_bpp = 32;
   bool contextIsActive = true;
   bool appInBackground = false;
