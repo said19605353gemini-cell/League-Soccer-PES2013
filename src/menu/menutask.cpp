@@ -185,6 +185,10 @@ void MenuTask::ProcessPhase() {
 #ifdef __EMSCRIPTEN__
       SetEmscriptenDesiredRafInterval(targetFps <= 30 ? 2 : 1);
 #endif
+#ifdef GF_USE_RMLUI
+      RmlUiManager::GetInstance().SetFpsCounterVisible(
+          GetConfiguration()->GetBool("hud_fps_counter", true));
+#endif
     }
     const bool textInputReq = UserEventManager::GetInstance().IsTextInputRequested();
     if (!menuTouchInitSync_ || isLivePlaying != lastLivePlayingState_ ||

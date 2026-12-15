@@ -12,6 +12,32 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <thread>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#ifdef GetMessage
+#undef GetMessage
+#endif
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <sys/resource.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include "base/log.hpp"
 #include "managers/usereventmanager.hpp"
@@ -20,6 +46,88 @@
 namespace blunted {
 
 namespace {
+
+void SampleProcessCpuAndRam(uint64_t nowMs, double windowRenderWorkMs, uint64_t windowWallMs,
+                            uint64_t& prevWallMs, uint64_t& prevProcUs, int& outCpuPct,
+                            int& outRamMb) {
+#if defined(_WIN32)
+  FILETIME ftCreate{}, ftExit{}, ftKernel{}, ftUser{};
+  if (GetProcessTimes(GetCurrentProcess(), &ftCreate, &ftExit, &ftKernel, &ftUser)) {
+    ULARGE_INTEGER k{}, u{};
+    k.LowPart = ftKernel.dwLowDateTime;
+    k.HighPart = ftKernel.dwHighDateTime;
+    u.LowPart = ftUser.dwLowDateTime;
+    u.HighPart = ftUser.dwHighDateTime;
+    const uint64_t procUs = (k.QuadPart + u.QuadPart) / 10ULL;
+    if (prevWallMs != 0 && nowMs > prevWallMs && procUs >= prevProcUs) {
+      const double wallUs = static_cast<double>(nowMs - prevWallMs) * 1000.0;
+      const double procDeltaUs = static_cast<double>(procUs - prevProcUs);
+      const unsigned int cores = std::max(1u, std::thread::hardware_concurrency());
+      outCpuPct =
+          std::clamp(static_cast<int>(std::lround((procDeltaUs / (wallUs * cores)) * 100.0)), 0, 100);
+    }
+    prevWallMs = nowMs;
+    prevProcUs = procUs;
+  }
+  PROCESS_MEMORY_COUNTERS pmc{};
+  pmc.cb = sizeof(pmc);
+  if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+    outRamMb = static_cast<int>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+  }
+#elif defined(__EMSCRIPTEN__)
+  (void)nowMs;
+  (void)prevWallMs;
+  (void)prevProcUs;
+  outCpuPct = std::clamp(
+      static_cast<int>(std::lround((windowRenderWorkMs / std::max(1.0, static_cast<double>(windowWallMs))) *
+                                  100.0)),
+      0, 100);
+  outRamMb = EM_ASM_INT({
+    if (typeof HEAP8 !== 'undefined' && HEAP8 && HEAP8.buffer) {
+      return Math.round(HEAP8.buffer.byteLength / 1048576);
+    }
+    return 0;
+  });
+#else
+  (void)windowRenderWorkMs;
+  (void)windowWallMs;
+  struct rusage ru {};
+  if (getrusage(RUSAGE_SELF, &ru) == 0) {
+    const uint64_t procUs =
+        static_cast<uint64_t>(ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * 1000000ULL +
+        static_cast<uint64_t>(ru.ru_utime.tv_usec + ru.ru_stime.tv_usec);
+    if (prevWallMs != 0 && nowMs > prevWallMs && procUs >= prevProcUs) {
+      const double wallUs = static_cast<double>(nowMs - prevWallMs) * 1000.0;
+      const double procDeltaUs = static_cast<double>(procUs - prevProcUs);
+      const unsigned int cores = std::max(1u, std::thread::hardware_concurrency());
+      outCpuPct =
+          std::clamp(static_cast<int>(std::lround((procDeltaUs / (wallUs * cores)) * 100.0)), 0, 100);
+    }
+    prevWallMs = nowMs;
+    prevProcUs = procUs;
+  }
+#if defined(__APPLE__)
+  mach_task_basic_info_data_t info{};
+  mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+  if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info),
+                &count) == KERN_SUCCESS) {
+    outRamMb = static_cast<int>(info.resident_size / (1024ULL * 1024ULL));
+  }
+#else
+  std::ifstream st("/proc/self/status");
+  std::string line;
+  while (std::getline(st, line)) {
+    if (line.rfind("VmRSS:", 0) == 0) {
+      long kb = 0;
+      if (std::sscanf(line.c_str() + 6, "%ld", &kb) == 1 && kb > 0) {
+        outRamMb = static_cast<int>(kb / 1024L);
+      }
+      break;
+    }
+  }
+#endif
+#endif
+}
 
 std::string EscapeRml(const std::string& s) {
   std::string out;
@@ -320,8 +428,23 @@ void RmlUiManager::ShutdownOnRenderThread() {
   initialized_.store(false);
   mainVisibleAtomic_.store(false);
   scoreboardVisibleAtomic_.store(false);
+  fpsVisibleAtomic_.store(false);
   gameplayTouchVisibleAtomic_.store(false);
   menuBarVisibleAtomic_.store(false);
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    fpsVisible_ = false;
+  }
+  fpsWindowStartMs_ = 0;
+  fpsFrameCount_ = 0;
+  displayedFps_ = 0;
+  accumRenderWorkMs_ = 0.0;
+  displayedCpuPct_ = 0;
+  displayedGpuPct_ = 0;
+  displayedRamMb_ = 0;
+  prevCpuWallMs_ = 0;
+  prevCpuProcUs_ = 0;
+  lastPerfPillText_.clear();
 
   if (mainMenuDoc_) {
     mainMenuDoc_->Close();
@@ -606,14 +729,28 @@ void RmlUiManager::SyncScoreboardDom() {
     return;
 
   RmlScoreboardState snap;
+  bool fpsOn = false;
   {
     std::lock_guard<std::mutex> lock(stateMutex_);
     snap = scoreboardState_;
+    fpsOn = fpsVisible_;
   }
 
-  if (!snap.visible && !snap.telemetryVisible) {
+  if (!snap.visible && !snap.telemetryVisible && !fpsOn) {
     scoreboardDoc_->Hide();
     return;
+  }
+
+  if (Rml::Element* fpsEl = scoreboardDoc_->GetElementById("fps-pill")) {
+    SetElementBlockDisplayed(fpsEl, fpsOn);
+    if (fpsOn) {
+      const std::string& pillText =
+          !lastPerfPillText_.empty() ? lastPerfPillText_
+                                     : std::string("-- FPS | CPU --% | GPU --% | RAM --M");
+      fpsEl->SetInnerRML(EscapeRml(pillText));
+      fpsEl->SetClass("fps-mid", displayedFps_ >= 30 && displayedFps_ < 50);
+      fpsEl->SetClass("fps-low", displayedFps_ > 0 && displayedFps_ < 30);
+    }
   }
 
   if (Rml::Element* board = scoreboardDoc_->GetElementById("scoreboard-pill")) {
@@ -884,8 +1021,62 @@ void RmlUiManager::PrepareFrameOnRenderThread(int drawableW, int drawableH) {
   if (drawableW <= 0 || drawableH <= 0) {
     return;
   }
+  if (fpsVisibleAtomic_.load()) {
+    const uint64_t nowMs = SDL_GetTicks();
+    if (fpsWindowStartMs_ == 0 || nowMs < fpsWindowStartMs_ || (nowMs - fpsWindowStartMs_) > 2500) {
+      fpsWindowStartMs_ = nowMs;
+      fpsFrameCount_ = 0;
+      accumRenderWorkMs_ = 0.0;
+    }
+    ++fpsFrameCount_;
+    const uint64_t elapsedMs = nowMs - fpsWindowStartMs_;
+    if (elapsedMs >= 500) {
+      const int measured = std::clamp(
+          static_cast<int>(std::lround(static_cast<double>(fpsFrameCount_) * 1000.0 /
+                                       static_cast<double>(elapsedMs))),
+          1, 999);
+      const double avgRenderMs = accumRenderWorkMs_ / static_cast<double>(std::max(1u, fpsFrameCount_));
+      const int rawGpuPct =
+          std::clamp(static_cast<int>(std::lround((avgRenderMs / 16.6667) * 100.0)), 0, 99);
+      displayedGpuPct_ = (displayedGpuPct_ > 0)
+                             ? static_cast<int>(std::lround(displayedGpuPct_ * 0.6 + rawGpuPct * 0.4))
+                             : rawGpuPct;
+
+      int cpuPct = displayedCpuPct_;
+      int ramMb = displayedRamMb_;
+      SampleProcessCpuAndRam(nowMs, accumRenderWorkMs_, elapsedMs, prevCpuWallMs_, prevCpuProcUs_,
+                             cpuPct, ramMb);
+      displayedCpuPct_ = cpuPct;
+      displayedRamMb_ = ramMb;
+
+      fpsWindowStartMs_ = nowMs;
+      fpsFrameCount_ = 0;
+      accumRenderWorkMs_ = 0.0;
+      displayedFps_ = measured;
+
+      char perfBuf[96];
+      std::snprintf(perfBuf, sizeof(perfBuf), "%d FPS | CPU %d%% | GPU %d%% | RAM %dM",
+                    displayedFps_, displayedCpuPct_, displayedGpuPct_, displayedRamMb_);
+      const std::string newText(perfBuf);
+      if (newText != lastPerfPillText_) {
+        lastPerfPillText_ = newText;
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        scoreboardDirty_ = true;
+      }
+    }
+  } else {
+    fpsWindowStartMs_ = 0;
+    fpsFrameCount_ = 0;
+    accumRenderWorkMs_ = 0.0;
+  }
   SyncDocumentsOnRenderThread();
   context_->Update();
+}
+
+void RmlUiManager::ReportRenderTimingOnRenderThread(double renderWorkMs) {
+  if (fpsVisibleAtomic_.load() && renderWorkMs >= 0.0 && renderWorkMs < 500.0) {
+    accumRenderWorkMs_ += renderWorkMs;
+  }
 }
 
 void RmlUiManager::RenderOnRenderThread(int drawableW, int drawableH) {
@@ -916,7 +1107,8 @@ bool RmlUiManager::HasVisibleDocuments() const {
     return false;
   }
   return mainVisibleAtomic_.load() || scoreboardVisibleAtomic_.load() ||
-         gameplayTouchVisibleAtomic_.load() || menuBarVisibleAtomic_.load();
+         fpsVisibleAtomic_.load() || gameplayTouchVisibleAtomic_.load() ||
+         menuBarVisibleAtomic_.load();
 }
 
 void RmlUiManager::SetMainMenuState(const RmlMainMenuState& state) {
@@ -990,6 +1182,17 @@ void RmlUiManager::SetTelemetryState(bool visible, const std::array<std::string,
     anyVisible = scoreboardState_.visible || scoreboardState_.telemetryVisible;
   }
   scoreboardVisibleAtomic_.store(anyVisible);
+}
+
+void RmlUiManager::SetFpsCounterVisible(bool visible) {
+  {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    if (fpsVisible_ != visible) {
+      fpsVisible_ = visible;
+      scoreboardDirty_ = true;
+    }
+  }
+  fpsVisibleAtomic_.store(visible);
 }
 
 void RmlUiManager::UpdateGameplayTouchState(bool visible, bool academyGkVisible,

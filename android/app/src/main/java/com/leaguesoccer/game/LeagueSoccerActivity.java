@@ -26,6 +26,20 @@ public class LeagueSoccerActivity extends SDLActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    public void setRenderResolution(final int width, final int height) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mSurface != null && mSurface.getHolder() != null) {
+                    mSurface.getHolder().setFixedSize(width, height);
+                }
+            }
+        });
+    }
+
     private void extractBundledAssetsIfNeeded() {
         File targetRoot = getFilesDir();
         File stamp = new File(targetRoot, ".assets_version");
@@ -66,6 +80,7 @@ public class LeagueSoccerActivity extends SDLActivity {
             || ext.equals(".json") || ext.equals(".config") || ext.equals(".pem") || ext.equals(".txt")
             || ext.equals(".glsl") || ext.equals(".xml") || ext.equals(".csv") || ext.equals(".util")
             || ext.equals(".shd") || ext.equals(".frag") || ext.equals(".vert")
+            || ext.equals(".glb") || ext.equals(".gltf")
             || ext.equals(".rml") || ext.equals(".rcss") || ext.equals(".ini");
     }
 

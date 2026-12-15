@@ -43,6 +43,9 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/threading.h>
 #endif
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 
 #include "base/geometry/trianglemeshutils.hpp"
 #include "base/log.hpp"
@@ -887,7 +890,10 @@ fragment float4 fs_main(FSIn inp [[stage_in]], constant fs_crowd_params& u [[buf
 }
 )";
 #else
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__)
+#define GF_GLSL_HEADER \
+  "#version 300 es\n#define GF_MOBILE_FAST_FS 1\nprecision highp float;\nprecision highp int;\n"
+#elif defined(__EMSCRIPTEN__)
 #define GF_GLSL_HEADER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #else
 #define GF_GLSL_HEADER "#version 330\n"
@@ -1052,7 +1058,11 @@ void main() {
                  albedo.g > albedo.r * 1.04 && albedo.g > albedo.b * 1.04);
   if (isTurf) {
     float stripe = sin(v_worldPos.x * 0.57);
-    float grain = fract(sin(dot(floor(v_worldPos.xy * 18.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+#ifdef GF_MOBILE_FAST_FS
+    float grain = 0.0;
+#else
+    float grain = frac(sin(dot(floor(v_worldPos.xy * 18.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+#endif
     albedo *= vec3(0.76, 0.86, 0.78);
     albedo *= 1.0 + stripe * 0.065 + grain * 0.028;
     albedo *= mix(1.0, 0.80, pitchWetness);
@@ -1061,7 +1071,12 @@ void main() {
   float hemi = N.z * 0.5 + 0.5;
   vec3 ambient = mix(groundAmbientAndSpec.xyz, skyAmbientAndInt.xyz, hemi) * skyAmbientAndInt.w;
   float nDotL = max(dot(N, L), 0.0);
-  float wrap = pow(max(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1e-4), 1.7);
+  float wrapBase = max(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 1e-4);
+#ifdef GF_MOBILE_FAST_FS
+  float wrap = wrapBase * sqrt(wrapBase);
+#else
+  float wrap = pow(wrapBase, 1.7);
+#endif
   float diffTerm = nDotL * 0.65 + wrap * 0.35;
 
   float shininess = clamp(materialParams.x, 0.02, 0.98);
@@ -1109,7 +1124,11 @@ void main() {
 
   float dist = length(cameraPosAndFogScale.xyz - v_worldPos);
   float fogBase = max(dist * skyColorAndFog.w * max(cameraPosAndFogScale.w, 0.0) * 0.0085, 0.0);
+#ifdef GF_MOBILE_FAST_FS
+  float fogAmt = (fogBase > 1e-5) ? clamp(fogBase / (1.0 + fogBase), 0.0, 0.50) : 0.0;
+#else
   float fogAmt = (fogBase > 1e-5) ? clamp(1.0 - exp(-pow(fogBase, 1.35)), 0.0, 0.55) : 0.0;
+#endif
   lit = mix(lit, skyColorAndFog.xyz, fogAmt);
 
   // Filmic tone-mapping & saturation balance
@@ -1212,6 +1231,8 @@ struct SokolTexEntry {
   bool mipmaps = false;
   bool filter = true;
   bool hasMipData = false;
+  bool isDynamic = false;
+  uint64_t lastUpdateFrame = 0;
 };
 
 struct SokolVbEntry {
@@ -1223,6 +1244,9 @@ struct SokolVbEntry {
   int planeBytes = 0;
   int skinWeightsOffsetBytes = 0;
   bool hasSkinning = false;
+  bool isDynamic = false;
+  size_t capacityBytes = 0;
+  uint64_t lastUpdateFrame = 0;
 };
 
 #ifdef _WIN32
@@ -1450,11 +1474,13 @@ void SokolRenderer3D::SwapBuffers() {
     if (framePassOpen) {
       sg_end_pass();
       sg_commit();
+      ++renderFrameCounter_;
       framePassOpen = false;
     }
     FlushDeferredDestroys();
     return;
   }
+  const uint64_t workStartPerf = SDL_GetPerformanceCounter();
 #ifdef __EMSCRIPTEN__
   const bool hasRml =
 #ifdef GF_USE_RMLUI
@@ -1469,6 +1495,7 @@ void SokolRenderer3D::SwapBuffers() {
       EnsureFramePassOpen(bg);
       sg_end_pass();
       sg_commit();
+      ++renderFrameCounter_;
       framePassOpen = false;
       SDL_GL_SwapWindow(window);
       emscriptenHasPresentedFirstFrame_ = true;
@@ -1513,8 +1540,18 @@ void SokolRenderer3D::SwapBuffers() {
 #endif
   sg_end_pass();
   sg_commit();
+  ++renderFrameCounter_;
   framePassOpen = false;
   FlushDeferredDestroys();
+#ifdef GF_USE_RMLUI
+  {
+    const uint64_t workEndPerf = SDL_GetPerformanceCounter();
+    const uint64_t freq = std::max<uint64_t>(1, SDL_GetPerformanceFrequency());
+    const double workMs =
+        static_cast<double>(workEndPerf - workStartPerf) * 1000.0 / static_cast<double>(freq);
+    RmlUiManager::GetInstance().ReportRenderTimingOnRenderThread(workMs);
+  }
+#endif
 #ifdef _WIN32
   if (d3d11State && d3d11State->swapChain) {
     d3d11State->swapChain->Present(vsyncEnabled ? 1 : 0, 0);
@@ -1667,6 +1704,10 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 
   auto drawQueue = [&](const std::deque<VertexBufferQueueEntry>& queue, bool skyboxPass) -> int {
     int drawnChunks = 0;
+#ifdef __EMSCRIPTEN__
+    int validTexChunks = 0;
+    int whiteFallbackChunks = 0;
+#endif
     Scene3DVsUniforms vsU{};
     PackMatrix4ColumnMajor(viewMat, vsU.viewMatrix);
     PackMatrix4ColumnMajor(projMat, vsU.projectionMatrix);
@@ -1703,7 +1744,8 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       if (pip.id == SG_INVALID_ID || sg_query_pipeline_state(pip) != SG_RESOURCESTATE_VALID) {
         continue;
       }
-      sg_apply_pipeline(pip);
+      sg_pipeline activePip = pip;
+      sg_apply_pipeline(activePip);
 
       Matrix4 modelMat;
       modelMat.Construct(entry.position, Vector3(1, 1, 1), entry.rotation);
@@ -1744,20 +1786,29 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
           const std::string& texIdent = idxChunk.material.diffuseTexture->GetIdentString();
           isGoalNet = (texIdent.find("goalnetting") != std::string::npos);
         }
+        sg_pipeline desiredPip = activePip;
         if (isGoalNet && !skyboxPass) {
-          if (sg_query_pipeline_state(sgState->pipSceneStaticNoCull) != SG_RESOURCESTATE_VALID) {
-            continue;
-          }
-          sg_apply_pipeline(sgState->pipSceneStaticNoCull);
-          sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
+          desiredPip = sgState->pipSceneStaticNoCull;
         } else if (!isGoalNet && !skyboxPass && !useSkin) {
-          if (sg_query_pipeline_state(sgState->pipSceneStaticCull) != SG_RESOURCESTATE_VALID) {
+          desiredPip = sgState->pipSceneStaticCull;
+        }
+        if (desiredPip.id != activePip.id) {
+          if (desiredPip.id == SG_INVALID_ID ||
+              sg_query_pipeline_state(desiredPip) != SG_RESOURCESTATE_VALID) {
             continue;
           }
-          sg_apply_pipeline(sgState->pipSceneStaticCull);
+          sg_apply_pipeline(desiredPip);
           sg_apply_uniforms(SG_SHADERSTAGE_VS, 0, SG_RANGE(vsU));
+          activePip = desiredPip;
         }
         bindTextureForSlot(texId, bind);
+#ifdef __EMSCRIPTEN__
+        if (bind.fs.images[0].id == sgState->whiteImg.id) {
+          ++whiteFallbackChunks;
+        } else {
+          ++validTexChunks;
+        }
+#endif
         sg_apply_bindings(&bind);
 
         fsU.groundAmbientAndSpec[3] = idxChunk.material.specular_amount;
@@ -1788,17 +1839,35 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
 
 #ifdef __EMSCRIPTEN__
-  static bool s_loggedFirst3D = false;
-  if (!s_loggedFirst3D && !buffer.visibleGeometry.empty() && drawable_width > 1 &&
+  static bool s_loggedFirstMatch3D = false;
+  if (!s_loggedFirstMatch3D && buffer.visibleGeometry.size() >= 10 && drawable_width > 1 &&
       drawable_height > 1) {
-    s_loggedFirst3D = true;
+    s_loggedFirstMatch3D = true;
+    int validTexTotal = 0;
+    int whiteFallbackTotal = 0;
+    for (const auto& entry : buffer.visibleGeometry) {
+      for (const auto& idxChunk : entry.vertexBufferIndices) {
+        if (idxChunk.size <= 0) {
+          continue;
+        }
+        int texId = idxChunk.material.diffuseTexture
+                        ? idxChunk.material.diffuseTexture->GetResource()->GetID()
+                        : 0;
+        auto it = sgState->textures.find(texId);
+        if (it != sgState->textures.end() && it->second.img.id != SG_INVALID_ID) {
+          ++validTexTotal;
+        } else {
+          ++whiteFallbackTotal;
+        }
+      }
+    }
     unsigned char px[4] = {0, 0, 0, 0};
     unsigned char px200[4] = {0, 0, 0, 0};
     glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
     glReadPixels(std::min(200, drawable_width - 1), std::min(200, drawable_height - 1), 1, 1,
                  GL_RGBA, GL_UNSIGNED_BYTE, px200);
     const GLenum glErr = glGetError();
-    Log(e_Notice, "SokolRenderer3D", "First3DFrame",
+    Log(e_Warning, "SokolRenderer3D", "FirstMatch3DFrame",
         "viewID=" + std::to_string(viewID) + " vp=" + std::to_string(vx) + "," +
             std::to_string(vy) + "," + std::to_string(vw) + "x" + std::to_string(vh) +
             " drawable=" + std::to_string(drawable_width) + "x" +
@@ -1807,6 +1876,8 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
             " lights=" + std::to_string(buffer.visibleLights.size()) +
             " geom=" + std::to_string(buffer.visibleGeometry.size()) +
             " drawnChunks=" + std::to_string(drawnChunksTotal) +
+            " validTex=" + std::to_string(validTexTotal) +
+            " whiteFallbacks=" + std::to_string(whiteFallbackTotal) +
             " crowd=" + std::to_string(crowdInstanceCount) +
             " cam=(" + std::to_string(camPos.coords[0]) + "," +
             std::to_string(camPos.coords[1]) + "," + std::to_string(camPos.coords[2]) + ")" +
@@ -2223,7 +2294,9 @@ void SokolRenderer3D::InitializeCrowdBuffers() {
 
   pushBox(-0.18f, -0.10f, 0.0f, 0.18f, 0.10f, 0.46f, 0.0f);
   pushBox(-0.085f, -0.085f, 0.47f, 0.085f, 0.085f, 0.65f, 1.0f);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
   pushBox(-0.09f, -0.09f, 0.63f, 0.09f, 0.09f, 0.70f, 2.0f);
+#endif
   crowdVertexCount = static_cast<int>(meshVerts.size() / 7);
 
   static const float kPalette[6][3] = {
@@ -2255,18 +2328,18 @@ void SokolRenderer3D::InitializeCrowdBuffers() {
   };
 
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-  for (int row = 0; row < 7; ++row) {
-    float y = 44.6f + row * 1.90f;
-    float z = 1.0f + row * 0.72f;
-    for (int c = 0; c < 44; ++c) {
-      pushSeat(-56.0f + (112.0f * c) / 43.0f, y, z);
+  for (int row = 0; row < 5; ++row) {
+    float y = 44.6f + row * 2.40f;
+    float z = 1.0f + row * 0.90f;
+    for (int c = 0; c < 26; ++c) {
+      pushSeat(-56.0f + (112.0f * c) / 25.0f, y, z);
     }
   }
-  for (int row = 0; row < 4; ++row) {
-    float y = 60.2f + row * 1.65f;
-    float z = 10.6f + row * 0.68f;
-    for (int c = 0; c < 40; ++c) {
-      pushSeat(-56.0f + (112.0f * c) / 39.0f, y, z);
+  for (int row = 0; row < 3; ++row) {
+    float y = 60.2f + row * 2.00f;
+    float z = 10.6f + row * 0.85f;
+    for (int c = 0; c < 22; ++c) {
+      pushSeat(-56.0f + (112.0f * c) / 21.0f, y, z);
     }
   }
 #else
@@ -2306,6 +2379,34 @@ void SokolRenderer3D::InitializeCrowdBuffers() {
   ib.label = "crowd_inst_vb";
   sgState->crowdInstVb = sg_make_buffer(&ib);
 }
+
+#ifdef __ANDROID__
+void ApplyAndroidSurfaceResolution(int width, int height) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+  JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+  jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+  if (!env || !activity) {
+    if (activity && env) {
+      env->DeleteLocalRef(activity);
+    }
+    return;
+  }
+  jclass cls = env->GetObjectClass(activity);
+  if (cls) {
+    jmethodID mid = env->GetMethodID(cls, "setRenderResolution", "(II)V");
+    if (mid) {
+      env->CallVoidMethod(activity, mid, static_cast<jint>(width), static_cast<jint>(height));
+    }
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    env->DeleteLocalRef(cls);
+  }
+  env->DeleteLocalRef(activity);
+}
+#endif
 
 bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscreen, bool vsync,
                                     int textureFiltering, float maxAnisotropy) {
@@ -2646,6 +2747,30 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   context_height = std::max(1, height);
   drawable_width = std::max(1, drawableW);
   drawable_height = std::max(1, drawableH);
+#elif defined(__ANDROID__)
+  {
+    const int landW = std::max(drawableW, drawableH);
+    const int landH = std::min(drawableW, drawableH);
+    int targetW = landW;
+    int targetH = landH;
+    if (landH > 760) {
+      if (width > 0 && height > 0 && width <= landW && height <= landH && height >= 400) {
+        targetW = (width + 1) & ~1;
+        targetH = (height + 1) & ~1;
+      } else {
+        const float scale = (landH > 1000) ? (720.0f / static_cast<float>(landH)) : 0.75f;
+        targetW = (static_cast<int>(std::lround(landW * scale)) + 1) & ~1;
+        targetH = (static_cast<int>(std::lround(landH * scale)) + 1) & ~1;
+      }
+      if (targetW > 0 && targetH > 0 && (targetW != landW || targetH != landH)) {
+        ApplyAndroidSurfaceResolution(targetW, targetH);
+      }
+    }
+    context_width = std::max(1, targetW);
+    context_height = std::max(1, targetH);
+    drawable_width = std::max(1, targetW);
+    drawable_height = std::max(1, targetH);
+  }
 #else
   context_width = std::max(1, width);
   context_height = std::max(1, height);
@@ -2680,7 +2805,9 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     return false;
   }
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__)
+  largestSupportedAnisotropy = 4.0f;
+#elif defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
   largestSupportedAnisotropy = 8.0f;
 #else
   largestSupportedAnisotropy = 16.0f;
@@ -2925,6 +3052,15 @@ void SokolRenderer3D::UpdateVertexBuffer(VertexBufferID vertexBufferID, float* v
   it->second.vertexCount = static_cast<int>(verticesDataSize) / (elemCount * 3);
   it->second.planeBytes = static_cast<int>((verticesDataSize / elemCount) * sizeof(float));
 
+  const size_t byteSize = static_cast<size_t>(verticesDataSize) * sizeof(float);
+  if (it->second.vb.id != SG_INVALID_ID && it->second.isDynamic &&
+      byteSize <= it->second.capacityBytes && it->second.lastUpdateFrame != renderFrameCounter_) {
+    const sg_range dataRange{vertices, byteSize};
+    sg_update_buffer(it->second.vb, &dataRange);
+    it->second.lastUpdateFrame = renderFrameCounter_;
+    return;
+  }
+
   if (it->second.vb.id != SG_INVALID_ID) {
     if (ShouldDeferDestroy()) {
       sgState->deferredDestroyBuffers.push_back(it->second.vb);
@@ -2934,8 +3070,20 @@ void SokolRenderer3D::UpdateVertexBuffer(VertexBufferID vertexBufferID, float* v
   }
   sg_buffer_desc vbd{};
   vbd.type = SG_BUFFERTYPE_VERTEXBUFFER;
-  vbd.data = {vertices, verticesDataSize * sizeof(float)};
-  it->second.vb = sg_make_buffer(&vbd);
+  vbd.usage = SG_USAGE_DYNAMIC;
+  vbd.size = byteSize;
+  sg_buffer newVb = sg_make_buffer(&vbd);
+  if (newVb.id != SG_INVALID_ID && sg_query_buffer_state(newVb) == SG_RESOURCESTATE_VALID) {
+    const sg_range dataRange{vertices, byteSize};
+    sg_update_buffer(newVb, &dataRange);
+    it->second.isDynamic = true;
+    it->second.capacityBytes = byteSize;
+    it->second.lastUpdateFrame = renderFrameCounter_;
+  } else {
+    it->second.isDynamic = false;
+    it->second.capacityBytes = 0;
+  }
+  it->second.vb = newVb;
 }
 
 void SokolRenderer3D::SetVertexBufferSkinning(VertexBufferID vertexBufferID,
@@ -3012,6 +3160,91 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   if (it == sgState->textures.end() || w <= 0 || h <= 0 || !rgba) {
     return;
   }
+
+  bool usePrebuiltMips = (prebuiltMips && !prebuiltMips->empty());
+  if (!genMips && !usePrebuiltMips) {
+    const size_t byteSize = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    sg_image_data imgData{};
+    imgData.subimage[0][0] = {rgba, byteSize};
+
+    if (it->second.img.id != SG_INVALID_ID && it->second.isDynamic && it->second.width == w &&
+        it->second.height == h && it->second.lastUpdateFrame != renderFrameCounter_) {
+      sg_update_image(it->second.img, &imgData);
+      it->second.lastUpdateFrame = renderFrameCounter_;
+      return;
+    }
+
+    if (it->second.img.id != SG_INVALID_ID) {
+      if (ShouldDeferDestroy()) {
+        sgState->deferredDestroyImages.push_back(it->second.img);
+      } else {
+        sg_destroy_image(it->second.img);
+      }
+      it->second.img.id = SG_INVALID_ID;
+    }
+
+    sg_image_desc dynDesc{};
+    dynDesc.width = w;
+    dynDesc.height = h;
+    dynDesc.num_mipmaps = 1;
+    dynDesc.usage = SG_USAGE_DYNAMIC;
+    dynDesc.pixel_format = SG_PIXELFORMAT_RGBA8;
+    sg_image createdImg = sg_make_image(&dynDesc);
+    if (createdImg.id != SG_INVALID_ID &&
+        sg_query_image_state(createdImg) == SG_RESOURCESTATE_VALID) {
+      sg_update_image(createdImg, &imgData);
+      it->second.img = createdImg;
+      it->second.width = w;
+      it->second.height = h;
+      it->second.hasMipData = false;
+      it->second.isDynamic = true;
+      it->second.lastUpdateFrame = renderFrameCounter_;
+    } else {
+      if (createdImg.id != SG_INVALID_ID) {
+        sg_destroy_image(createdImg);
+      }
+      it->second.img.id = SG_INVALID_ID;
+      it->second.isDynamic = false;
+      it->second.hasMipData = false;
+    }
+    return;
+  }
+
+#ifdef __ANDROID__
+  std::vector<unsigned char> resizedRgba;
+  if (w > 512 || h > 512) {
+    resizedRgba.assign(rgba, rgba + static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+    while (w > 512 || h > 512) {
+      const int nw = std::max(1, w / 2);
+      const int nh = std::max(1, h / 2);
+      std::vector<unsigned char> next(static_cast<size_t>(nw) * static_cast<size_t>(nh) * 4u);
+      for (int y = 0; y < nh; ++y) {
+        const int y0 = std::min(h - 1, y * 2);
+        const int y1 = std::min(h - 1, y0 + 1);
+        for (int x = 0; x < nw; ++x) {
+          const int x0 = std::min(w - 1, x * 2);
+          const int x1 = std::min(w - 1, x0 + 1);
+          const unsigned char* p00 = resizedRgba.data() + (static_cast<size_t>(y0) * w + x0) * 4u;
+          const unsigned char* p10 = resizedRgba.data() + (static_cast<size_t>(y0) * w + x1) * 4u;
+          const unsigned char* p01 = resizedRgba.data() + (static_cast<size_t>(y1) * w + x0) * 4u;
+          const unsigned char* p11 = resizedRgba.data() + (static_cast<size_t>(y1) * w + x1) * 4u;
+          unsigned char* dst = next.data() + (static_cast<size_t>(y) * nw + x) * 4u;
+          for (int c = 0; c < 4; ++c) {
+            dst[c] = static_cast<unsigned char>(
+                (static_cast<unsigned>(p00[c]) + p10[c] + p01[c] + p11[c] + 2u) >> 2u);
+          }
+        }
+      }
+      resizedRgba = std::move(next);
+      w = nw;
+      h = nh;
+    }
+    rgba = resizedRgba.data();
+    usePrebuiltMips = false;
+    genMips = true;
+  }
+#endif
+
   if (it->second.img.id != SG_INVALID_ID) {
     if (ShouldDeferDestroy()) {
       sgState->deferredDestroyImages.push_back(it->second.img);
@@ -3024,6 +3257,7 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   sg_image_desc desc{};
   desc.width = w;
   desc.height = h;
+  desc.usage = SG_USAGE_IMMUTABLE;
   desc.pixel_format = SG_PIXELFORMAT_RGBA8;
   desc.data.subimage[0][0] = {rgba, static_cast<size_t>(w) * static_cast<size_t>(h) * 4u};
 
@@ -3038,7 +3272,7 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   }
 
   bool usedPrebuilt = false;
-  if (prebuiltMips && !prebuiltMips->empty()) {
+  if (usePrebuiltMips) {
     int expectedW = w;
     int expectedH = h;
     for (size_t i = 0; i < prebuiltMips->size() && mipLevels < SG_MAX_MIPMAPS; ++i) {
@@ -3086,6 +3320,7 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   it->second.img = createdImg;
   it->second.width = w;
   it->second.height = h;
+  it->second.isDynamic = false;
   it->second.hasMipData = (createdImg.id != SG_INVALID_ID && mipLevels > 1);
 }
 

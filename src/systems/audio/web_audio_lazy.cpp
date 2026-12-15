@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <unordered_set>
 
@@ -18,6 +19,49 @@ namespace {
 std::atomic<unsigned long> g_webAudioGen{0};
 std::mutex g_requestedMutex;
 std::unordered_set<std::string> g_requestedPaths;
+bool g_manifestLoaded = false;
+std::unordered_set<std::string> g_manifestPaths;
+
+std::string NormalizeRelPath(const std::string& raw) {
+  std::string out = raw;
+  for (char& c : out) {
+    if (c == '\\') {
+      c = '/';
+    }
+  }
+  while (!out.empty() && out.front() == '/') {
+    out.erase(out.begin());
+  }
+  return out;
+}
+
+void EnsureManifestLoadedLocked() {
+  if (g_manifestLoaded) {
+    return;
+  }
+  g_manifestLoaded = true;
+  const char* candidates[] = {"media/sounds/web_audio_manifest.txt",
+                              "data/media/sounds/web_audio_manifest.txt"};
+  for (const char* p : candidates) {
+    std::ifstream in(p);
+    if (!in.is_open()) {
+      continue;
+    }
+    std::string line;
+    while (std::getline(in, line)) {
+      while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) {
+        line.pop_back();
+      }
+      const std::string norm = NormalizeRelPath(line);
+      if (!norm.empty()) {
+        g_manifestPaths.insert(norm);
+      }
+    }
+    if (!g_manifestPaths.empty()) {
+      break;
+    }
+  }
+}
 }  // namespace
 
 #ifdef __EMSCRIPTEN__
@@ -33,18 +77,24 @@ void PrefetchWebAudioPaths(const std::vector<std::string>& relPaths) {
   std::vector<std::string> toFetch;
   {
     std::lock_guard<std::mutex> lock(g_requestedMutex);
+    EnsureManifestLoadedLocked();
     for (const auto& raw : relPaths) {
-      if (raw.empty())
+      const std::string norm = NormalizeRelPath(raw);
+      if (norm.empty())
         continue;
-      if (g_requestedPaths.count(raw))
-        continue;
-      std::error_code ec;
-      if (std::filesystem::exists(raw, ec)) {
-        g_requestedPaths.insert(raw);
+      if (!g_manifestPaths.empty() && g_manifestPaths.count(norm) == 0) {
+        g_requestedPaths.insert(norm);
         continue;
       }
-      g_requestedPaths.insert(raw);
-      toFetch.push_back(raw);
+      if (g_requestedPaths.count(norm))
+        continue;
+      std::error_code ec;
+      if (std::filesystem::exists(norm, ec)) {
+        g_requestedPaths.insert(norm);
+        continue;
+      }
+      g_requestedPaths.insert(norm);
+      toFetch.push_back(norm);
     }
   }
   for (const auto& rel : toFetch) {

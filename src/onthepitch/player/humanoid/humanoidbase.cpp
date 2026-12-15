@@ -1251,7 +1251,11 @@ void HumanoidBase::PreparePutBuffers(unsigned long snapshotTime_ms) {
       focusPos = focusPos * 0.5f + match->GetDesignatedPossessionPlayer()->GetPosition() * 0.5f;
     }
 
+#ifdef __ANDROID__
+    if ((spatialState.position - focusPos).GetLength() > 8.0f)
+#else
     if ((spatialState.position - focusPos).GetLength() > 14.0f)
+#endif
       buf_LowDetailMode = true;
   }
 }

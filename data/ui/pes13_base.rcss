@@ -69,7 +69,7 @@ body {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  padding: 20dp 28dp 0 28dp;
+  padding: 28dp 28dp 0 28dp;
   pointer-events: none;
 }
 
@@ -376,6 +376,33 @@ body {
 #sb-net-pill.warn {
   border-color: #ffc341cc;
   color: #ffc341;
+}
+
+#fps-pill {
+  display: none;
+  position: absolute;
+  top: 6dp;
+  left: 12dp;
+  padding: 2dp 9dp;
+  border-radius: 10dp;
+  background-color: #071222d8;
+  border-width: 1dp;
+  border-color: #5ff5a5b8;
+  font-size: 11dp;
+  color: #5ff5a5;
+  white-space: nowrap;
+  z-index: 95;
+  pointer-events: none;
+}
+
+#fps-pill.fps-mid {
+  border-color: #ffd230cc;
+  color: #ffd230;
+}
+
+#fps-pill.fps-low {
+  border-color: #ff6b6bcc;
+  color: #ff6b6b;
 }
 
 #telemetry-card {

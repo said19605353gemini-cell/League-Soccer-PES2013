@@ -56,8 +56,12 @@ protected:
 
 class GraphicsTaskCommand_EnqueueView : public Command {
 public:
-  GraphicsTaskCommand_EnqueueView(boost::intrusive_ptr<Camera> camera, int shadowSkipFrameCounter)
-      : Command("EnqueueView"), camera(camera), shadowSkipFrameCounter(shadowSkipFrameCounter){};
+  GraphicsTaskCommand_EnqueueView(boost::intrusive_ptr<Camera> camera, int shadowSkipFrameCounter,
+                                  bool skipShadowEnqueue = false)
+      : Command("EnqueueView"),
+        camera(camera),
+        shadowSkipFrameCounter(shadowSkipFrameCounter),
+        skipShadowEnqueue(skipShadowEnqueue){};
 
 protected:
   virtual bool Execute(void* caller = nullptr);
@@ -65,6 +69,7 @@ protected:
 
   boost::intrusive_ptr<Camera> camera;
   int shadowSkipFrameCounter;
+  bool skipShadowEnqueue;
 };
 
 class GraphicsTaskCommand_RenderImage2D : public Command {

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.8.12)'
+        description: 'Release tag to publish/update (e.g. v0.8.13)'
         required: true
-        default: 'v0.8.12'
+        default: 'v0.8.13'
 
 permissions:
   contents: write
@@ -67,7 +67,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.12','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.13','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
@@ -86,7 +86,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.12}"
+          tag="${tag:-v0.8.13}"
           mkdir -p dist
           cp android/app/build/outputs/apk/phone/release/app-phone-release.apk "dist/League-Soccer-PES2013-${tag}-android-${{ matrix.slug }}.apk"
 
@@ -123,7 +123,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.12','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.13','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -134,7 +134,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.12}"
+          tag="${tag:-v0.8.13}"
           mkdir -p dist web-pkg/audio
           cp -r web/* web-pkg/
           cp build-wasm/gameplayfootball.js build-wasm/gameplayfootball.wasm build-wasm/gameplayfootball.data web-pkg/

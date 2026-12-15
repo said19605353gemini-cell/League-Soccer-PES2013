@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -108,6 +109,7 @@ public:
                               const SDL_Rect& safeRect);
   bool ProcessSDLEventOnRenderThread(const SDL_Event& event);
   void PrepareFrameOnRenderThread(int drawableW, int drawableH);
+  void ReportRenderTimingOnRenderThread(double renderWorkMs);
   void RenderOnRenderThread(int drawableW, int drawableH);
   void UpdateAndRenderOnRenderThread(int drawableW, int drawableH);
   void FlushDeferredDestroysOnRenderThread();
@@ -123,6 +125,8 @@ public:
   void SetScoreboardState(const RmlScoreboardState& state);
   void SetScoreboardVisibility(bool visible);
   void SetTelemetryState(bool visible, const std::array<std::string, 6>& lines);
+  void SetFpsCounterVisible(bool visible);
+  bool IsFpsCounterVisible() const { return fpsVisibleAtomic_.load(); }
 
   void UpdateGameplayTouchState(bool visible, bool academyGkVisible, const TouchVisualSnapshot& snap,
                                 const std::array<std::string, 4>& labels,
@@ -153,6 +157,7 @@ private:
   std::atomic<bool> initialized_{false};
   std::atomic<bool> mainVisibleAtomic_{false};
   std::atomic<bool> scoreboardVisibleAtomic_{false};
+  std::atomic<bool> fpsVisibleAtomic_{false};
   std::atomic<bool> gameplayTouchVisibleAtomic_{false};
   std::atomic<bool> menuBarVisibleAtomic_{false};
 
@@ -182,6 +187,18 @@ private:
   bool scoreboardDirty_ = false;
   bool touchHudDirty_ = false;
   bool safeAreaDirty_ = false;
+  bool fpsVisible_ = false;
+
+  uint64_t fpsWindowStartMs_ = 0;
+  uint32_t fpsFrameCount_ = 0;
+  int displayedFps_ = 0;
+  double accumRenderWorkMs_ = 0.0;
+  int displayedCpuPct_ = 0;
+  int displayedGpuPct_ = 0;
+  int displayedRamMb_ = 0;
+  uint64_t prevCpuWallMs_ = 0;
+  uint64_t prevCpuProcUs_ = 0;
+  std::string lastPerfPillText_;
 
   std::string lastMainItemsSignature_;
 

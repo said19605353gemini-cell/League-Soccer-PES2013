@@ -238,6 +238,20 @@ def split_lazy_audio(media_dir: Path, lazy_root: Path) -> None:
                 shutil.move(str(p), str(gm_dst / p.name))
         shutil.rmtree(gm_src, ignore_errors=True)
 
+    # Write manifest of available lazy audio files into preloaded media/sounds so Web
+    # never issues XHR requests that 404 for absent player/club clips.
+    manifest_paths = sorted(
+        p.relative_to(lazy_root).as_posix()
+        for p in lazy_root.rglob("*")
+        if p.is_file()
+    )
+    sounds_dir.mkdir(parents=True, exist_ok=True)
+    (sounds_dir / "web_audio_manifest.txt").write_text(
+        "\n".join(manifest_paths) + ("\n" if manifest_paths else ""),
+        encoding="utf-8",
+    )
+    print(f"[stage_web_assets] Indexed {len(manifest_paths)} lazy audio files into web_audio_manifest.txt")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()

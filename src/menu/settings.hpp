@@ -251,6 +251,7 @@ protected:
   void OnCycleTextureFiltering();
   void OnCycleAnisotropy();
   void OnCycleFpsCap();
+  void OnToggleFpsCounter();
   void OnCycleMenuFpsCap();
   void OnCycleSsaoQuality();
   void OnCyclePcfQuality();
@@ -274,6 +275,7 @@ protected:
   Gui2Button* texFilterButton = nullptr;
   Gui2Button* anisotropyButton = nullptr;
   Gui2Button* fpsCapButton = nullptr;
+  Gui2Button* fpsCounterButton = nullptr;
   Gui2Button* menuFpsCapButton = nullptr;
   Gui2Button* ssaoQualityButton = nullptr;
   Gui2Button* pcfQualityButton = nullptr;

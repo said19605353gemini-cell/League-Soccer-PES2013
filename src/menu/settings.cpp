@@ -11,6 +11,9 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
+#ifdef __ANDROID__
+#include "systems/graphics/rendering/sokol_renderer3d.hpp"
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -26,6 +29,9 @@
 #include "pagefactory.hpp"
 #include "pes13_ui.hpp"
 #include "systems/graphics/rendering/r3d_messages.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 #include "utils/gui2/widgets/text.hpp"
 #include "utils/localization.hpp"
 
@@ -3129,6 +3135,11 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   fpsCapButton->sig_OnClick.connect([this](...) { OnCycleFpsCap(); });
   addOpt(fpsCapButton);
 
+  fpsCounterButton =
+      new Gui2Button(windowManager, "button_graphics_fpscounter", 0, 0, 30, 3, "");
+  fpsCounterButton->sig_OnClick.connect([this](...) { OnToggleFpsCounter(); });
+  addOpt(fpsCounterButton);
+
   texFilterButton =
       new Gui2Button(windowManager, "button_graphics_texfilter", 0, 0, 30, 3, "");
   texFilterButton->sig_OnClick.connect([this](...) { OnCycleTextureFiltering(); });
@@ -3268,6 +3279,12 @@ void GraphicsPage::RefreshFilterCaptions() {
   if (fpsCapButton && fpsCapButton->GetCaptionWidget())
     fpsCapButton->GetCaptionWidget()->SetCaption(TR("graphics_fps_cap") + ": " + fpsVal);
 
+  const bool fpsCounterOn = GetConfiguration()->GetBool("hud_fps_counter", true);
+  if (fpsCounterButton && fpsCounterButton->GetCaptionWidget()) {
+    fpsCounterButton->GetCaptionWidget()->SetCaption(
+        TR("hud_opt_fps_counter") + ": " + TR(fpsCounterOn ? "option_on" : "option_off"));
+  }
+
   const bool ssaoOn = GetConfiguration()->GetBool("graphics_ssao", true);
   const int ssaoSamples = GetConfiguration()->GetInt("graphics_ssao_samples", 12);
   std::string ssaoVal = TR("graphics_level_off");
@@ -3380,6 +3397,9 @@ void GraphicsPage::OnCycleResolution() {
   GetConfiguration()->SetInt("context_x", chosen.x);
   GetConfiguration()->SetInt("context_y", chosen.y);
   GetConfiguration()->SaveFile(GetConfigFilename());
+#ifdef __ANDROID__
+  ApplyAndroidSurfaceResolution(chosen.x, chosen.y);
+#endif
 #ifdef __EMSCRIPTEN__
   MAIN_THREAD_EM_ASM(
       {
@@ -3435,6 +3455,16 @@ void GraphicsPage::OnCycleFpsCap() {
   if (Scheduler* sched = GetScheduler()) {
     sched->SetTaskSequenceTime("graphics", nextFrameMs);
   }
+  RefreshFilterCaptions();
+}
+
+void GraphicsPage::OnToggleFpsCounter() {
+  const bool next = !GetConfiguration()->GetBool("hud_fps_counter", true);
+  GetConfiguration()->SetBool("hud_fps_counter", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+#ifdef GF_USE_RMLUI
+  RmlUiManager::GetInstance().SetFpsCounterVisible(next);
+#endif
   RefreshFilterCaptions();
 }
 
@@ -3726,6 +3756,9 @@ void GraphicsPage::SetResolution(int resIndex) {
   GetConfiguration()->SetInt("context_y", chosen.y);
   GetConfiguration()->SaveFile(GetConfigFilename());
 
+#ifdef __ANDROID__
+  ApplyAndroidSurfaceResolution(chosen.x, chosen.y);
+#endif
 #ifdef __EMSCRIPTEN__
   MAIN_THREAD_EM_ASM(
       {
@@ -4161,6 +4194,7 @@ void MatchScreenPage::RenderCanvas() {
   const bool nameOn = GetConfiguration()->GetBool("hud_player_name", true);
   const bool choreoOn = GetConfiguration()->GetBool("match_choreo_enabled", true);
   const bool coloredNetsOn = GetConfiguration()->GetBool("match_colored_nets", true);
+  const bool fpsCounterOn = GetConfiguration()->GetBool("hud_fps_counter", true);
 
   std::vector<pes13::SettingsRowItem> rows = {
       {TR("hud_opt_radar"), radarStr, TR("hud_tip_radar"), 0, 0, true, true},
@@ -4176,6 +4210,8 @@ void MatchScreenPage::RenderCanvas() {
        true, true},
       {TR("hud_opt_colored_nets"), TR(coloredNetsOn ? "option_on" : "option_off"),
        TR("hud_tip_colored_nets"), 0, 0, true, true},
+      {TR("hud_opt_fps_counter"), TR(fpsCounterOn ? "option_on" : "option_off"),
+       TR("hud_tip_fps_counter"), 0, 0, true, true},
   };
 
   pes13::DrawOnImage(canvas, [&](SDL_Surface* dst) {
@@ -4216,6 +4252,14 @@ void MatchScreenPage::AdjustRow(int row, int delta) {
       GetConfiguration()->SetBool("match_colored_nets",
                                   !GetConfiguration()->GetBool("match_colored_nets", true));
       break;
+    case 7: {
+      const bool next = !GetConfiguration()->GetBool("hud_fps_counter", true);
+      GetConfiguration()->SetBool("hud_fps_counter", next);
+#ifdef GF_USE_RMLUI
+      RmlUiManager::GetInstance().SetFpsCounterVisible(next);
+#endif
+      break;
+    }
     default:
       break;
   }
@@ -4276,7 +4320,7 @@ void MatchScreenPage::Process() {
 }
 
 void MatchScreenPage::ProcessWindowingEvent(WindowingEvent* event) {
-  constexpr int kRows = 7;
+  constexpr int kRows = 8;
   const Vector3 dir = event->GetDirection();
   if (fabs(dir.coords[1]) > 0.5f) {
     const int d = (dir.coords[1] > 0.0f) ? 1 : -1;
@@ -4305,7 +4349,7 @@ void MatchScreenPage::ProcessWindowingEvent(WindowingEvent* event) {
 }
 
 void MatchScreenPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  constexpr int kRows = 7;
+  constexpr int kRows = 8;
   if (event->GetKeyOnce(SDLK_UP)) {
     selectedRow = ((selectedRow - 1) % kRows + kRows) % kRows;
     windowManager->PlayHoverSound();

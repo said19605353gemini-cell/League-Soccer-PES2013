@@ -108,11 +108,13 @@ void GraphicsTask::GetPhase() {
         enqueueView;  // [cameras.size()]
     std::list<boost::intrusive_ptr<Camera>>::iterator cameraIter = cameras.begin();
     int i = 0;
+    const bool skipLegacyShadows = renderer3D && renderer3D->HandlesShadowMapsDirectly();
     // enqueue all camera views
     while (cameraIter != cameras.end()) {
       if ((*cameraIter)->IsEnabled()) {
         enqueueView.push_back(boost::intrusive_ptr<GraphicsTaskCommand_EnqueueView>(
-            new GraphicsTaskCommand_EnqueueView((*cameraIter), shadowSkipFrameCounter)));
+            new GraphicsTaskCommand_EnqueueView((*cameraIter), shadowSkipFrameCounter,
+                                              skipLegacyShadows)));
         taskManager->EnqueueWork(enqueueView.back(), false);
       }
 
@@ -134,8 +136,10 @@ void GraphicsTask::ProcessPhase() {
   TaskManager* taskManager = TaskManager::GetInstancePtr();
   Renderer3D* renderer3D = graphicsSystem->GetRenderer3D();
 
+  const bool skipLegacyShadows = renderer3D && renderer3D->HandlesShadowMapsDirectly();
+
   // poke lights
-  if (shadowSkipFrameCounter == 0) {
+  if (!skipLegacyShadows && shadowSkipFrameCounter == 0) {
     boost::intrusive_ptr<GraphicsTaskCommand_RenderShadowMaps> renderShadowMaps(
         new GraphicsTaskCommand_RenderShadowMaps());
     taskManager->EnqueueWork(renderShadowMaps, true);
@@ -289,7 +293,7 @@ bool GraphicsTaskCommand_EnqueueView::Execute(void* caller) {
 
     // prepare shadow maps
 
-    if (shadowSkipFrameCounter == 0) {
+    if (!skipShadowEnqueue && shadowSkipFrameCounter == 0) {
       std::deque<boost::intrusive_ptr<Light>>::iterator lightIter = visibleLights.begin();
       while (lightIter != visibleLights.end()) {
         if ((*lightIter)->IsEnabled()) {

@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="brand">
       <span>LEAGUE-SOCCER</span>
-      <span class="badge">PES 2013 • v0.8.12 WASM</span>
+      <span class="badge">PES 2013 • v0.8.13 WASM</span>
     </div>
 
     <div id="crossBadge" class="cross-pill">
@@ -42,6 +42,9 @@
           <div id="progressFill" class="progress-fill"></div>
         </div>
         <div id="statusText" class="status-text">Cross-Origin ortam hazirlaniyor...</div>
+        <div id="coiReloadWrap" style="display:none;margin-bottom:12px;">
+          <button id="btnCoiReload" class="btn btn-gold" type="button">Sayfayi Yenile (Normal Ac)</button>
+        </div>
 
         <div class="controls-grid">
           <div><kbd>Yon Tuslari</kbd> Hareket / Nişan</div>
@@ -240,12 +243,7 @@
           try {
             const testCanvas = document.createElement("canvas");
             const testGl = window.WebGL2RenderingContext && testCanvas.getContext("webgl2");
-            if (testGl) {
-              const loseExt = testGl.getExtension("WEBGL_lose_context");
-              if (loseExt) loseExt.loseContext();
-              return true;
-            }
-            return false;
+            return !!testGl;
           } catch (_) {
             return false;
           }
@@ -258,8 +256,17 @@
           await window.__GF_COI_READY;
         }
         if (!window.crossOriginIsolated) {
-          crossBadge.textContent = "COOP/COEP bekleniyor (tarayicida SharedArrayBuffer kontrol ediliyor)";
-          statusText.textContent = "Multi-thread WASM baslatiliyor...";
+          crossBadge.textContent = "COOP/COEP gerekli — normal yenileme bekleniyor";
+          statusText.textContent = "SharedArrayBuffer icin sayfanin bir kez normal yenilenmesi gerekiyor (Ctrl+F5 yerine asagidaki butona tiklayin).";
+          const wrap = document.getElementById("coiReloadWrap");
+          const btnReload = document.getElementById("btnCoiReload");
+          if (wrap) wrap.style.display = "block";
+          if (btnReload) {
+            btnReload.onclick = () => {
+              window.location.href = window.location.href;
+            };
+          }
+          return;
         }
         const script = document.createElement("script");
         script.src = "./gameplayfootball.js";

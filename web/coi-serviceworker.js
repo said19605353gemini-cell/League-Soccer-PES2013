@@ -33,8 +33,13 @@ if (typeof window === "undefined") {
   });
 } else {
   (async function registerCoi() {
-    if (window.crossOriginIsolated || !("serviceWorker" in navigator)) {
-      window.__GF_COI_READY = Promise.resolve(window.crossOriginIsolated);
+    if (window.crossOriginIsolated) {
+      try { sessionStorage.removeItem("gf_coi_reloaded_ts"); } catch (_) {}
+      window.__GF_COI_READY = Promise.resolve(true);
+      return;
+    }
+    if (!("serviceWorker" in navigator)) {
+      window.__GF_COI_READY = Promise.resolve(false);
       return;
     }
 
@@ -45,9 +50,15 @@ if (typeof window === "undefined") {
         });
 
         const tryReloadOnce = () => {
-          if (!window.crossOriginIsolated && !sessionStorage.getItem("gf_coi_reloaded")) {
-            sessionStorage.setItem("gf_coi_reloaded", "1");
-            window.location.reload();
+          if (window.crossOriginIsolated) return false;
+          const now = Date.now();
+          let lastTs = 0;
+          try {
+            lastTs = parseInt(sessionStorage.getItem("gf_coi_reloaded_ts") || "0", 10) || 0;
+          } catch (_) {}
+          if (now - lastTs > 10000) {
+            try { sessionStorage.setItem("gf_coi_reloaded_ts", String(now)); } catch (_) {}
+            window.location.replace(window.location.href);
             return true;
           }
           return false;
@@ -67,7 +78,9 @@ if (typeof window === "undefined") {
             }
           });
         }
-        setTimeout(() => resolve(window.crossOriginIsolated), 2500);
+        setTimeout(() => {
+          if (!tryReloadOnce()) resolve(window.crossOriginIsolated);
+        }, 2000);
       } catch (e) {
         console.warn("[coi] ServiceWorker registration failed:", e);
         resolve(false);

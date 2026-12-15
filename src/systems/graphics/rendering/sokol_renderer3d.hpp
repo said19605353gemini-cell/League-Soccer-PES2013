@@ -1,6 +1,7 @@
 #ifndef _HPP_GRAPHICS3D_SOKOL
 #define _HPP_GRAPHICS3D_SOKOL
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -10,6 +11,10 @@
 #include "interface_renderer3d.hpp"
 
 namespace blunted {
+
+#ifdef __ANDROID__
+void ApplyAndroidSurfaceResolution(int width, int height);
+#endif
 
 struct ViewBuffer;
 struct SokolBackendState;
@@ -197,6 +202,7 @@ private:
   int nextTextureId = 1;
   int nextVertexBufferId = 1;
   int nextFrameBufferId = 1;
+  uint64_t renderFrameCounter_ = 1;
   int nextRenderBufferId = 1;
   int boundTextureId = 0;
   int crowdVertexCount = 0;
