@@ -38,6 +38,7 @@ public:
   virtual void OnLoseFocus();
 
   void SetValue(float newValue);
+  void SetValueFromPointer(float normalized);
   float GetValue() { return quantizedValue; }
   void SetCaption(const std::string& newCaption) {
     caption = newCaption;

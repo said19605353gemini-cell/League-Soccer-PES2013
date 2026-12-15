@@ -65,6 +65,7 @@ public:
 
   virtual void ProcessWindowingEvent(WindowingEvent* event);
   virtual void ProcessKeyboardEvent(KeyboardEvent* event);
+  virtual bool IsTapToActivate() const override { return true; }
 };
 
 class OutroPage : public Gui2Page {
@@ -74,6 +75,7 @@ public:
 
   virtual void ProcessWindowingEvent(WindowingEvent* event);
   virtual void ProcessKeyboardEvent(KeyboardEvent* event);
+  virtual bool IsTapToActivate() const override { return true; }
 };
 
 class MainMenuPage : public Gui2Page {

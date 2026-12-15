@@ -690,8 +690,9 @@ static int RunGameMain(int argc, const char** argv) {
     config->SetBool("graphics_bloom", false);
     config->SetInt("graphics_bloom_quality", 0);
     config->SetInt("graphics_anisotropy", 4);
+    config->SetInt("graphics_target_fps", 60);
     config->SetInt("graphics3d_frametime_ms", 16);
-    config->SetInt("graphics_menu_fps_cap", 30);
+    config->SetInt("graphics_menu_fps_cap", 0);
     config->SetBool("android_defaults_applied", true);
     config->SaveFile(configFile.c_str());
   }

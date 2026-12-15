@@ -343,8 +343,12 @@ void MenuTask::InitMenuTouchBar() {
 }
 
 void MenuTask::UpdateMenuTouchBarVisibility(bool isLivePlaying) {
+  bool onRmlMainMenu = false;
+#ifdef GF_USE_RMLUI
+  onRmlMainMenu = RmlUiManager::GetInstance().IsMainMenuVisible();
+#endif
   const bool wantBar =
-      !isLivePlaying && GetConfiguration() &&
+      !isLivePlaying && !onRmlMainMenu && GetConfiguration() &&
       UserEventManager::GetInstance().ShouldShowTouchControls(*GetConfiguration());
   UserEventManager::GetInstance().SetTouchMenuBarActive(wantBar);
   if (wantBar == menuTouchVisible) {

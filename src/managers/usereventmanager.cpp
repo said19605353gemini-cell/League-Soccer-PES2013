@@ -24,6 +24,9 @@
 
 #include "base/properties.hpp"
 #include "environmentmanager.hpp"
+#ifdef GF_USE_RMLUI
+#include "systems/graphics/ui/rml_ui_manager.hpp"
+#endif
 
 extern void AddGamepad(int deviceIndex, int gamepadID);
 extern void RemoveGamepad(int gamepadID);
@@ -252,12 +255,16 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       break;
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
+      if (event.button.which == SDL_TOUCH_MOUSEID)
+        break;
       mousePressedMutex.lock();
       if (event.button.button >= 0 && event.button.button < 32)
         mousePressed[event.button.button] = true;
       mousePressedMutex.unlock();
       break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
+      if (event.button.which == SDL_TOUCH_MOUSEID)
+        break;
       mousePressedMutex.lock();
       if (event.button.button >= 0 && event.button.button < 32)
         mousePressed[event.button.button] = false;
@@ -804,6 +811,15 @@ void UserEventManager::InjectVirtualKeyTap(SDL_Keycode key) {
   pendingKeyDowns.push_back(key);
 }
 
+bool UserEventManager::PeekMenuTouchTap(float& outNormX, float& outNormY) const {
+  std::lock_guard<std::mutex> lock(touchMutex);
+  if (!pendingMenuTap)
+    return false;
+  outNormX = pendingMenuTapX;
+  outNormY = pendingMenuTapY;
+  return true;
+}
+
 bool UserEventManager::ConsumeMenuTouchTap(float& outNormX, float& outNormY) {
   std::lock_guard<std::mutex> lock(touchMutex);
   if (!pendingMenuTap)
@@ -878,7 +894,11 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
 
   if (!touchGameplayActive.load()) {
     if (event.type == SDL_EVENT_FINGER_DOWN) {
-      if (touchMenuBarActive.load() && fy >= 0.89f) {
+      bool rmlBarHandlesZones = false;
+#ifdef GF_USE_RMLUI
+      rmlBarHandlesZones = RmlUiManager::GetInstance().IsMenuTouchBarVisible();
+#endif
+      if (!rmlBarHandlesZones && touchMenuBarActive.load() && fy >= 0.89f) {
         struct MenuTouchZone {
           float x0, x1;
           SDL_Keycode key;

@@ -101,6 +101,8 @@ public:
   void FlushDeferredDestroysOnRenderThread();
 
   bool HasVisibleDocuments() const;
+  bool IsMainMenuVisible() const { return mainVisibleAtomic_.load(); }
+  bool IsMenuTouchBarVisible() const { return menuBarVisibleAtomic_.load(); }
 
   // Thread-safe state updates (called from MenuTask / GamePage / Match threads)
   void SetMainMenuState(const RmlMainMenuState& state);

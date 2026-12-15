@@ -113,6 +113,7 @@ public:
   void RequestTextInput(bool enable);
   bool ConsumeTextInputRequest(bool& outEnable);
   void InjectVirtualKeyTap(SDL_Keycode key);
+  bool PeekMenuTouchTap(float& outNormX, float& outNormY) const;
   bool ConsumeMenuTouchTap(float& outNormX, float& outNormY);
   void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
   TouchControlLayout GetTouchControlLayout() const;

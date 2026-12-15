@@ -2249,10 +2249,10 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   int drawableW = width;
   int drawableH = height;
   SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
-  context_width = std::max(1, drawableW);
-  context_height = std::max(1, drawableH);
-  drawable_width = context_width;
-  drawable_height = context_height;
+  context_width = std::max(1, width);
+  context_height = std::max(1, height);
+  drawable_width = std::max(1, drawableW);
+  drawable_height = std::max(1, drawableH);
 
   d3d11State = new SokolD3D11State();
   DXGI_SWAP_CHAIN_DESC scd{};
@@ -2329,10 +2329,10 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   int drawableW = width;
   int drawableH = height;
   SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
-  context_width = std::max(1, drawableW);
-  context_height = std::max(1, drawableH);
-  drawable_width = context_width;
-  drawable_height = context_height;
+  context_width = std::max(1, width);
+  context_height = std::max(1, height);
+  drawable_width = std::max(1, drawableW);
+  drawable_height = std::max(1, drawableH);
 
   sg_desc sgDesc{};
   sgDesc.buffer_pool_size = 4096;
@@ -2546,10 +2546,10 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   drawable_width = std::max(1, drawableW);
   drawable_height = std::max(1, drawableH);
 #else
-  context_width = std::max(1, drawableW);
-  context_height = std::max(1, drawableH);
-  drawable_width = context_width;
-  drawable_height = context_height;
+  context_width = std::max(1, width);
+  context_height = std::max(1, height);
+  drawable_width = std::max(1, drawableW);
+  drawable_height = std::max(1, drawableH);
 #endif
 
 #ifndef __EMSCRIPTEN__
@@ -2585,7 +2585,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   largestSupportedAnisotropy = 16.0f;
 #endif
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(__linux__)
-  if (sg_query_backend() == SG_BACKEND_GLCORE || sg_query_backend() == SG_BACKEND_GLES3) {
+  if (sg_query_backend() == SG_BACKEND_GLCORE33 || sg_query_backend() == SG_BACKEND_GLES3) {
     GLfloat maxAnisoGl = 0.0f;
 #ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF

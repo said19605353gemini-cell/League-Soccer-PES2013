@@ -197,8 +197,8 @@ private:
   int crowdVertexCount = 0;
   int crowdInstanceCount = 0;
   bool framePassOpen = false;
-  bool emscriptenQuit_ = false;
 #ifdef __EMSCRIPTEN__
+  bool emscriptenQuit_ = false;
   std::vector<std::pair<int, ViewBuffer>> deferredViews_;
   std::vector<Overlay2DQueueEntry> deferredOverlay2D_;
   bool emscriptenHasPresentedFirstFrame_ = false;

@@ -283,9 +283,10 @@ protected:
   Gui2Button* timeOfDayButton = nullptr;
   Gui2Button* weatherButton = nullptr;
 
-  Gui2Frame* bg;
-  Gui2Caption *restartCaption1, *restartCaption2, *restartCaption3;
-  Gui2CaptureKey* captureKey;
+  Gui2Frame* bg = nullptr;
+  Gui2Caption *restartCaption1 = nullptr, *restartCaption2 = nullptr, *restartCaption3 = nullptr;
+  Gui2CaptureKey* captureKey = nullptr;
+  Gui2Button* restartOkButton = nullptr;
 
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;

@@ -28,6 +28,7 @@ public:
 
   virtual void SetToggleable(bool toggleable) { this->toggleable = toggleable; }
   virtual bool IsToggled() { return this->toggled; }
+  virtual bool IsActive() const { return this->active; }
   virtual void SetToggled(bool onOff) {
     this->toggled = onOff;
     Redraw();

@@ -241,11 +241,6 @@ body {
   margin-bottom: 5dp;
 }
 
-.menu-tile.active .tile-icon {
-  width: 54dp;
-  height: 54dp;
-}
-
 .tile-label {
   font-size: 13dp;
   color: #d8e8fadc;

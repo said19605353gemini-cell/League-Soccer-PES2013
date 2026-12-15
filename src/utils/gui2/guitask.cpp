@@ -11,10 +11,50 @@
 
 #include "guitask.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include "managers/environmentmanager.hpp"
 #include "managers/usereventmanager.hpp"
+#include "widgets/button.hpp"
+#include "widgets/editline.hpp"
+#include "widgets/slider.hpp"
 
 namespace blunted {
+
+namespace {
+
+void FindInteractiveWidgetAt(Gui2View* view, float px, float py, Gui2View*& bestView, int& bestZ) {
+  if (!view || !view->IsVisible()) {
+    return;
+  }
+
+  const auto* btn = dynamic_cast<const Gui2Button*>(view);
+  const auto* slider = dynamic_cast<const Gui2Slider*>(view);
+  const auto* edit = dynamic_cast<const Gui2EditLine*>(view);
+  if ((btn && btn->IsActive()) || slider || edit) {
+    float vx = 0.0f;
+    float vy = 0.0f;
+    float vw = 0.0f;
+    float vh = 0.0f;
+    view->GetDerivedPosition(vx, vy);
+    view->GetSize(vw, vh);
+    constexpr float kPad = 0.4f;
+    if (px >= vx - kPad && px <= vx + vw + kPad && py >= vy - kPad && py <= vy + vh + kPad) {
+      const int z = view->GetZPriority();
+      if (!bestView || z >= bestZ) {
+        bestView = view;
+        bestZ = z;
+      }
+    }
+  }
+
+  for (Gui2View* child : view->GetChildren()) {
+    FindInteractiveWidgetAt(child, px, py, bestView, bestZ);
+  }
+}
+
+}  // namespace
 
 Gui2Task::Gui2Task(std::shared_ptr<Scene2D> scene2D, float aspectRatio, float margin)
     : scene2D(scene2D) {
@@ -204,6 +244,52 @@ void Gui2Task::ProcessEvents() {
       windowManager->GetFocus()->ProcessEvent(event);
   }
   delete event;
+
+  // Direct touch tap routing for standard Gui2 widgets (Buttons, Sliders, EditLines, IntroPage)
+  float tapNormX = 0.0f;
+  float tapNormY = 0.0f;
+  if (UserEventManager::GetInstance().PeekMenuTouchTap(tapNormX, tapNormY)) {
+    int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
+    windowManager->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
+    const int logicalW = 2 * x0 + w0;
+    const int logicalH = 2 * y0 + h0;
+    if (w0 > 0 && h0 > 0 && logicalW > 0 && logicalH > 0) {
+      const float px =
+          (tapNormX * static_cast<float>(logicalW) - static_cast<float>(x0)) * 100.0f /
+          static_cast<float>(w0);
+      const float py =
+          (tapNormY * static_cast<float>(logicalH) - static_cast<float>(y0)) * 100.0f /
+          static_cast<float>(h0);
+
+      Gui2View* hitView = nullptr;
+      int hitZ = -1000000;
+      FindInteractiveWidgetAt(windowManager->GetRoot(), px, py, hitView, hitZ);
+      if (hitView != nullptr) {
+        UserEventManager::GetInstance().ConsumeMenuTouchTap(tapNormX, tapNormY);
+        if (auto* btn = dynamic_cast<Gui2Button*>(hitView)) {
+          windowManager->SetFocus(btn);
+          currentFocus = btn;
+          wEvent->SetActivate();
+          needsWindowingEvent = true;
+        } else if (auto* slider = dynamic_cast<Gui2Slider*>(hitView)) {
+          windowManager->SetFocus(slider);
+          currentFocus = slider;
+          float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
+          slider->GetDerivedPosition(sx, sy);
+          slider->GetSize(sw, sh);
+          const float norm = std::clamp((px - sx) / std::max(0.01f, sw), 0.0f, 1.0f);
+          slider->SetValueFromPointer(norm);
+        } else if (auto* edit = dynamic_cast<Gui2EditLine*>(hitView)) {
+          windowManager->SetFocus(edit);
+          currentFocus = edit;
+        }
+      } else if (currentFocus && currentFocus->IsTapToActivate()) {
+        UserEventManager::GetInstance().ConsumeMenuTouchTap(tapNormX, tapNormY);
+        wEvent->SetActivate();
+        needsWindowingEvent = true;
+      }
+    }
+  }
 
   // joystick events
 

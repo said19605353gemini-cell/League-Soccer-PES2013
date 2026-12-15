@@ -350,6 +350,17 @@ void Gui2Slider::SetValue(float newValue) {
   Redraw();
 }
 
+void Gui2Slider::SetValueFromPointer(float normalized) {
+  const float prevQuantized = quantizedValue;
+  SetValue(normalized);
+  if (std::fabs(quantizedValue - prevQuantized) > 0.0001f) {
+    if (windowManager) {
+      windowManager->PlayClickSound();
+    }
+    sig_OnChange(this);
+  }
+}
+
 int Gui2Slider::AddHelperValue(const Vector3& color, const std::string& description,
                                float initialValue) {
   Gui2Slider_HelperValue helper;

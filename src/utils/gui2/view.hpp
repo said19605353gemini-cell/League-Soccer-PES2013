@@ -74,6 +74,7 @@ public:
   }
   virtual bool IsSelectable() { return isSelectable; }
   virtual bool IsOverlay() { return isOverlay; }
+  virtual bool IsTapToActivate() const { return false; }
 
   virtual void Show();
   virtual void ShowAllChildren();

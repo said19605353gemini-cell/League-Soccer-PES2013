@@ -11,6 +11,9 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "../main.hpp"
 #include "framework/scheduler.hpp"
@@ -2845,23 +2848,18 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   title->Show();
 
 #if defined(__ANDROID__)
-  const std::string hintText = TR("graphics_hint_android");
+  std::string hintText = TR("graphics_hint_android");
 #elif defined(__APPLE__) && TARGET_OS_IOS
-  const std::string hintText = TR("graphics_hint_ios");
+  std::string hintText = TR("graphics_hint_ios");
 #elif defined(__EMSCRIPTEN__)
-  const std::string hintText = TR("graphics_hint_web");
+  std::string hintText = TR("graphics_hint_web");
 #elif defined(__APPLE__)
-  const std::string hintText = TR("graphics_hint_macos");
+  std::string hintText = TR("graphics_hint_macos");
 #elif defined(_WIN32)
-  const std::string hintText = TR("graphics_hint_windows");
+  std::string hintText = TR("graphics_hint_windows");
 #else
-  const std::string hintText = TR("graphics_hint_linux");
+  std::string hintText = TR("graphics_hint_linux");
 #endif
-  Gui2Caption* hint = new Gui2Caption(windowManager, "caption_settings_graphics_hint", 2, 6, 66,
-                                      2.5f, hintText);
-  hint->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
-  frame->AddView(hint);
-  hint->Show();
 
   int ctxW = 1280;
   int ctxH = 720;
@@ -2870,11 +2868,73 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
   SDL_DisplayID display = SDL_GetPrimaryDisplay();
   const SDL_DisplayMode* desktopMode = display ? SDL_GetDesktopDisplayMode(display) : nullptr;
-  const int nativeW = (desktopMode && desktopMode->w > 0) ? desktopMode->w : std::max(640, ctxW);
-  const int nativeH = (desktopMode && desktopMode->h > 0) ? desktopMode->h : std::max(360, ctxH);
+  int nativeW = (desktopMode && desktopMode->w > 0) ? desktopMode->w : std::max(640, ctxW);
+  int nativeH = (desktopMode && desktopMode->h > 0) ? desktopMode->h : std::max(360, ctxH);
   const int nativeBpp = (desktopMode && SDL_BITSPERPIXEL(desktopMode->format) > 0)
                             ? static_cast<int>(SDL_BITSPERPIXEL(desktopMode->format))
                             : std::max(16, ctxBpp);
+
+#if defined(__EMSCRIPTEN__)
+  const int webScreenW = MAIN_THREAD_EM_ASM_INT({
+    var dpr = window.devicePixelRatio || 1;
+    var sw = Math.round((window.screen && window.screen.width ? window.screen.width : 0) * dpr);
+    var sh = Math.round((window.screen && window.screen.height ? window.screen.height : 0) * dpr);
+    return Math.max(sw, sh);
+  });
+  const int webScreenH = MAIN_THREAD_EM_ASM_INT({
+    var dpr = window.devicePixelRatio || 1;
+    var sw = Math.round((window.screen && window.screen.width ? window.screen.width : 0) * dpr);
+    var sh = Math.round((window.screen && window.screen.height ? window.screen.height : 0) * dpr);
+    return Math.min(sw, sh);
+  });
+  const int webViewW = MAIN_THREAD_EM_ASM_INT({
+    var dpr = window.devicePixelRatio || 1;
+    return Math.round((window.innerWidth || 0) * dpr);
+  });
+  const int webViewH = MAIN_THREAD_EM_ASM_INT({
+    var dpr = window.devicePixelRatio || 1;
+    return Math.round((window.innerHeight || 0) * dpr);
+  });
+  if (webScreenW >= 640 && webScreenH >= 360) {
+    nativeW = webScreenW;
+    nativeH = webScreenH;
+  } else if (webViewW >= 640 && webViewH >= 360) {
+    nativeW = std::max(webViewW, webViewH);
+    nativeH = std::min(webViewW, webViewH);
+  }
+  if (nativeW < nativeH) {
+    std::swap(nativeW, nativeH);
+  }
+#elif defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  {
+    int winCount = 0;
+    if (SDL_Window** wins = SDL_GetWindows(&winCount)) {
+      if (winCount > 0 && wins[0]) {
+        int pxW = 0;
+        int pxH = 0;
+        if (SDL_GetWindowSizeInPixels(wins[0], &pxW, &pxH) && pxW > 0 && pxH > 0) {
+          const int landW = std::max(pxW, pxH);
+          const int landH = std::min(pxW, pxH);
+          if (landW >= nativeW && landH >= 360) {
+            nativeW = landW;
+            nativeH = landH;
+          }
+        }
+      }
+      SDL_free(wins);
+    }
+    if (nativeW < nativeH) {
+      std::swap(nativeW, nativeH);
+    }
+  }
+#endif
+
+  hintText += " [" + int_to_str(nativeW) + "x" + int_to_str(nativeH) + "]";
+  Gui2Caption* hint = new Gui2Caption(windowManager, "caption_settings_graphics_hint", 2, 6, 66,
+                                      2.5f, hintText);
+  hint->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Toggled));
+  frame->AddView(hint);
+  hint->Show();
 
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   struct ScalePreset {
@@ -2915,14 +2975,20 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     int h;
     const char* tagKey;
   };
-  const WebPreset webPresets[4] = {
+  const WebPreset webPresets[8] = {
+      {3840, 2160, ""},
+      {2560, 1440, ""},
+      {2560, 1080, ""},
       {1920, 1080, ""},
       {1600, 900, ""},
+      {1366, 768, ""},
       {1280, 720, "graphics_web_recommended"},
       {960, 540, "graphics_web_fast"},
   };
+  const int webMaxW = std::max(nativeW, 1920) + 64;
+  const int webMaxH = std::max(nativeH, 1080) + 64;
   for (const auto& wp : webPresets) {
-    if (wp.w > nativeW + 64 || wp.h > nativeH + 64) {
+    if (wp.w > webMaxW || wp.h > webMaxH) {
       continue;
     }
     Resolution res;
@@ -2938,14 +3004,14 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       resolutions.push_back(res);
     }
   }
-  if (resolutions.empty()) {
-    Resolution fallback;
-    fallback.x = 1280;
-    fallback.y = 720;
-    fallback.bpp = nativeBpp;
-    fallback.fullscreen = false;
-    fallback.label = "1280 x 720 (" + TR("graphics_web_recommended") + ")";
-    resolutions.push_back(fallback);
+  if (!CheckDuplicate(resolutions, nativeW, nativeH)) {
+    Resolution devRes;
+    devRes.x = nativeW;
+    devRes.y = nativeH;
+    devRes.bpp = nativeBpp;
+    devRes.fullscreen = false;
+    devRes.label = int_to_str(devRes.x) + " x " + int_to_str(devRes.y);
+    resolutions.insert(resolutions.begin(), devRes);
   }
   Resolution fsRes;
   fsRes.x = nativeW;
@@ -2982,6 +3048,15 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     nativeRes.fullscreen = false;
     resolutions.push_back(nativeRes);
   }
+  if (ctxW >= 800 && ctxH >= 480 && ctxW <= nativeW && ctxH <= nativeH &&
+      !CheckDuplicate(resolutions, ctxW, ctxH)) {
+    Resolution curRes;
+    curRes.x = ctxW;
+    curRes.y = ctxH;
+    curRes.bpp = ctxBpp;
+    curRes.fullscreen = false;
+    resolutions.push_back(curRes);
+  }
 
   std::sort(resolutions.begin(), resolutions.end(), [](const Resolution& a, const Resolution& b) {
     const long areaA = static_cast<long>(a.x) * static_cast<long>(a.y);
@@ -2990,8 +3065,8 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       return areaA > areaB;
     return a.x > b.x;
   });
-  if (resolutions.size() > 8) {
-    resolutions.resize(8);
+  if (resolutions.size() > 10) {
+    resolutions.resize(10);
   }
 
   if (resolutions.empty()) {
@@ -3050,10 +3125,12 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   anisotropyButton->sig_OnClick.connect([this](...) { OnCycleAnisotropy(); });
   addOpt(anisotropyButton);
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !(defined(__APPLE__) && TARGET_OS_IOS)
   ssaoQualityButton =
       new Gui2Button(windowManager, "button_graphics_ssao", 0, 0, 30, 3, "");
   ssaoQualityButton->sig_OnClick.connect([this](...) { OnCycleSsaoQuality(); });
   addOpt(ssaoQualityButton);
+#endif
 
   pcfQualityButton =
       new Gui2Button(windowManager, "button_graphics_pcf", 0, 0, 30, 3, "");
@@ -3065,10 +3142,12 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   bloomQualityButton->sig_OnClick.connect([this](...) { OnCycleBloomQuality(); });
   addOpt(bloomQualityButton);
 
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS)
   fxaaButton =
       new Gui2Button(windowManager, "button_graphics_fxaa", 0, 0, 30, 3, "");
   fxaaButton->sig_OnClick.connect([this](...) { OnToggleFxaa(); });
   addOpt(fxaaButton);
+#endif
 
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !(defined(__APPLE__) && TARGET_OS_IOS)
   vsyncButton =
@@ -3555,6 +3634,9 @@ void GraphicsPage::OnCycleAnisotropy() {
   if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
     maxSupported = GetGraphicsSystem()->GetRenderer3D()->GetMaxSupportedAnisotropy();
   }
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  maxSupported = std::min(maxSupported, 8.0f);
+#endif
   static const int kLevels[] = {1, 2, 4, 8, 16};
   int validCount = 0;
   for (int i = 0; i < 5; ++i) {
@@ -3602,12 +3684,32 @@ void GraphicsPage::Process() {
 }
 
 void GraphicsPage::SetResolution(int resIndex) {
-  GetConfiguration()->SetBool("context_fullscreen", resolutions.at(resIndex).fullscreen);
-  GetConfiguration()->SetInt("context_x", resolutions.at(resIndex).x);
-  GetConfiguration()->SetInt("context_y", resolutions.at(resIndex).y);
+  const Resolution chosen = resolutions.at(resIndex);
+  GetConfiguration()->SetBool("context_fullscreen", chosen.fullscreen);
+  GetConfiguration()->SetInt("context_x", chosen.x);
+  GetConfiguration()->SetInt("context_y", chosen.y);
   GetConfiguration()->SaveFile(GetConfigFilename());
 
-  bg = new Gui2Frame(windowManager, "image_setresolution_bg", 0, 0, 100, 13, true);
+#ifdef __EMSCRIPTEN__
+  MAIN_THREAD_EM_ASM(
+      {
+        var c = document.getElementById('canvas');
+        if (c) {
+          c.width = $0;
+          c.height = $1;
+        }
+        if ($2 && c && !document.fullscreenElement) {
+          var req = c.requestFullscreen || c.webkitRequestFullscreen || c.mozRequestFullScreen;
+          if (req) Promise.resolve(req.call(c)).catch(function() {});
+        } else if (!$2 && document.fullscreenElement) {
+          var ex = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
+          if (ex) Promise.resolve(ex.call(document)).catch(function() {});
+        }
+      },
+      chosen.x, chosen.y, chosen.fullscreen ? 1 : 0);
+#endif
+
+  bg = new Gui2Frame(windowManager, "image_setresolution_bg", 0, 0, 100, 18, true);
 
   restartCaption1 =
       new Gui2Caption(windowManager, "caption_settings_resolution_info1", 0, 0, 100, 3,
@@ -3616,15 +3718,19 @@ void GraphicsPage::SetResolution(int resIndex) {
                                     3, TR("graphics_restart_fallback1"));
   restartCaption3 = new Gui2Caption(windowManager, "caption_settings_resolution_info3", 0, 0, 100,
                                     3, TR("graphics_restart_fallback2"));
-  restartCaption1->SetPosition(50 - restartCaption1->GetTextWidthPercent() * 0.5, 44);
-  restartCaption2->SetPosition(50 - restartCaption2->GetTextWidthPercent() * 0.5, 48);
-  restartCaption3->SetPosition(50 - restartCaption3->GetTextWidthPercent() * 0.5, 52);
+  restartCaption1->SetPosition(50 - restartCaption1->GetTextWidthPercent() * 0.5, 41);
+  restartCaption2->SetPosition(50 - restartCaption2->GetTextWidthPercent() * 0.5, 45);
+  restartCaption3->SetPosition(50 - restartCaption3->GetTextWidthPercent() * 0.5, 49);
 
-  const float restartWidth =
-      std::max({restartCaption1->GetTextWidthPercent(), restartCaption2->GetTextWidthPercent(),
-                restartCaption3->GetTextWidthPercent()});
-  bg->SetPosition(50 - restartWidth * 0.5 - 1, 43);
-  bg->SetSize(restartWidth + 2, 13);
+  const float restartWidth = std::max(
+      26.0f, std::max({restartCaption1->GetTextWidthPercent(), restartCaption2->GetTextWidthPercent(),
+                       restartCaption3->GetTextWidthPercent()}));
+  bg->SetPosition(50 - restartWidth * 0.5 - 1, 40);
+  bg->SetSize(restartWidth + 2, 18.5f);
+
+  restartOkButton = new Gui2Button(windowManager, "button_settings_resolution_ok", 42, 54.0f, 16,
+                                   3.2f, TR("action_back"));
+  restartOkButton->sig_OnClick.connect([this](...) { GoBack(); });
 
   captureKey = new Gui2CaptureKey(windowManager, "capturekey_settings_resolution");
   captureKey->sig_OnKey.connect([this](...) { GoBack(); });
@@ -3633,11 +3739,18 @@ void GraphicsPage::SetResolution(int resIndex) {
   this->AddView(restartCaption1);
   this->AddView(restartCaption2);
   this->AddView(restartCaption3);
+  this->AddView(restartOkButton);
   this->AddView(captureKey);
+  bg->SetZPriority(50);
+  restartCaption1->SetZPriority(51);
+  restartCaption2->SetZPriority(51);
+  restartCaption3->SetZPriority(51);
+  restartOkButton->SetZPriority(52);
   bg->Show();
   restartCaption1->Show();
   restartCaption2->Show();
   restartCaption3->Show();
+  restartOkButton->Show();
   captureKey->Show();
   captureKey->SetFocus();
 }

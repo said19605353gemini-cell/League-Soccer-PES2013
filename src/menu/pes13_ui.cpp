@@ -123,9 +123,16 @@ MouseState PollMouse(Gui2WindowManager* wm, bool& prevLeftDown) {
     m.inBounds = (m.x >= 0.0f && m.x <= 100.0f && m.y >= 0.0f && m.y <= 100.0f);
     m.leftDown = true;
     m.clicked = m.inBounds;
-    prevLeftDown = true;
+    prevLeftDown = false;
     return m;
   }
+
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  if (UserEventManager::GetInstance().HasSeenTouchInput()) {
+    prevLeftDown = false;
+    return m;
+  }
+#endif
 
   float mxPx = 0.0f, myPx = 0.0f;
   const SDL_MouseButtonFlags btns = SDL_GetMouseState(&mxPx, &myPx);

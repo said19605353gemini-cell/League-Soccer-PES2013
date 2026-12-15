@@ -237,16 +237,6 @@ bool RmlUiManager::InitializeOnRenderThread(int drawableW, int drawableH, SDL_Wi
   const float dpRatio = std::clamp(static_cast<float>(drawableH_) / 720.0f, 0.75f, 2.5f);
   context_->SetDensityIndependentPixelRatio(dpRatio);
 
-  auto attachClick = [&](Rml::ElementDocument* doc, const char* id, RmlUiAction act) {
-    if (!doc)
-      return;
-    if (Rml::Element* el = doc->GetElementById(id)) {
-      auto l = std::make_unique<ActionListener>(this, act);
-      el->AddEventListener(Rml::EventId::Click, l.get());
-      listeners_->owned.push_back(std::move(l));
-    }
-  };
-
   auto attachMouseDown = [&](Rml::ElementDocument* doc, const char* id, RmlUiAction act) {
     if (!doc)
       return;
@@ -259,8 +249,8 @@ bool RmlUiManager::InitializeOnRenderThread(int drawableW, int drawableH, SDL_Wi
 
   mainMenuDoc_ = context_->LoadDocument("ui/main_menu.rml");
   if (mainMenuDoc_) {
-    attachClick(mainMenuDoc_, "music-pill",
-                RmlUiAction{RmlUiAction::Type::MainMenuMusicClick, 0, 0});
+    attachMouseDown(mainMenuDoc_, "music-pill",
+                    RmlUiAction{RmlUiAction::Type::MainMenuMusicClick, 0, 0});
     if (Rml::Element* pill = mainMenuDoc_->GetElementById("music-pill")) {
       auto over = std::make_unique<ActionListener>(
           this, RmlUiAction{RmlUiAction::Type::MainMenuHover, -2, 1});
@@ -550,12 +540,12 @@ void RmlUiManager::SyncMainMenuDom() {
         const std::string tileId = "menu-tile-" + std::to_string(i);
         if (Rml::Element* el = mainMenuDoc_->GetElementById(tileId)) {
           auto over = std::make_unique<TileHoverListener>(this, static_cast<int>(i));
-          auto click = std::make_unique<ActionListener>(
+          auto activate = std::make_unique<ActionListener>(
               this, RmlUiAction{RmlUiAction::Type::MainMenuActivate, static_cast<int>(i), 0});
           el->AddEventListener(Rml::EventId::Mouseover, over.get());
-          el->AddEventListener(Rml::EventId::Click, click.get());
+          el->AddEventListener(Rml::EventId::Mousedown, activate.get());
           listeners_->owned.push_back(std::move(over));
-          listeners_->owned.push_back(std::move(click));
+          listeners_->owned.push_back(std::move(activate));
         }
       }
     }
