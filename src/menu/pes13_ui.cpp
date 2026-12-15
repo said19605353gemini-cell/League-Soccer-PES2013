@@ -1,5 +1,7 @@
 #include "pes13_ui.hpp"
 
+#include "managers/usereventmanager.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -106,12 +108,29 @@ MouseState PollMouse(Gui2WindowManager* wm, bool& prevLeftDown) {
   MouseState m;
   if (!wm)
     return m;
+  int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
+  wm->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
+  const int logicalW = 2 * x0 + w0;
+  const int logicalH = 2 * y0 + h0;
+
+  float tapNormX = 0.0f;
+  float tapNormY = 0.0f;
+  if (UserEventManager::GetInstance().ConsumeMenuTouchTap(tapNormX, tapNormY) && w0 > 0 && h0 > 0) {
+    const float mxPx = tapNormX * static_cast<float>(logicalW);
+    const float myPx = tapNormY * static_cast<float>(logicalH);
+    m.x = (mxPx - static_cast<float>(x0)) * 100.0f / static_cast<float>(w0);
+    m.y = (myPx - static_cast<float>(y0)) * 100.0f / static_cast<float>(h0);
+    m.inBounds = (m.x >= 0.0f && m.x <= 100.0f && m.y >= 0.0f && m.y <= 100.0f);
+    m.leftDown = true;
+    m.clicked = m.inBounds;
+    prevLeftDown = true;
+    return m;
+  }
+
   float mxPx = 0.0f, myPx = 0.0f;
   const SDL_MouseButtonFlags btns = SDL_GetMouseState(&mxPx, &myPx);
   const bool leftDown = (btns & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
 
-  int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
-  wm->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
   SDL_Window* win = SDL_GetMouseFocus();
   if (!win)
     win = SDL_GetKeyboardFocus();

@@ -8,6 +8,7 @@
 #include "ingame/gamepage.hpp"
 #include "scene/scene3d/scene3d.hpp"
 #include "utils/gui2/guitask.hpp"
+#include "utils/gui2/widgets/caption.hpp"
 #include "utils/gui2/widgets/image.hpp"
 
 class Match;
@@ -143,6 +144,8 @@ public:
 
 protected:
   void HandleRemovedControllers();
+  void InitMenuTouchBar();
+  void UpdateMenuTouchBarVisibility(bool isLivePlaying);
 
   int disconnectedSide = 0;
   unsigned long quitAt_ms = 0;
@@ -152,6 +155,9 @@ protected:
   e_MenuAction menuAction;
 
   Gui2Image* menuBackground;
+  Gui2Image* menuTouchBg[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  Gui2Caption* menuTouchCap[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  bool menuTouchVisible = false;
   std::unique_ptr<TeamData> preMatchTeams[2];
   Lockable<QueuedFixture> queuedFixture;  // todo: we can probably unlock this stuff
 };

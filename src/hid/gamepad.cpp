@@ -186,12 +186,14 @@ void HIDGamepad::SaveOptions() {
 
 void HIDGamepad::Process() {
   std::unique_lock<std::mutex> blah(mutex);
+  UserEventManager& uem = UserEventManager::GetInstance();
+  const bool useStandard = uem.HasStandardGamepad(gamepadID);
   for (int i = 0; i < e_ControllerButton_Size; i++) {
     previousControllerButtonState[i] = controllerButtonState[i];
+    float rawVal = 0.0f;
     signed int buttonID = controllerMapping[i];
     if (buttonID >= 0) {  // button
-      controllerButtonState[i] =
-          UserEventManager::GetInstance().GetJoyButtonState(gamepadID, buttonID) ? 1.0 : 0.0;
+      rawVal = uem.GetJoyButtonState(gamepadID, buttonID) ? 1.0f : 0.0f;
     } else {  // axis
       int axisID = 0;
       int sign = 0;
@@ -200,13 +202,14 @@ void HIDGamepad::Process() {
       // per-axis deadzone here would snap near-cardinal stick angles onto the
       // axes. Buttons and triggers keep the per-axis deadzone.
       const bool isDirection = i <= e_ControllerButton_Left;
-      float value =
-          UserEventManager::GetInstance().GetJoystickAxis(gamepadID, axisID, !isDirection);
+      float value = uem.GetJoystickAxis(gamepadID, axisID, !isDirection);
       if ((sign < 0 && value < 0) || (sign > 0 && value > 0))
-        controllerButtonState[i] = fabs(value);
+        rawVal = fabs(value);
       else
-        controllerButtonState[i] = 0;
+        rawVal = 0.0f;
     }
+    const float stdVal = useStandard ? uem.GetStandardGamepadValue(gamepadID, i) : 0.0f;
+    controllerButtonState[i] = (stdVal > rawVal) ? stdVal : rawVal;
   }
 }
 

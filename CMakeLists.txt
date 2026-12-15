@@ -10,7 +10,7 @@ set(PACKAGE GameplayFootball)
 
 set(VERSION_MAJOR 0)
 set(VERSION_MINOR 8)
-set(VERSION_PATCH 1)
+set(VERSION_PATCH 5)
 set(VERSION ${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH})
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMakeModules")
@@ -72,6 +72,10 @@ if(APPLE)
   add_compile_definitions(GL_SILENCE_DEPRECATION=1)
 endif()
 
+if(WIN32)
+  add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601)
+endif()
+
 if(MSVC)
   # SDL2_gfx and the Windows CRT both provide the standard M_PI compatibility
   # macro; their include order can produce C4005 even though the values match.
@@ -115,6 +119,10 @@ add_library(gf_miniz STATIC
   "${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.h"
 )
 target_include_directories(gf_miniz PUBLIC "${PROJECT_SOURCE_DIR}/third_party/miniz")
+if(WIN32)
+  add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601)
+endif()
+
 if(MSVC)
   target_compile_options(gf_miniz PRIVATE /W0)
 else()
@@ -376,6 +384,10 @@ target_compile_definitions(gf_basisu PUBLIC
   BASISD_SUPPORT_FXT1=0
   BASISD_SUPPORT_ATC=0
 )
+if(WIN32)
+  add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601)
+endif()
+
 if(MSVC)
   target_compile_options(gf_basisu PRIVATE /W0)
 else()
@@ -549,9 +561,16 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     add_library(gameplayfootball SHARED ${CORE_SOURCES} ${CORE_HEADERS})
     set_target_properties(gameplayfootball PROPERTIES OUTPUT_NAME "main")
     list(APPEND LIBRARIES EGL android log)
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+      target_link_options(gameplayfootball PRIVATE "-Wl,-z,max-page-size=16384")
+    endif()
   elseif(WIN32)
     add_executable(gameplayfootball WIN32 ${CORE_SOURCES} ${CORE_HEADERS})
-    if(MSVC)
+    if(WIN32)
+  add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601)
+endif()
+
+if(MSVC)
       target_link_options(gameplayfootball PRIVATE "/ENTRY:mainCRTStartup")
     endif()
   elseif(IOS)

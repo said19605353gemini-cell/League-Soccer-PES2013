@@ -14,13 +14,14 @@ struct TouchBtnSpec {
   unsigned char r, g, b;
 };
 
-static constexpr TouchBtnSpec kTouchBtnSpecs[6] = {
-    {79.0f, 83.0f, 7.6f, 13.5f, "PAS", 30, 120, 225},     // ShortPass
-    {72.0f, 67.5f, 7.0f, 12.4f, "ARA", 16, 175, 200},     // LongPass
-    {85.5f, 55.5f, 7.0f, 12.4f, "ORTA", 215, 155, 24},    // HighPass
-    {91.5f, 72.0f, 8.2f, 14.6f, "SUT", 215, 45, 58},      // Shot
+static constexpr TouchBtnSpec kTouchBtnSpecs[7] = {
+    {79.0f, 83.0f, 7.6f, 13.5f, "PAS", 30, 120, 225},     // ShortPass / Pressure
+    {72.0f, 67.5f, 7.0f, 12.4f, "ARA", 16, 175, 200},     // LongPass / KeeperRush
+    {85.5f, 55.5f, 7.0f, 12.4f, "ORTA", 215, 155, 24},    // HighPass / Sliding
+    {91.5f, 72.0f, 8.2f, 14.6f, "SUT", 215, 45, 58},      // Shot / TeamPressure
     {92.0f, 37.5f, 6.8f, 12.0f, "KOSU", 32, 175, 95},     // Sprint
     {65.0f, 84.0f, 6.5f, 11.5f, "DEGIS", 85, 105, 135},   // Switch
+    {80.0f, 40.0f, 6.4f, 11.3f, "PLASE", 135, 75, 210},   // R2 Finesse Shot / Dribble
 };
 
 }  // namespace
@@ -36,7 +37,7 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
   this->AddView(stickKnobImg);
   stickKnobImg->Show();
 
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 7; ++i) {
     const auto& s = kTouchBtnSpecs[i];
     btnImgs[i] = new Gui2Image(windowManager, "touch_btn_" + std::to_string(i), s.cx - s.w * 0.5f,
                                s.cy - s.h * 0.5f, s.w, s.h);
@@ -53,7 +54,7 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
     btnCaps[i]->Show();
   }
 
-  // Top-right Pause touch pill (0.885..0.985, 0.025..0.115)
+  // Top-right Pause touch pill
   pauseBg = new Gui2Image(windowManager, "touch_pause_bg", 89.0f, 2.8f, 9.2f, 6.4f);
   this->AddView(pauseBg);
   pauseBg->Show();
@@ -65,7 +66,7 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
   pauseCap->SetPosition(93.6f - pauseCap->GetTextWidthPercent() * 0.5f, 4.5f);
   pauseCap->Show();
 
-  // Academy Goalkeeper toggle touch pill (0.675..0.880, 0.025..0.115)
+  // Academy Goalkeeper toggle touch pill
   academyGkBg = new Gui2Image(windowManager, "touch_gk_bg", 69.0f, 2.8f, 18.5f, 6.4f);
   this->AddView(academyGkBg);
   academyGkBg->Hide();
@@ -117,7 +118,6 @@ void Gui2TouchControls::PaintJoystickBaseImage(Gui2Image* img) {
     }
   }
 
-  // Subtle 4-way directional tick markers inside the pad
   const int markerOffset = std::max(4, static_cast<int>(rad * 0.78f));
   const int cxI = static_cast<int>(cx);
   const int cyI = static_cast<int>(cy);
@@ -188,7 +188,7 @@ void Gui2TouchControls::PaintPillImage(Gui2Image* img, unsigned char r, unsigned
 void Gui2TouchControls::RepaintAllControls() {
   PaintJoystickBaseImage(stickBaseImg);
   PaintCircleImage(stickKnobImg, 25, 195, 255, 200, 235, 248, 255, 240);
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 7; ++i) {
     const auto& s = kTouchBtnSpecs[i];
     PaintCircleImage(btnImgs[i], s.r, s.g, s.b, 145, 235, 242, 255, 210);
   }
@@ -219,7 +219,7 @@ void Gui2TouchControls::ApplyResponsiveLayout() {
     stickKnobImg->SetPosition(L.stickCx * 100.0f - kw * 0.5f + curX * 4.8f * L.aspectScale,
                               L.stickCy * 100.0f - kh * 0.5f - curY * 8.4f);
   }
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 7; ++i) {
     const float bw = L.btnW[i] * 100.0f;
     const float bh = L.btnH[i] * 100.0f;
     const float cx = L.btnCx[i] * 100.0f;
@@ -261,7 +261,7 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
   float sx = 0.0f;
   float sy = 0.0f;
   bool stickActive = false;
-  bool btnState[6] = {false, false, false, false, false, false};
+  bool btnState[7] = {false, false, false, false, false, false, false};
   UserEventManager::GetInstance().GetTouchVisualState(sx, sy, stickActive, btnState);
   (void)stickActive;
 
@@ -277,7 +277,7 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
     }
   }
 
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 7; ++i) {
     if (btnState[i] != prevBtnState[i]) {
       prevBtnState[i] = btnState[i];
       if (btnCaps[i]) {

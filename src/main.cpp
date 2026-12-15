@@ -601,11 +601,19 @@ static int RunGameMain(int argc, const char** argv) {
 #ifdef WIN32
   SetUnhandledExceptionFilter(CustomCrashHandler);
 #endif
-#if defined(__ANDROID__)
   SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+#if defined(__ANDROID__)
   SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
   SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "1");
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX, "1");
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_SWITCH, "1");
+#ifdef SDL_HINT_JOYSTICK_HIDAPI_8BITDO
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_8BITDO, "1");
+#endif
   if (const char* androidStorage = SDL_GetAndroidInternalStoragePath()) {
     try {
       std::filesystem::current_path(androidStorage);
@@ -673,6 +681,21 @@ static int RunGameMain(int argc, const char** argv) {
     configFile = argv[1];
   configFile = ResolveConfigFilename(configFile);
   config->LoadFile(configFile.c_str());
+
+#if defined(__ANDROID__)
+  if (!config->GetBool("android_defaults_applied", false)) {
+    config->SetBool("graphics_ssao", false);
+    config->SetInt("graphics_ssao_samples", 0);
+    config->SetInt("graphics_shadow_pcf_samples", 4);
+    config->SetBool("graphics_bloom", false);
+    config->SetInt("graphics_bloom_quality", 0);
+    config->SetInt("graphics_anisotropy", 4);
+    config->SetInt("graphics3d_frametime_ms", 16);
+    config->SetInt("graphics_menu_fps_cap", 30);
+    config->SetBool("android_defaults_applied", true);
+    config->SaveFile(configFile.c_str());
+  }
+#endif
 
   // Initialize localization using saved language preference (default: "en")
   Localization::GetInstance().Load(config->Get("locale_language", "en"));

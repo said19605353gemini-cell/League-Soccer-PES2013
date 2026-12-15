@@ -41,10 +41,10 @@ struct TouchControlLayout {
   float stickRy = 0.142f;
   float stickKnobW = 0.066f;
   float stickKnobH = 0.118f;
-  float btnCx[6] = {0.790f, 0.720f, 0.855f, 0.915f, 0.920f, 0.650f};
-  float btnCy[6] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f};
-  float btnW[6] = {0.076f, 0.070f, 0.070f, 0.082f, 0.068f, 0.065f};
-  float btnH[6] = {0.135f, 0.124f, 0.124f, 0.146f, 0.120f, 0.115f};
+  float btnCx[7] = {0.790f, 0.720f, 0.855f, 0.915f, 0.920f, 0.650f, 0.805f};
+  float btnCy[7] = {0.830f, 0.675f, 0.555f, 0.720f, 0.375f, 0.840f, 0.400f};
+  float btnW[7] = {0.076f, 0.070f, 0.070f, 0.082f, 0.068f, 0.065f, 0.064f};
+  float btnH[7] = {0.135f, 0.124f, 0.124f, 0.146f, 0.120f, 0.115f, 0.113f};
   float pauseX = 0.890f;
   float pauseY = 0.028f;
   float pauseW = 0.092f;
@@ -97,10 +97,16 @@ public:
 
   void SetTouchGameplayActive(bool active);
   bool IsTouchGameplayActive() const { return touchGameplayActive.load(); }
+  void SetTouchMenuBarActive(bool active) { touchMenuBarActive.store(active); }
+  bool IsTouchMenuBarActive() const { return touchMenuBarActive.load(); }
   bool HasSeenTouchInput() const { return seenTouchInput.load(); }
   bool HasPhysicalGamepadConnected() const;
+  bool HasStandardGamepad(int joyID) const;
+  float GetStandardGamepadValue(int joyID, int controllerButton) const;
   void RequestTextInput(bool enable);
   bool ConsumeTextInputRequest(bool& outEnable);
+  void InjectVirtualKeyTap(SDL_Keycode key);
+  bool ConsumeMenuTouchTap(float& outNormX, float& outNormY);
   void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
   TouchControlLayout GetTouchControlLayout() const;
   Vector3 GetTouchDirection() const;
@@ -108,7 +114,7 @@ public:
   bool ConsumeTouchPauseRequested();
   bool ConsumeTouchAcademyGkRequested();
   void GetTouchVisualState(float& outStickX, float& outStickY, bool& outStickActive,
-                           bool outButtons[6]) const;
+                           bool outButtons[7]) const;
   bool GetJoyButtonState(int joyID, int sdlJoyButtonID) const;
   void SetJoyButtonState(int joyID, int sdlJoyButtonID, bool newState);
 
@@ -155,6 +161,7 @@ protected:
   mutable std::mutex touchMutex;
 
   std::atomic<bool> touchGameplayActive{false};
+  std::atomic<bool> touchMenuBarActive{false};
   std::atomic<bool> seenTouchInput{false};
   std::atomic<int> textInputRequestState{0};  // 0 = none, 1 = stop, 2 = start
   std::atomic<bool> touchPausePending{false};
@@ -162,8 +169,11 @@ protected:
   SDL_FingerID touchStickFinger = 0;
   float touchStickX = 0.0f;
   float touchStickY = 0.0f;
-  SDL_FingerID touchBtnFingers[6] = {0, 0, 0, 0, 0, 0};
-  bool touchBtnStates[6] = {false, false, false, false, false, false};
+  SDL_FingerID touchBtnFingers[7] = {0, 0, 0, 0, 0, 0, 0};
+  bool touchBtnStates[7] = {false, false, false, false, false, false, false};
+  bool pendingMenuTap = false;
+  float pendingMenuTapX = 0.0f;
+  float pendingMenuTapY = 0.0f;
   int windowMetricsW = 1280;
   int windowMetricsH = 720;
   int safeAreaX = 0;

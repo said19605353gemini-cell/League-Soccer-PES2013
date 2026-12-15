@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.leaguesoccer.game"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.4"
+        versionCode = 9
+        versionName = "0.8.5"
 
         externalNativeBuild {
             cmake {
@@ -24,7 +24,7 @@ android {
                     "-DGAMEPLAYFOOTBALL_USE_WEBRTC=ON",
                     "-DGAMEPLAYFOOTBALL_USE_MBEDTLS=ON",
                     "-DGAMEPLAYFOOTBALL_USE_CURL=OFF",
-                    "-DANDROID_PLATFORM=android-24",
+                    "-DANDROID_PLATFORM=android-21",
                     "-DANDROID_STL=c++_shared"
                 )
             }
@@ -48,7 +48,7 @@ android {
     val resolvedPhoneAbis = if (targetAbiProp.isNotEmpty()) {
         targetAbiProp.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     } else {
-        listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        listOf("arm64-v8a", "armeabi-v7a")
     }
 
     flavorDimensions += "device"
@@ -107,7 +107,7 @@ val syncGameAssets = tasks.register<Sync>("syncGameAssets") {
     val dataRoot = file("../../data")
     into(layout.buildDirectory.dir("generated/game_assets"))
     from(dataRoot) {
-        include("football.config", "online_config.json")
+        include("football.config", "online_config.json", "gamecontrollerdb.txt")
         include("certs/**", "databases/**", "locale/**", "media/**")
     }
 }

@@ -627,6 +627,13 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   frame->AddView(buttonPreset70);
   buttonPreset70->Show();
 
+  buttonTouchControls = new Gui2Button(windowManager, "button_settings_gameplay_touch", 39.2f,
+                                         75.5f, 36.8f, 3.8f, "");
+  buttonTouchControls->sig_OnClick.connect([this](...) { OnToggleTouchControls(); });
+  frame->AddView(buttonTouchControls);
+  buttonTouchControls->Show();
+  UpdateTouchControlsCaption();
+
   buttonDefaults =
       new Gui2Button(windowManager, "button_settings_gameplay_defaults", 16.0f, 82.0f, 22.0f, 3.8f,
                      Localization::GetInstance().Translate("settings_reset_defaults"));
@@ -641,7 +648,8 @@ GameplayPage::GameplayPage(Gui2WindowManager* windowManager, const Gui2PageData&
   frame->AddView(backButton);
   backButton->Show();
 
-  bottomButtons = {buttonPreset100, buttonPreset80, buttonPreset70, buttonDefaults, backButton};
+  bottomButtons = {buttonPreset100, buttonPreset80, buttonPreset70,
+                   buttonTouchControls, buttonDefaults, backButton};
 
   frame->Show();
   this->AddView(frame);
@@ -766,6 +774,23 @@ void GameplayPage::UpdateQuantizationCaption() {
   }
   slider_Quantization->SetCaption(TR("gameplay_input_quantization"));
   slider_Quantization->SetValueText(label);
+}
+
+void GameplayPage::OnToggleTouchControls() {
+  windowManager->PlayClickSound();
+  const bool next = !GetConfiguration()->GetBool("input_touch_controls", false);
+  GetConfiguration()->SetBool("input_touch_controls", next);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  UpdateTouchControlsCaption();
+}
+
+void GameplayPage::UpdateTouchControlsCaption() {
+  if (!buttonTouchControls || !buttonTouchControls->GetCaptionWidget())
+    return;
+  const bool alwaysOn = GetConfiguration()->GetBool("input_touch_controls", false);
+  buttonTouchControls->GetCaptionWidget()->SetCaption(
+      TR("settings_touch_controls") + ": " +
+      (alwaysOn ? TR("touch_always_on") : TR("touch_auto")));
 }
 
 void GameplayPage::Process() {

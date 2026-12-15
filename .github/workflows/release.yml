@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.8.4)'
+        description: 'Release tag to publish/update (e.g. v0.8.5)'
         required: true
-        default: 'v0.8.4'
+        default: 'v0.8.5'
 
 permissions:
   contents: write
@@ -32,12 +32,6 @@ jobs:
           - abi: armeabi-v7a
             slug: armv7-32bit
             label: 32-bit ARM
-          - abi: x86
-            slug: x86-32bit
-            label: 32-bit x86
-          - abi: x86_64
-            slug: x86_64-64bit
-            label: 64-bit x86_64
     steps:
       - uses: actions/checkout@v4
 
@@ -76,7 +70,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.4','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.5','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
@@ -95,7 +89,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.4}"
+          tag="${tag:-v0.8.5}"
           mkdir -p dist
           cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk "dist/League-Soccer-PES2013-${tag}-android-${{ matrix.slug }}.apk"
 
@@ -103,6 +97,78 @@ jobs:
         with:
           name: release-android-${{ matrix.slug }}
           path: dist/*.apk
+
+  build-windows:
+    name: Windows 7-11 (${{ matrix.arch }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            vs_arch: x64
+            triplet: x64-windows-static
+            slug: windows-win7-win11-x64
+          - arch: x86
+            vs_arch: Win32
+            triplet: x86-windows-static
+            slug: windows-win7-win11-x86
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
+            C:/Users/runneradmin/AppData/Local/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-
+
+      - name: Configure Windows (${{ matrix.arch }} /MT Win7+)
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+        shell: pwsh
+        run: |
+          python -c "import json,os; json.dump({'game_version':'0.8.5','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+          cmake -S . -B build-win-${{ matrix.arch }} -G "Visual Studio 17 2022" -A ${{ matrix.vs_arch }} `
+            -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} `
+            -DGAMEPLAYFOOTBALL_STATIC_CRT=ON `
+            -DBUILD_TESTING=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          cmake --build build-win-${{ matrix.arch }} --config Release --target gameplayfootball --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Windows (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
+          if (-not $tag) { $tag = "v0.8.5" }
+          $stage = "win-pkg-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path $stage, dist | Out-Null
+          $rel = "build-win-${{ matrix.arch }}/Release"
+          Copy-Item "$rel/gameplayfootball.exe" "$stage/" -Force
+          Copy-Item "$rel/football.config" "$stage/" -Force
+          Copy-Item "$rel/online_config.json" "$stage/" -Force
+          foreach ($d in @("data", "databases", "locale", "media")) {
+            if (Test-Path "$rel/$d") {
+              Copy-Item "$rel/$d" "$stage/$d" -Recurse -Force
+            }
+          }
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/League-Soccer-PES2013-$tag-${{ matrix.slug }}.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: dist/*.zip
 
   build-web:
     name: WebAssembly Browser Bundle
@@ -125,7 +191,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.4','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.5','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -135,7 +201,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.4}"
+          tag="${tag:-v0.8.5}"
           mkdir -p dist web-pkg/audio
           cp -r web/* web-pkg/
           cp build-wasm/gameplayfootball.js build-wasm/gameplayfootball.wasm build-wasm/gameplayfootball.data web-pkg/
@@ -152,7 +218,7 @@ jobs:
 
   publish-release:
     name: Publish Release
-    needs: [build-android, build-web]
+    needs: [build-android, build-windows, build-web]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4

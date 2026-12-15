@@ -88,6 +88,8 @@ MenuTask::MenuTask(float aspectRatio, float margin, TTF_Font* defaultFont,
   root->AddView(menuBackground);
   menuBackground->Show();
 
+  InitMenuTouchBar();
+
   PageFactory* pageFactory = new PageFactory();
   windowManager->SetPageFactory(pageFactory);
 
@@ -176,6 +178,7 @@ void MenuTask::ProcessPhase() {
       GetScheduler()->SetTaskSequenceTime("graphics", desiredFrameMs);
       lastGraphicsFrametime_ms = desiredFrameMs;
     }
+    UpdateMenuTouchBarVisibility(isLivePlaying);
   }
 
   HandleRemovedControllers();
@@ -252,4 +255,95 @@ void MenuTask::ReleaseAllButtons() {
     }
   }
   UserEventManager::GetInstance().SetKeyboardState(SDLK_ESCAPE, false);
+}
+
+void MenuTask::InitMenuTouchBar() {
+  Gui2Root* root = windowManager ? windowManager->GetRoot() : nullptr;
+  if (!root)
+    return;
+  struct BarSpec {
+    float x0, x1;
+    const char* label;
+    unsigned char r, g, b;
+  };
+  static constexpr BarSpec kSpecs[7] = {
+      {1.0f, 6.8f, "<", 24, 46, 86},
+      {7.2f, 13.0f, "^", 24, 46, 86},
+      {13.4f, 19.2f, "v", 24, 46, 86},
+      {19.6f, 25.4f, ">", 24, 46, 86},
+      {66.0f, 76.8f, "GERI", 135, 38, 48},
+      {77.4f, 85.8f, "R1", 40, 82, 148},
+      {86.4f, 99.0f, "ONAY", 22, 128, 72},
+  };
+  for (int i = 0; i < 7; ++i) {
+    const auto& s = kSpecs[i];
+    const float w = s.x1 - s.x0;
+    const float h = 6.2f;
+    const float y = 91.2f;
+    menuTouchBg[i] = new Gui2Image(windowManager, "menu_touch_bg_" + std::to_string(i), s.x0, y, w, h);
+    if (auto i2d = menuTouchBg[i]->GetImage2D()) {
+      const Vector3 sz = i2d->GetSize();
+      const int pw = static_cast<int>(sz.coords[0]);
+      const int ph = static_cast<int>(sz.coords[1]);
+      if (pw >= 4 && ph >= 4) {
+        i2d->DrawRectangle(0, 0, pw, ph, Vector3(s.r, s.g, s.b), 165);
+        i2d->DrawRectangle(0, 0, pw, 2, Vector3(170, 215, 255), 210);
+        i2d->DrawRectangle(0, ph - 2, pw, 2, Vector3(170, 215, 255), 210);
+        i2d->DrawRectangle(0, 0, 2, ph, Vector3(170, 215, 255), 210);
+        i2d->DrawRectangle(pw - 2, 0, 2, ph, Vector3(170, 215, 255), 210);
+        i2d->OnChange();
+      }
+    }
+    root->AddView(menuTouchBg[i]);
+    menuTouchBg[i]->SetZPriority(900);
+    menuTouchBg[i]->Hide();
+
+    menuTouchCap[i] =
+        new Gui2Caption(windowManager, "menu_touch_cap_" + std::to_string(i), s.x0, y + 1.8f, w, 2.6f, s.label);
+    menuTouchCap[i]->SetColor(Vector3(245, 250, 255));
+    menuTouchCap[i]->SetOutlineColor(Vector3(0, 0, 0));
+    root->AddView(menuTouchCap[i]);
+    menuTouchCap[i]->SetZPriority(901);
+    const float tw = menuTouchCap[i]->GetTextWidthPercent();
+    menuTouchCap[i]->SetPosition(s.x0 + (w - tw) * 0.5f, y + 1.8f);
+    menuTouchCap[i]->Hide();
+  }
+}
+
+void MenuTask::UpdateMenuTouchBarVisibility(bool isLivePlaying) {
+  const bool physicalPad = UserEventManager::GetInstance().HasPhysicalGamepadConnected();
+  const bool forceTouch =
+      GetConfiguration() && GetConfiguration()->GetBool("input_touch_controls", false);
+  bool isMobileTouchPlatform = false;
+#if defined(__ANDROID__)
+  isMobileTouchPlatform = !SDL_IsTV();
+#elif defined(__APPLE__) && TARGET_OS_IOS
+  isMobileTouchPlatform = true;
+#endif
+  const bool wantBar =
+      !isLivePlaying &&
+      (forceTouch ||
+       (!physicalPad &&
+        (isMobileTouchPlatform || UserEventManager::GetInstance().HasSeenTouchInput())));
+  UserEventManager::GetInstance().SetTouchMenuBarActive(wantBar);
+  if (wantBar == menuTouchVisible) {
+    return;
+  }
+  menuTouchVisible = wantBar;
+  for (int i = 0; i < 7; ++i) {
+    if (menuTouchBg[i]) {
+      menuTouchBg[i]->SetZPriority(900);
+      if (wantBar)
+        menuTouchBg[i]->Show();
+      else
+        menuTouchBg[i]->Hide();
+    }
+    if (menuTouchCap[i]) {
+      menuTouchCap[i]->SetZPriority(901);
+      if (wantBar)
+        menuTouchCap[i]->Show();
+      else
+        menuTouchCap[i]->Hide();
+    }
+  }
 }

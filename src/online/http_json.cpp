@@ -781,6 +781,16 @@ bool HttpRequest(const std::string& method, const std::string& url, const std::s
 
   WinHttpSetTimeouts(hSession, 8000, 8000, 8000, 8000);
 
+#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2
+#define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 0x00000800
+#endif
+#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1
+#define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 0x00000200
+#endif
+  DWORD secProtocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_1 |
+                       WINHTTP_FLAG_SECURE_PROTOCOL_TLS1;
+  WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &secProtocols, sizeof(secProtocols));
+
   HINTERNET hConnect = WinHttpConnect(hSession, hostBuf, uc.nPort, 0);
   if (!hConnect) {
     outError = "WinHttpConnect failed";
