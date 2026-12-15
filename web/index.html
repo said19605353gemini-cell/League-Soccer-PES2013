@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="brand">
       <span>LEAGUE-SOCCER</span>
-      <span class="badge">PES 2013 • v0.8.10 WASM</span>
+      <span class="badge">PES 2013 • v0.8.11 WASM</span>
     </div>
 
     <div id="crossBadge" class="cross-pill">
@@ -192,7 +192,13 @@
         const hasWebGL2 = (() => {
           try {
             const testCanvas = document.createElement("canvas");
-            return !!(window.WebGL2RenderingContext && testCanvas.getContext("webgl2"));
+            const testGl = window.WebGL2RenderingContext && testCanvas.getContext("webgl2");
+            if (testGl) {
+              const loseExt = testGl.getExtension("WEBGL_lose_context");
+              if (loseExt) loseExt.loseContext();
+              return true;
+            }
+            return false;
           } catch (_) {
             return false;
           }

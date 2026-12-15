@@ -52,7 +52,7 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   UserEventManager::GetInstance().ReleaseAllInputs();
 
   Gui2Caption* betaSign =
-      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.1");
+      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.11");
   betaSign->SetColor(Vector3(180, 180, 180));
   betaSign->SetTransparency(0.65f);
   this->AddView(betaSign);

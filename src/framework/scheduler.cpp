@@ -1,5 +1,7 @@
 #include "scheduler.hpp"
 
+#include <cstdint>
+
 #include "base/log.hpp"
 #include "managers/environmentmanager.hpp"
 #include "managers/resourcemanagerpool.hpp"
@@ -276,13 +278,18 @@ bool Scheduler::Run() {
               // time_ms, startTimeRel_ms);
             } else {
               // use absolute time: if not enough iterations have been done to get to frametime *
-              // timesran, start immediately
-              timeUntilDueEntry_ms =
-                  (program->startTime +
-                   program->taskSequence->GetSequenceTime() * program->timesRan) -
-                  time_ms;
-              // printf("wiieee: %i .. %li .. %li\n", program->taskSequence->GetSequenceTime(),
-              // time_ms, timeUntilDueEntry_ms);
+              // timesran, start immediately (clamped so heavy frames never cause multi-second catch-up bursts)
+              const int64_t expectedTime_ms =
+                  static_cast<int64_t>(program->startTime) +
+                  static_cast<int64_t>(program->taskSequence->GetSequenceTime()) *
+                      static_cast<int64_t>(program->timesRan);
+              int64_t delta_ms = expectedTime_ms - static_cast<int64_t>(time_ms);
+              if (delta_ms < -50) {
+                program->startTime = time_ms;
+                program->timesRan = 0;
+                delta_ms = 0;
+              }
+              timeUntilDueEntry_ms = static_cast<long>(delta_ms);
             }
           }
         }

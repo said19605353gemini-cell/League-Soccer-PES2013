@@ -1465,6 +1465,18 @@ void SokolRenderer3D::SwapBuffers() {
   }
   if (!deferredOverlay2D_.empty()) {
     ExecuteRenderOverlay2D(deferredOverlay2D_);
+    static bool s_loggedFirstOverlay = false;
+    if (!s_loggedFirstOverlay && drawable_width > 1 && drawable_height > 1) {
+      s_loggedFirstOverlay = true;
+      unsigned char px[4] = {0, 0, 0, 0};
+      glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+      const GLenum glErr = glGetError();
+      Log(e_Notice, "SokolRenderer3D", "FirstOverlayFrame",
+          "overlayCount=" + std::to_string(deferredOverlay2D_.size()) +
+              " pxCenter=(" + std::to_string(px[0]) + "," + std::to_string(px[1]) + "," +
+              std::to_string(px[2]) + "," + std::to_string(px[3]) + ") glErr=" +
+              std::to_string(static_cast<unsigned int>(glErr)));
+    }
   }
   deferredViews_.clear();
   deferredOverlay2D_.clear();
@@ -1637,7 +1649,8 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
     }
   };
 
-  auto drawQueue = [&](const std::deque<VertexBufferQueueEntry>& queue, bool skyboxPass) {
+  auto drawQueue = [&](const std::deque<VertexBufferQueueEntry>& queue, bool skyboxPass) -> int {
+    int drawnChunks = 0;
     Scene3DVsUniforms vsU{};
     PackMatrix4ColumnMajor(viewMat, vsU.viewMatrix);
     PackMatrix4ColumnMajor(projMat, vsU.projectionMatrix);
@@ -1738,21 +1751,49 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
         fsU.ringColor1[3] = skyboxPass ? 1.0f : 0.0f;
         sg_apply_uniforms(SG_SHADERSTAGE_FS, 0, SG_RANGE(fsU));
 
+        ++drawnChunks;
         sg_draw(idxChunk.startIndex, idxChunk.size, 1);
       }
     }
+    return drawnChunks;
   };
 
+  int drawnChunksTotal = 0;
   if (!buffer.skyboxes.empty()) {
-    drawQueue(buffer.skyboxes, true);
+    drawnChunksTotal += drawQueue(buffer.skyboxes, true);
   }
   if (!buffer.visibleGeometry.empty()) {
-    drawQueue(buffer.visibleGeometry, false);
+    drawnChunksTotal += drawQueue(buffer.visibleGeometry, false);
   }
+  (void)drawnChunksTotal;
 
   RenderInstancedCrowd(
       projMat, viewMat,
       static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
+
+#ifdef __EMSCRIPTEN__
+  static bool s_loggedFirst3D = false;
+  if (!s_loggedFirst3D && !buffer.visibleGeometry.empty() && drawable_width > 1 &&
+      drawable_height > 1) {
+    s_loggedFirst3D = true;
+    unsigned char px[4] = {0, 0, 0, 0};
+    glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    const GLenum glErr = glGetError();
+    Log(e_Notice, "SokolRenderer3D", "First3DFrame",
+        "viewID=" + std::to_string(viewID) + " vp=" + std::to_string(vx) + "," +
+            std::to_string(vy) + "," + std::to_string(vw) + "x" + std::to_string(vh) +
+            " drawable=" + std::to_string(drawable_width) + "x" +
+            std::to_string(drawable_height) +
+            " geom=" + std::to_string(buffer.visibleGeometry.size()) +
+            " drawnChunks=" + std::to_string(drawnChunksTotal) +
+            " crowd=" + std::to_string(crowdInstanceCount) +
+            " clear=(" + std::to_string(clearColor[0]) + "," + std::to_string(clearColor[1]) +
+            "," + std::to_string(clearColor[2]) + ")" +
+            " pxCenter=(" + std::to_string(px[0]) + "," + std::to_string(px[1]) + "," +
+            std::to_string(px[2]) + "," + std::to_string(px[3]) + ") glErr=" +
+            std::to_string(static_cast<unsigned int>(glErr)));
+  }
+#endif
 }
 
 void SokolRenderer3D::RenderInstancedCrowd(const Matrix4& projectionMatrix,
@@ -2184,6 +2225,22 @@ void SokolRenderer3D::InitializeCrowdBuffers() {
     instData.push_back(phase);
   };
 
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+  for (int row = 0; row < 7; ++row) {
+    float y = 44.6f + row * 1.90f;
+    float z = 1.0f + row * 0.72f;
+    for (int c = 0; c < 44; ++c) {
+      pushSeat(-56.0f + (112.0f * c) / 43.0f, y, z);
+    }
+  }
+  for (int row = 0; row < 4; ++row) {
+    float y = 60.2f + row * 1.65f;
+    float z = 10.6f + row * 0.68f;
+    for (int c = 0; c < 40; ++c) {
+      pushSeat(-56.0f + (112.0f * c) / 39.0f, y, z);
+    }
+  }
+#else
   for (int row = 0; row < 14; ++row) {
     float y = 44.6f + row * 0.95f;
     float z = 1.0f + row * 0.36f;
@@ -2207,6 +2264,7 @@ void SokolRenderer3D::InitializeCrowdBuffers() {
       }
     }
   }
+#endif
   crowdInstanceCount = static_cast<int>(instData.size() / 8);
 
   sg_buffer_desc mb{};
@@ -3316,11 +3374,6 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
     switch (event.type) {
       case SDL_EVENT_QUIT:
         EnvironmentManager::GetInstance().SignalQuit();
-        break;
-      case SDL_EVENT_KEY_DOWN:
-        if (event.key.key == SDLK_F12) {
-          EnvironmentManager::GetInstance().SignalQuit();
-        }
         break;
       default:
         break;

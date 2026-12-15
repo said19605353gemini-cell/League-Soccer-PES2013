@@ -577,13 +577,24 @@ protected:
 #ifdef __EMSCRIPTEN__
 namespace blunted {
 static std::atomic<SokolRenderer3D*> g_emscriptenRenderer{nullptr};
+static std::atomic<int> g_emscriptenDesiredRafInterval{1};
+static int g_emscriptenAppliedRafInterval = 1;
 
 void RegisterEmscriptenRenderer(SokolRenderer3D* renderer) {
   g_emscriptenRenderer.store(renderer);
 }
+
+void SetEmscriptenDesiredRafInterval(int interval) {
+  g_emscriptenDesiredRafInterval.store(std::clamp(interval, 1, 2), std::memory_order_relaxed);
+}
 }  // namespace blunted
 
 static void EmscriptenMainLoopTick() {
+  const int desiredRaf = blunted::g_emscriptenDesiredRafInterval.load(std::memory_order_relaxed);
+  if (desiredRaf != blunted::g_emscriptenAppliedRafInterval) {
+    blunted::g_emscriptenAppliedRafInterval = desiredRaf;
+    emscripten_set_main_loop_timing(EM_TIMING_RAF, desiredRaf);
+  }
   blunted::SokolRenderer3D* renderer = blunted::g_emscriptenRenderer.load();
   if (renderer) {
     if (!renderer->ProcessEmscriptenFrame()) {
@@ -917,8 +928,15 @@ static int RunGameMain(int argc, const char** argv) {
   config->SetInt("graphics3d_frametime_ms", frameMs);
   config->SetInt("graphics_menu_fps_cap", 0);
 
+  int schedulerFrameMs = frameMs;
+#if defined(__ANDROID__)
+  if (targetFps == 60) {
+    schedulerFrameMs = 12;
+  }
+#endif
+
   graphicsSequence = std::shared_ptr<TaskSequence>(
-      new TaskSequence("graphics", frameMs, true));
+      new TaskSequence("graphics", schedulerFrameMs, true));
 
   graphicsSequence->AddUserTaskEntry(gameTask, e_TaskPhase_Put);
   graphicsSequence->AddSystemTaskEntry(graphicsSystem, e_TaskPhase_Get);

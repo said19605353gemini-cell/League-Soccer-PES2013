@@ -63,6 +63,12 @@ std::vector<int> TakeRemovedControllerIndices();
 // "menu_smoke_virtual_gamepad". Returns false if there is none.
 bool DetachSmokeVirtualGamepad();
 
+#ifdef __EMSCRIPTEN__
+namespace blunted {
+void SetEmscriptenDesiredRafInterval(int interval);
+}
+#endif
+
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 int main(int argc, const char** argv);
 #endif

@@ -1,6 +1,8 @@
 #include "web_audio_lazy.hpp"
 
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <unordered_set>
@@ -46,11 +48,17 @@ void PrefetchWebAudioPaths(const std::vector<std::string>& relPaths) {
     }
   }
   for (const auto& rel : toFetch) {
-    // Dispatch on the browser main thread so fetch() + shared MEMFS FS writes run cleanly
-    // without blocking the game simulation pthread.
+    char* heapPath = static_cast<char*>(std::malloc(rel.size() + 1));
+    if (!heapPath) {
+      continue;
+    }
+    std::memcpy(heapPath, rel.c_str(), rel.size() + 1);
+    // Dispatch on the browser main thread with a heap copy freed on JS receipt
+    // so the C++ std::string cannot be destroyed before the async call executes.
     MAIN_THREAD_ASYNC_EM_ASM(
         {
           var rel = UTF8ToString($0);
+          _free($0);
           var url = "audio/" + rel;
           fetch(url)
               .then(function(resp) {
@@ -72,7 +80,7 @@ void PrefetchWebAudioPaths(const std::vector<std::string>& relPaths) {
                 // Optional per-player/club clip absent on server; ignore cleanly.
               });
         },
-        rel.c_str());
+        heapPath);
   }
 #else
   (void)relPaths;

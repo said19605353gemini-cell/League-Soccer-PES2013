@@ -264,11 +264,15 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   Log(e_Notice, "Match", "Match", "Generating pitch");
 
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+  GeneratePitch(1024, 512, 512, 256, 1024, 512);
+#else
   if (IsReleaseVersion()) {
     GeneratePitch(2048, 1024, 1024, 512, 2048, 1024);
   } else {
     GeneratePitch(1024, 512, 1024, 512, 2048, 1024);
   }
+#endif
 
   // sun & atmosphere
 
@@ -552,6 +556,10 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   if (_positionLogging)
     positionLogFile.open("positions.log", std::ios::out);
+
+  if (Scheduler* sched = GetScheduler()) {
+    sched->ResetTaskSequenceTime("game");
+  }
 
   if (Verbose())
     printf("ready..\n");

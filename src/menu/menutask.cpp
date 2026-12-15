@@ -1,9 +1,6 @@
 #include "menutask.hpp"
 
 #include <algorithm>
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
 
 #include "../main.hpp"
 #include "../onthepitch/match.hpp"
@@ -169,6 +166,12 @@ void MenuTask::ProcessPhase() {
   if (GetScheduler() && GetConfiguration()) {
     const int targetFps = ResolveTargetFps(*GetConfiguration());
     const int desiredFrameMs = TargetFpsToFrameTimeMs(targetFps);
+    int schedulerFrameMs = desiredFrameMs;
+#if defined(__ANDROID__)
+    if (targetFps == 60) {
+      schedulerFrameMs = 12;
+    }
+#endif
     bool isLivePlaying = false;
     if (auto gameTask = GetGameTask()) {
       std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
@@ -176,13 +179,13 @@ void MenuTask::ProcessPhase() {
         isLivePlaying = !match->GetPause();
       }
     }
-    if (desiredFrameMs != lastGraphicsFrametime_ms) {
-      GetScheduler()->SetTaskSequenceTime("graphics", desiredFrameMs);
-      lastGraphicsFrametime_ms = desiredFrameMs;
-#ifdef __EMSCRIPTEN__
-      emscripten_set_main_loop_timing(EM_TIMING_RAF, targetFps <= 30 ? 2 : 1);
-#endif
+    if (schedulerFrameMs != lastGraphicsFrametime_ms) {
+      GetScheduler()->SetTaskSequenceTime("graphics", schedulerFrameMs);
+      lastGraphicsFrametime_ms = schedulerFrameMs;
     }
+#ifdef __EMSCRIPTEN__
+    SetEmscriptenDesiredRafInterval(targetFps <= 30 ? 2 : 1);
+#endif
     UpdateMenuTouchBarVisibility(isLivePlaying);
   }
 
