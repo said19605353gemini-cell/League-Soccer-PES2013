@@ -2981,22 +2981,20 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
     int h;
     const char* tagKey;
   };
-  const WebPreset webPresets[8] = {
+  const WebPreset webPresets[11] = {
       {3840, 2160, ""},
       {2560, 1440, ""},
       {2560, 1080, ""},
       {1920, 1080, ""},
       {1600, 900, ""},
+      {1440, 900, ""},
       {1366, 768, ""},
       {1280, 720, "graphics_web_recommended"},
+      {1024, 576, ""},
       {960, 540, "graphics_web_fast"},
+      {854, 480, "graphics_web_fast"},
   };
-  const int webMaxW = std::max(nativeW, 1920) + 64;
-  const int webMaxH = std::max(nativeH, 1080) + 64;
   for (const auto& wp : webPresets) {
-    if (wp.w > webMaxW || wp.h > webMaxH) {
-      continue;
-    }
     Resolution res;
     res.x = wp.w;
     res.y = wp.h;
@@ -3150,7 +3148,7 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   anisotropyButton->sig_OnClick.connect([this](...) { OnCycleAnisotropy(); });
   addOpt(anisotropyButton);
 
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !(defined(__APPLE__) && TARGET_OS_IOS)
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS)
   ssaoQualityButton =
       new Gui2Button(windowManager, "button_graphics_ssao", 0, 0, 30, 3, "");
   ssaoQualityButton->sig_OnClick.connect([this](...) { OnCycleSsaoQuality(); });
@@ -3179,7 +3177,9 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
       new Gui2Button(windowManager, "button_graphics_vsync", 0, 0, 30, 3, "");
   vsyncButton->sig_OnClick.connect([this](...) { OnToggleVsync(); });
   addOpt(vsyncButton);
+#endif
 
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS)
   sharpenButton =
       new Gui2Button(windowManager, "button_graphics_sharpen", 0, 0, 30, 3, "");
   sharpenButton->sig_OnClick.connect([this](...) { OnToggleSharpen(); });
@@ -3478,7 +3478,7 @@ void GraphicsPage::OnCycleSsaoQuality() {
   const bool on = GetConfiguration()->GetBool("graphics_ssao", true);
   const int cur = on ? GetConfiguration()->GetInt("graphics_ssao_samples", 12) : 0;
   int next = 12;
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   if (cur <= 0)
     next = 8;
   else if (cur <= 8)
@@ -3506,7 +3506,7 @@ void GraphicsPage::OnCyclePcfQuality() {
   const bool on = GetConfiguration()->GetBool("graphics_shadows", true);
   const int cur = on ? GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8) : 0;
   int next = 8;
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   if (cur <= 0)
     next = 4;
   else if (cur <= 4)
@@ -3531,7 +3531,7 @@ void GraphicsPage::OnCyclePcfQuality() {
 void GraphicsPage::OnCycleBloomQuality() {
   const bool on = GetConfiguration()->GetBool("graphics_bloom", true);
   const int cur = on ? GetConfiguration()->GetInt("graphics_bloom_quality", 1) : 0;
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   const int next = (cur + 1) % 2;
 #else
   const int next = (cur + 1) % 3;
@@ -3568,7 +3568,7 @@ void GraphicsPage::OnCycleQualityPreset() {
   } else if (pcfSamples >= 16 && ssaoSamples >= 16) {
     cur = 2;
   }
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   const int level = (cur + 1) % 3;
 #else
   const int level = (cur + 1) % 4;
@@ -3700,7 +3700,7 @@ void GraphicsPage::OnCycleAnisotropy() {
   if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
     maxSupported = GetGraphicsSystem()->GetRenderer3D()->GetMaxSupportedAnisotropy();
   }
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
   maxSupported = std::min(maxSupported, 8.0f);
 #endif
   static const int kLevels[] = {1, 2, 4, 8, 16};

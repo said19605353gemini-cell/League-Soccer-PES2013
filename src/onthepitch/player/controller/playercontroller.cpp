@@ -592,6 +592,17 @@ void PlayerController::_MovementCommand(PlayerCommandQueue& commandQueue, bool f
       CastPlayer()->SetDesiredTimeToBall_ms(AI_GetToBallMovement(
           match, _mentalImage, CastPlayer(), quantizedInputDirection, inputVelocityFloat,
           autoDirection, autoVelocityFloat, autoLookAt, haste));
+      if (forceMagnet && extraHaste) {
+        const float distToBall =
+            (_mentalImage->GetBallPrediction(120).Get2D() - player->GetPosition()).GetLength();
+        if (distToBall > 0.55f) {
+          const float pressSprintSpeed =
+              CastPlayer()->GetExternalController()
+                  ? ReadConfiguredHumanSpeed(*GetConfiguration(), HumanSpeedType::Sprint)
+                  : sprintVelocity;
+          autoVelocityFloat = std::max(autoVelocityFloat, pressSprintSpeed);
+        }
+      }
       // todo: leave to auto dir? (for now, yes)
       autoLookDirection = (autoLookAt - player->GetPosition()).GetNormalized(0);
       autoBias = 1.0f;
