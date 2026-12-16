@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.8.17)'
+        description: 'Release tag to publish/update (e.g. v0.8.18)'
         required: true
-        default: 'v0.8.17'
+        default: 'v0.8.18'
 
 permissions:
   contents: write
@@ -26,11 +26,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - abi: armeabi-v7a
-            gradle_task: assemblePhoneRelease
-            apk_rel: android/app/build/outputs/apk/phone/release/app-phone-release.apk
-            slug: armv7-32bit
-            label: 32-bit ARM
           - abi: armeabi-v7a
             gradle_task: assembleLiteRelease
             apk_rel: android/app/build/outputs/apk/lite/release/app-lite-release.apk
@@ -74,7 +69,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.17','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.18','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
@@ -93,7 +88,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.17}"
+          tag="${tag:-v0.8.18}"
           mkdir -p dist
           cp "${{ matrix.apk_rel }}" "dist/League-Soccer-PES2013-${tag}-android-${{ matrix.slug }}.apk"
 
@@ -102,63 +97,9 @@ jobs:
           name: release-android-${{ matrix.slug }}
           path: dist/*.apk
 
-  build-web:
-    name: WebAssembly Browser Bundle
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install tools & KTX-Software (BasisLZ)
-        run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg zip python3 python3-pil curl
-          curl -fsSL https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb -o /tmp/ktx.deb
-          sudo apt-get install -y /tmp/ktx.deb
-          rm -f /tmp/ktx.deb
-      - name: Setup Emscripten SDK
-        uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: 3.1.73
-          actions-cache-folder: emsdk-cache
-      - name: Cache SDL3 & WASM CMake build
-        uses: actions/cache@v4
-        with:
-          path: |
-            build-wasm/_deps
-          key: wasm-sdl3-${{ hashFiles('CMakeLists.txt') }}
-          restore-keys: wasm-sdl3-
-      - name: Configure & Build WebAssembly
-        env:
-          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
-          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-        run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.17','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
-          python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
-          emcmake cmake -S . -B build-wasm -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DGAMEPLAYFOOTBALL_USE_RMLUI=ON \
-            -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-wasm/web_assets"
-          cmake --build build-wasm --target gameplayfootball --parallel $(nproc)
-      - name: Package WebAssembly bundle
-        run: |
-          tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
-          [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.17}"
-          mkdir -p dist web-pkg/audio
-          cp -r web/* web-pkg/
-          cp build-wasm/gameplayfootball.js build-wasm/gameplayfootball.wasm build-wasm/gameplayfootball.data web-pkg/
-          cp -r build-wasm/web_lazy_audio/* web-pkg/audio/
-          if [ -f build-wasm/gameplayfootball.worker.js ]; then
-            cp build-wasm/gameplayfootball.worker.js web-pkg/
-          fi
-          ls -lh build-wasm/gameplayfootball.data
-          (cd web-pkg && zip -r "../dist/League-Soccer-PES2013-${tag}-web-wasm.zip" .)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-web
-          path: dist/*.zip
-
   publish-release:
     name: Publish Release
-    needs: [build-android, build-web]
+    needs: [build-android]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
