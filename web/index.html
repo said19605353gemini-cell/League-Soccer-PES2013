@@ -21,6 +21,7 @@
     <div class="actions">
       <button id="btnAudio" class="btn" type="button">Sesi Ac</button>
       <button id="btnControls" class="btn" type="button">Kontroller</button>
+      <button id="btnDebug" class="btn" type="button">Debug / Sys</button>
       <button id="btnFullscreen" class="btn btn-gold" type="button">Tam Ekran</button>
       <a class="btn" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases" target="_blank" rel="noopener">Indirmeler</a>
     </div>
@@ -71,6 +72,18 @@
         <div><kbd>Enter / Esc</kbd> Onayla / Geri</div>
       </div>
     </div>
+
+    <div id="debugPopover" class="debug-popover hidden">
+      <div class="debug-header">
+        <span>Debug / Sys Dump</span>
+        <div class="debug-actions">
+          <button id="btnDebugCopy" class="btn" type="button">Kopyala</button>
+          <button id="btnDebugClear" class="btn" type="button">Temizle</button>
+          <button id="btnDebugClose" class="btn" type="button">X</button>
+        </div>
+      </div>
+      <pre id="debugDumpText" class="debug-dump-pre">Yukleniyor...</pre>
+    </div>
   </main>
 
   <script>
@@ -83,7 +96,84 @@
       const btnFullscreen = document.getElementById("btnFullscreen");
       const btnControls = document.getElementById("btnControls");
       const btnAudio = document.getElementById("btnAudio");
+      const btnDebug = document.getElementById("btnDebug");
       const controlsPopover = document.getElementById("controlsPopover");
+      const debugPopover = document.getElementById("debugPopover");
+      const debugDumpText = document.getElementById("debugDumpText");
+      const btnDebugCopy = document.getElementById("btnDebugCopy");
+      const btnDebugClear = document.getElementById("btnDebugClear");
+      const btnDebugClose = document.getElementById("btnDebugClose");
+
+      const debugLogs = [];
+      const debugErrors = [];
+      const debugKeyLines = [];
+      const MAX_DEBUG_LOGS = 200;
+
+      const pushDebugLine = (level, text) => {
+        const line = `[${new Date().toISOString().slice(11, 23)}] [${level}] ${text}`;
+        debugLogs.push(line);
+        if (debugLogs.length > MAX_DEBUG_LOGS) debugLogs.shift();
+        if (level === "ERR" || level === "CRASH" || /\[Error\]|\[FatalError\]/i.test(text)) {
+          debugErrors.push(line);
+          if (debugErrors.length > 50) debugErrors.shift();
+        }
+        if (/FirstMatch3DFrame|FirstOverlayFrame|CreateContext|RmlUiManager|sg_logger|UploadTexture|Pipeline invalid/i.test(text)) {
+          debugKeyLines.push(line);
+          if (debugKeyLines.length > 30) debugKeyLines.shift();
+        }
+        if (debugPopover && !debugPopover.classList.contains("hidden")) {
+          renderDebugDump();
+        }
+      };
+
+      const getSysSummary = () => {
+        let glInfo = "n/a";
+        try {
+          const c = document.createElement("canvas");
+          const gl = c.getContext("webgl2");
+          if (gl) {
+            const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+            const vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+            const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+            glInfo = `${gl.getParameter(gl.VERSION)} | ${vendor} | ${renderer}`;
+          }
+        } catch (_) {}
+        const mem = (performance && performance.memory)
+          ? `${Math.round(performance.memory.usedJSHeapSize / 1048576)}MB / ${Math.round(performance.memory.jsHeapSizeLimit / 1048576)}MB`
+          : "n/a";
+        return [
+          "=== SYSTEM / WEBGL2 ===",
+          `URL: ${location.href}`,
+          `UA: ${navigator.userAgent}`,
+          `COI (SharedArrayBuffer): ${!!window.crossOriginIsolated} | Cores: ${navigator.hardwareConcurrency || "?"} | DPR: ${window.devicePixelRatio || 1}`,
+          `Canvas: ${canvas.width}x${canvas.height} (CSS ${canvas.clientWidth}x${canvas.clientHeight}) | JS Heap: ${mem}`,
+          `WebGL2: ${glInfo}`,
+        ].join("\n");
+      };
+
+      const renderDebugDump = () => {
+        if (!debugDumpText) return;
+        const sections = [
+          getSysSummary(),
+          "",
+          `=== CRASH / ERRORS (${debugErrors.length}) ===`,
+          debugErrors.length ? debugErrors.join("\n") : "(yok)",
+          "",
+          `=== RENDER / INIT DIAGNOSTICS (${debugKeyLines.length}) ===`,
+          debugKeyLines.length ? debugKeyLines.join("\n") : "(henuz yok)",
+          "",
+          `=== RECENT LOGS (son ${Math.min(60, debugLogs.length)}) ===`,
+          debugLogs.slice(-60).join("\n") || "(bos)",
+        ];
+        debugDumpText.textContent = sections.join("\n");
+      };
+
+      window.addEventListener("error", (ev) => {
+        pushDebugLine("CRASH", `${ev.message || "Error"} @ ${ev.filename || ""}:${ev.lineno || 0}`);
+      });
+      window.addEventListener("unhandledrejection", (ev) => {
+        pushDebugLine("CRASH", `UnhandledRejection: ${ev.reason}`);
+      });
 
       const unlockAudio = () => {
         try {
@@ -156,7 +246,40 @@
 
       btnControls.addEventListener("click", () => {
         controlsPopover.classList.toggle("hidden");
+        if (debugPopover) debugPopover.classList.add("hidden");
       });
+
+      if (btnDebug && debugPopover) {
+        btnDebug.addEventListener("click", () => {
+          controlsPopover.classList.add("hidden");
+          debugPopover.classList.toggle("hidden");
+          if (!debugPopover.classList.contains("hidden")) {
+            renderDebugDump();
+          }
+        });
+      }
+      if (btnDebugClose && debugPopover) {
+        btnDebugClose.addEventListener("click", () => debugPopover.classList.add("hidden"));
+      }
+      if (btnDebugClear) {
+        btnDebugClear.addEventListener("click", () => {
+          debugLogs.length = 0;
+          debugErrors.length = 0;
+          debugKeyLines.length = 0;
+          renderDebugDump();
+        });
+      }
+      if (btnDebugCopy && debugDumpText) {
+        btnDebugCopy.addEventListener("click", () => {
+          renderDebugDump();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(debugDumpText.textContent).then(() => {
+              btnDebugCopy.textContent = "Kopyalandi!";
+              setTimeout(() => { btnDebugCopy.textContent = "Kopyala"; }, 1200);
+            }).catch(() => {});
+          }
+        });
+      }
 
       btnFullscreen.addEventListener("click", () => {
         const fsElem = document.fullscreenElement || document.webkitFullscreenElement ||
@@ -197,8 +320,8 @@
             }
           }
         ],
-        print: (txt) => console.log("[GF]", txt),
-        printErr: (txt) => console.warn("[GF:err]", txt),
+        print: (txt) => { console.log("[GF]", txt); pushDebugLine("LOG", txt); },
+        printErr: (txt) => { console.warn("[GF:err]", txt); pushDebugLine("ERR", txt); },
         locateFile: (path) => "./" + path,
         setStatus: (text) => {
           if (!text) {
