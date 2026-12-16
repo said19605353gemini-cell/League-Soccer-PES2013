@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish/update (e.g. v0.8.26)'
+        description: 'Release tag to publish/update (e.g. v0.8.27)'
         required: true
-        default: 'v0.8.26'
+        default: 'v0.8.27'
 
 permissions:
   contents: write
@@ -69,7 +69,7 @@ jobs:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
-          python3 -c "import json,os; json.dump({'game_version':'0.8.26','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
+          python3 -c "import json,os; json.dump({'game_version':'0.8.27','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450}, open('data/online_config.json','w'), indent=2)"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           cd android
@@ -88,7 +88,7 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || tag="${{ github.event.inputs.tag }}"
-          tag="${tag:-v0.8.26}"
+          tag="${tag:-v0.8.27}"
           mkdir -p dist
           cp "${{ matrix.apk_rel }}" "dist/League-Soccer-PES2013-${tag}-android-${{ matrix.slug }}.apk"
 

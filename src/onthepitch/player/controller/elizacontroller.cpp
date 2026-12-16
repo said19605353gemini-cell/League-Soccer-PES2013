@@ -47,29 +47,6 @@ ElizaController::~ElizaController() {
 }
 
 void ElizaController::RequestCommand(PlayerCommandQueue& commandQueue) {
-#ifdef GF_ANDROID_LITE
-  // Off-ball outfield AI players far from the ball (>12m) evaluate full strategy at ~33 Hz
-  // instead of 100 Hz, reusing their last desired movement vector on intermediate ticks.
-  if (match && CastPlayer() && !CastPlayer()->HasPossession() &&
-      CastPlayer()->GetFormationEntry().role != e_PlayerRole_GK &&
-      !match->IsInSetPiece() &&
-      ((match->GetActualTime_ms() / 10 + static_cast<unsigned long>(CastPlayer()->GetID())) % 3 !=
-       0)) {
-    const Vector3 ballPos2D = match->GetBall()->Predict(0).Get2D();
-    const float distToBall = (ballPos2D - CastPlayer()->GetPosition().Get2D()).GetLength();
-    if (distToBall > 12.0f && lastDesiredDirection.GetLength() > 0.01f) {
-      PlayerCommand cmd;
-      cmd.desiredFunctionType = e_FunctionType_Movement;
-      cmd.useDesiredMovement = true;
-      cmd.desiredDirection = lastDesiredDirection;
-      cmd.desiredVelocityFloat = lastDesiredVelocity;
-      cmd.useDesiredLookAt = true;
-      cmd.desiredLookAt = CastPlayer()->GetPosition() + lastDesiredDirection * 10.0f;
-      commandQueue.push_back(cmd);
-      return;
-    }
-  }
-#endif
   lastSwitchTimeDuration_ms = 0;
   lastSwitchTime_ms = 0;
 
