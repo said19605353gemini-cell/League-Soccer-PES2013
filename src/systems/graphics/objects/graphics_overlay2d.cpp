@@ -23,6 +23,8 @@ GraphicsOverlay2D::GraphicsOverlay2D(GraphicsScene* graphicsScene) : GraphicsObj
   position[1] = 0;
   size[0] = 0;
   size[1] = 0;
+  displaySize[0] = 0;
+  displaySize[1] = 0;
   // printf("CREATING GFX OBJECT\n");
 }
 
@@ -71,6 +73,8 @@ void GraphicsOverlay2D_Image2DInterpreter::OnLoad(boost::intrusive_ptr<Resource<
     caller->position[1] = 0;
     caller->size[0] = image->w;
     caller->size[1] = image->h;
+    caller->displaySize[0] = image->w;
+    caller->displaySize[1] = image->h;
   } else {
     OnChange(surface);
   }
@@ -96,6 +100,8 @@ void GraphicsOverlay2D_Image2DInterpreter::OnChange(
     // surface was resized
     caller->size[0] = image->w;
     caller->size[1] = image->h;
+    caller->displaySize[0] = image->w;
+    caller->displaySize[1] = image->h;
     caller->texture->GetResource()->ResizeTexture(image, e_InternalPixelFormat_RGBA8,
                                                   alpha ? e_PixelFormat_RGBA : e_PixelFormat_RGB,
                                                   alpha, false);
@@ -110,6 +116,11 @@ void GraphicsOverlay2D_Image2DInterpreter::OnMove(int x, int y) {
   caller->position[1] = y;
 }
 
+void GraphicsOverlay2D_Image2DInterpreter::OnResizeDisplay(int w, int h) {
+  caller->displaySize[0] = std::max(0, w);
+  caller->displaySize[1] = std::max(0, h);
+}
+
 void GraphicsOverlay2D_Image2DInterpreter::OnPoke() {
   if (!caller->texture) {
     return;
@@ -119,8 +130,8 @@ void GraphicsOverlay2D_Image2DInterpreter::OnPoke() {
   queueEntry.texture = caller->texture;
   queueEntry.position[0] = caller->position[0];
   queueEntry.position[1] = caller->position[1];
-  queueEntry.size[0] = caller->size[0];
-  queueEntry.size[1] = caller->size[1];
+  queueEntry.size[0] = caller->displaySize[0];
+  queueEntry.size[1] = caller->displaySize[1];
   caller->GetGraphicsScene()->GetGraphicsSystem()->GetOverlay2DQueue().PushMessage(queueEntry);
 }
 

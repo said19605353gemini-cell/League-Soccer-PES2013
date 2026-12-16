@@ -86,6 +86,19 @@ void Image2D::SetPosition(const Vector3& newPosition, bool updateSpatialData) {
   SetPosition(int(floor(newPosition.coords[0])), int(floor(newPosition.coords[1])));
 }
 
+void Image2D::SetDisplaySize(int w, int h) {
+  subjectMutex.lock();
+
+  int observersSize = observers.size();
+  for (int i = 0; i < observersSize; i++) {
+    IImage2DInterpreter* image2DInterpreter =
+        static_cast<IImage2DInterpreter*>(observers.at(i).get());
+    image2DInterpreter->OnResizeDisplay(w, h);
+  }
+
+  subjectMutex.unlock();
+}
+
 Vector3 Image2D::GetPosition() const {
   subjectMutex.lock();
   Vector3 tmp(position[0], position[1], 0);

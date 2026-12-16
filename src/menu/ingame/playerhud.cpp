@@ -112,9 +112,18 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   this->AddView(conditionCaption[0]);
   conditionCaption[0]->Show();
 
+  staminaBgImage[0] = new Gui2Image(windowManager, "hud_player0_stm_bg", 2.2f, 95.3f, 23.6f, 1.6f);
+  this->AddView(staminaBgImage[0]);
+  staminaBgImage[0]->Show();
+
   staminaImage[0] = new Gui2Image(windowManager, "hud_player0_stm", 2.2f, 95.3f, 23.6f, 1.6f);
   this->AddView(staminaImage[0]);
   staminaImage[0]->Show();
+
+  powerGaugeBgImage[0] =
+      new Gui2Image(windowManager, "hud_player0_power_bg", 2.2f, 89.2f, 23.6f, 1.5f);
+  this->AddView(powerGaugeBgImage[0]);
+  powerGaugeBgImage[0]->Hide();
 
   powerGaugeImage[0] = new Gui2Image(windowManager, "hud_player0_power", 2.2f, 89.2f, 23.6f, 1.5f);
   this->AddView(powerGaugeImage[0]);
@@ -140,22 +149,52 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   this->AddView(conditionCaption[1]);
   conditionCaption[1]->Show();
 
+  staminaBgImage[1] = new Gui2Image(windowManager, "hud_player1_stm_bg", 74.2f, 95.3f, 23.6f, 1.6f);
+  this->AddView(staminaBgImage[1]);
+  staminaBgImage[1]->Show();
+
   staminaImage[1] = new Gui2Image(windowManager, "hud_player1_stm", 74.2f, 95.3f, 23.6f, 1.6f);
   this->AddView(staminaImage[1]);
   staminaImage[1]->Show();
+
+  powerGaugeBgImage[1] =
+      new Gui2Image(windowManager, "hud_player1_power_bg", 74.2f, 89.2f, 23.6f, 1.5f);
+  this->AddView(powerGaugeBgImage[1]);
+  powerGaugeBgImage[1]->Hide();
 
   powerGaugeImage[1] = new Gui2Image(windowManager, "hud_player1_power", 74.2f, 89.2f, 23.6f, 1.5f);
   this->AddView(powerGaugeImage[1]);
   powerGaugeImage[1]->Hide();
 
+  auto drawSlotBackground = [](Gui2Image* bgView) {
+    if (!bgView || !bgView->GetImage2D())
+      return;
+    boost::intrusive_ptr<Image2D> img = bgView->GetImage2D();
+    Vector3 sz = img->GetSize();
+    int w = static_cast<int>(sz.coords[0]);
+    int h = static_cast<int>(sz.coords[1]);
+    if (w > 2 && h > 2) {
+      img->DrawRectangle(0, 0, w, h, Vector3(20, 20, 20), 170);
+      img->DrawRectangle(0, 0, w, 1, Vector3(0, 0, 0), 210);
+      img->DrawRectangle(0, h - 1, w, 1, Vector3(0, 0, 0), 250);
+      img->DrawRectangle(0, 0, 1, h, Vector3(0, 0, 0), 250);
+      img->DrawRectangle(w - 1, 0, 1, h, Vector3(0, 0, 0), 210);
+      img->OnChange();
+    }
+  };
+
   overheadFont = LoadPes13OverheadFont();
   for (int i = 0; i < 2; i++) {
+    drawSlotBackground(staminaBgImage[i]);
+    drawSlotBackground(powerGaugeBgImage[i]);
     overheadCursorImage[i] =
         new Gui2Image(windowManager, "hud_overhead_cursor_" + int_to_str(i), 0.0f, 0.0f, 24.0f, 5.8f);
     this->AddView(overheadCursorImage[i]);
     overheadCursorImage[i]->Hide();
     lastStamina[i] = -1.0f;
     lastPowerGauge[i] = -1.0f;
+    lastStaminaColorBand[i] = -1;
+    lastPowerColorBand[i] = -1;
   }
 
   this->Show();
@@ -285,35 +324,30 @@ void Gui2PlayerHUD::Put() {
       activePlayer = team->GetLastTouchPlayer();
     }
 
-    auto drawBar = [](boost::intrusive_ptr<Image2D>& img, float factor, const Vector3& color) {
+    auto updateGpuScaledBar = [](boost::intrusive_ptr<Image2D>& img, float factor, int band,
+                                 int& cachedBand, const Vector3& color) {
       if (!img)
         return;
       Vector3 imgSize = img->GetSize();
       int w = static_cast<int>(imgSize.coords[0]);
       int h = static_cast<int>(imgSize.coords[1]);
-      if (w > 2 && h > 2) {
-        // Clear background
-        img->DrawRectangle(0, 0, w, h, Vector3(20, 20, 20), 160);
+      if (w <= 2 || h <= 2)
+        return;
 
-        // Draw inner fill with a slight vertical gradient for a glossy look
-        int fillW = static_cast<int>(factor * (w - 2));
-        if (fillW > 0) {
-          for (int y = 1; y < h - 1; y++) {
-            float dist = std::abs((float)y - (h / 2.0f)) / (h / 2.0f);
-            float brightness = 0.6f + 0.4f * (1.0f - dist);  // Brighter in the middle
-            Vector3 rowColor = color * brightness;
-            img->DrawRectangle(1, y, fillW, 1, rowColor, 220);
-          }
+      // Only paint & upload full glossy gradient texture when color band changes;
+      // scale horizontal bar width purely via GPU quad transform (SetDisplaySize).
+      if (band != cachedBand) {
+        cachedBand = band;
+        img->DrawRectangle(0, 0, w, h, Vector3(0, 0, 0), 0);
+        for (int y = 1; y < h - 1; y++) {
+          float dist = std::abs(static_cast<float>(y) - (h / 2.0f)) / (h / 2.0f);
+          float brightness = 0.6f + 0.4f * (1.0f - dist);
+          img->DrawRectangle(0, y, w, 1, color * brightness, 225);
         }
-
-        // Borders (Inner Bevel)
-        img->DrawRectangle(0, 0, w, 1, Vector3(0, 0, 0), 200);      // Top
-        img->DrawRectangle(0, h - 1, w, 1, Vector3(0, 0, 0), 250);  // Bottom
-        img->DrawRectangle(0, 0, 1, h, Vector3(0, 0, 0), 250);      // Left
-        img->DrawRectangle(w - 1, 0, 1, h, Vector3(0, 0, 0), 200);  // Right
-
         img->OnChange();
       }
+      const int clampedFillW = std::clamp(static_cast<int>(factor * (w - 2)), 0, w - 2);
+      img->SetDisplaySize(clampedFillW, h);
     };
 
     if (activePlayer && activePlayer->GetPlayerData()) {
@@ -339,21 +373,27 @@ void Gui2PlayerHUD::Put() {
 
       float stamina = activePlayer->GetFatigueFactorInv();
       if (showStamina) {
+        staminaBgImage[t]->Show();
         staminaImage[t]->Show();
-        if (std::fabs(stamina - lastStamina[t]) > 0.02f) {
+        if (std::fabs(stamina - lastStamina[t]) > 0.01f) {
           boost::intrusive_ptr<Image2D> stmImg = staminaImage[t]->GetImage2D();
+          int band = 0;
           Vector3 color;
           if (stamina >= 0.50f) {
+            band = 0;
             color = Vector3(70, 220, 70);  // Green
           } else if (stamina >= 0.25f) {
+            band = 1;
             color = Vector3(240, 195, 40);  // Yellow
           } else {
+            band = 2;
             color = Vector3(225, 45, 45);  // Red
           }
-          drawBar(stmImg, stamina, color);
+          updateGpuScaledBar(stmImg, stamina, band, lastStaminaColorBand[t], color);
           lastStamina[t] = stamina;
         }
       } else {
+        staminaBgImage[t]->Hide();
         staminaImage[t]->Hide();
       }
     }
@@ -367,22 +407,28 @@ void Gui2PlayerHUD::Put() {
       }
     }
     if (showPowerBar && gaugeFactor > 0.01f) {
-      if (std::fabs(gaugeFactor - lastPowerGauge[t]) > 0.02f) {
+      if (std::fabs(gaugeFactor - lastPowerGauge[t]) > 0.01f) {
         boost::intrusive_ptr<Image2D> pwrImg = powerGaugeImage[t]->GetImage2D();
+        int band = 0;
         Vector3 color;
         if (gaugeFactor < 0.5f) {
+          band = 0;
           color = Vector3(50, 240, 50);  // Green
         } else if (gaugeFactor < 0.8f) {
+          band = 1;
           color = Vector3(240, 240, 50);  // Yellow
         } else {
+          band = 2;
           color = Vector3(255, 50, 50);  // Red
         }
-        drawBar(pwrImg, gaugeFactor, color);
+        updateGpuScaledBar(pwrImg, gaugeFactor, band, lastPowerColorBand[t], color);
         lastPowerGauge[t] = gaugeFactor;
       }
+      powerGaugeBgImage[t]->Show();
       powerGaugeImage[t]->Show();
     } else {
       if (lastPowerGauge[t] > 0.01f || !showPowerBar) {
+        powerGaugeBgImage[t]->Hide();
         powerGaugeImage[t]->Hide();
         lastPowerGauge[t] = 0.0f;
       }

@@ -7,6 +7,7 @@
 #include "../../AIsupport/AIfunctions.hpp"
 #include "../../humanspeed.hpp"
 #include "../../match.hpp"
+#include "../player.hpp"
 #include "../playerbase.hpp"
 #include "humanoid.hpp"
 #include "gltf_skinning.hpp"
@@ -489,7 +490,7 @@ void HumanoidBase::PrepareFullbodyModel(std::map<Vector3, Vector3>& colorCoords)
       joints[i].orientation = Quaternion(QUATERNION_IDENTITY);
     }
 
-    gpuSkinMatrices.resize(gltfJointRetargetMap.size());
+    gpuSkinPoses.resize(gltfJointRetargetMap.size());
     usesGpuSkinning = true;
     fullbodyGeom->OnUpdateGeometryData(true);
     UpdateFullbodyModel(false);
@@ -763,25 +764,33 @@ void HumanoidBase::UpdateFullbodyNodes() {
 }
 
 bool HumanoidBase::NeedsModelUpdate() {
+#ifdef GF_ANDROID_LITE
+  if (fetchedbuf_LowDetailMode &&
+      fetchedbuf_bodyUpdatePhase != 1 - fetchedbuf_bodyUpdatePhaseOffset) {
+    return false;
+  }
+  return true;
+#else
   if (buf_LowDetailMode && buf_bodyUpdatePhase != 1 - buf_bodyUpdatePhaseOffset)
     return false;
   else
     return true;
+#endif
 }
 
 void HumanoidBase::UpdateFullbodyModel(bool updateSrc) {
   if (usesGpuSkinning && !updateSrc) {
     const size_t count = gltfJointRetargetMap.size();
-    if (gpuSkinMatrices.size() != count) {
-      gpuSkinMatrices.resize(count);
+    if (gpuSkinPoses.size() != count) {
+      gpuSkinPoses.resize(count);
     }
     for (size_t g = 0; g < count; ++g) {
       const int ej = gltfJointRetargetMap[g];
-      gpuSkinMatrices[g] = ComputeSkinMatrix(joints[ej].origPos, joints[ej].position,
+      gpuSkinPoses[g] = ComputeSkinJointPose(joints[ej].origPos, joints[ej].position,
                                              joints[ej].orientation, zMultiplier);
     }
     boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))
-        ->SetSkinMatrices(gpuSkinMatrices);
+        ->SetSkinJointPoses(gpuSkinPoses);
     return;
   }
 
@@ -948,10 +957,12 @@ void HumanoidBase::UploadFullbodyModel() {
 */
 
 void HumanoidBase::Process() {
-  _cache_AgilityFactor =
-      GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
-  _cache_AccelerationFactor =
-      GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
+  if (match && (match->GetIterations() & 255u) == 0u) {
+    _cache_AgilityFactor =
+        GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
+    _cache_AccelerationFactor =
+        GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
+  }
 
   decayingPositionOffset *= 0.95f;
   if (decayingPositionOffset.GetLength() < 0.005)
@@ -1275,17 +1286,44 @@ void HumanoidBase::FetchPutBuffers(unsigned long putTime_ms) {
 }
 
 void HumanoidBase::Put() {
-  // unsigned long timeDiff_ms =
-  // match->GetTimeSincePreviousPut_ms();//EnvironmentManager::GetInstance().GetTime_ms() -
-  // match->GetPreviousTime_ms();
-  //  the apply function doesn't know better than that it is displaying snapshot times, so continue
-  //  this hoax into the timeDiff_ms value. then, the temporalsmoother will convert it to 'realtime'
-  //  once again
   unsigned long timeDiff_ms =
       fetchedbuf_animApplyBuffer.snapshotTime_ms - fetchedbuf_previousSnapshotTime_ms;
-  // printf("diff: %lu\n", timeDiff_ms);
   timeDiff_ms = clamp(timeDiff_ms, 10, 50);
   fetchedbuf_previousSnapshotTime_ms = fetchedbuf_animApplyBuffer.snapshotTime_ms;
+
+#ifdef GF_ANDROID_LITE
+  const bool forceFullUpdate =
+      match->GetPause() || !usesGpuSkinning || player->GetExternalController() != nullptr ||
+      match->GetDesignatedPossessionPlayer() == player;
+  if (!forceFullUpdate && !match->IsWorldPosNearCamera(fetchedbuf_animApplyBuffer.position, 6.5f)) {
+    inCameraView = false;
+    lastBlendTimestamp_ms = fetchedbuf_animApplyBuffer.snapshotTime_ms;
+    const Vector3 newOffset = fetchedbuf_animApplyBuffer.position.Get2D();
+    const Vector3 delta = newOffset - fullbodyOffset;
+    fullbodyOffset = newOffset;
+    fullbodyNode->SetPosition(fullbodyOffset, false);
+    if (hairStyle) {
+      hairStyle->SetPosition(hairStyle->GetPosition() + delta, false);
+    }
+    return;
+  }
+  const bool justEnteredView = !inCameraView;
+  inCameraView = true;
+  if (!forceFullUpdate && !justEnteredView && fetchedbuf_LowDetailMode &&
+      fetchedbuf_bodyUpdatePhase != 1 - fetchedbuf_bodyUpdatePhaseOffset) {
+    lastBlendTimestamp_ms = fetchedbuf_animApplyBuffer.snapshotTime_ms;
+    const Vector3 newOffset = fetchedbuf_animApplyBuffer.position.Get2D();
+    const Vector3 delta = newOffset - fullbodyOffset;
+    fullbodyOffset = newOffset;
+    fullbodyNode->SetPosition(fullbodyOffset, false);
+    if (hairStyle) {
+      hairStyle->SetPosition(hairStyle->GetPosition() + delta, false);
+    }
+    return;
+  }
+#else
+  inCameraView = true;
+#endif
 
   for (unsigned int i = 0; i < buf_TemporalHumanoidNodes.size(); i++) {
     // first, restore the previous non-temporal-smoothed values, so the Apply() function can use

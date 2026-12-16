@@ -189,11 +189,23 @@ void GameTask::PutPhase() {
     match->GetOfficialPlayers(officials);
 
     for (unsigned int i = 0; i < players.size(); i++) {
+#ifdef GF_ANDROID_LITE
+      if (match->GetPause() ||
+          (players.at(i)->IsInCameraView() && players.at(i)->NeedsModelUpdate()))
+        playersToProcess.push_back(players.at(i));
+#else
       if (match->GetPause() || players.at(i)->NeedsModelUpdate())
         playersToProcess.push_back(players.at(i));
+#endif
     }
     for (unsigned int i = 0; i < officials.size(); i++) {
+#ifdef GF_ANDROID_LITE
+      if (match->GetPause() ||
+          (officials.at(i)->IsInCameraView() && officials.at(i)->NeedsModelUpdate()))
+        playersToProcess.push_back(officials.at(i));
+#else
       playersToProcess.push_back(officials.at(i));
+#endif
     }
 
     // printf("%i players, %i threads.\n", playersToProcess.size(), threadCount);

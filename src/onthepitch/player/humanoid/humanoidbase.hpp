@@ -203,6 +203,7 @@ public:
   void PrepareFullbodyModel(std::map<Vector3, Vector3>& colorCoords);
   void UpdateFullbodyNodes();
   bool NeedsModelUpdate();
+  bool IsInCameraView() const { return inCameraView; }
   bool UsesGpuSkinning() const { return usesGpuSkinning; }
   void UpdateFullbodyModel(bool updateSrc = false);
 
@@ -328,8 +329,9 @@ protected:
 
   boost::intrusive_ptr<Node> fullbodyNode;
   bool usesGpuSkinning = false;
+  bool inCameraView = true;
   std::vector<int> gltfJointRetargetMap;
-  std::vector<Matrix4> gpuSkinMatrices;
+  std::vector<SkinJointPose> gpuSkinPoses;
   HumanoidIKIndices ikIndices;
   const Animation* lastBlendedAnim = nullptr;
   unsigned long animBlendElapsed_ms = 120;

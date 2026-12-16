@@ -95,10 +95,12 @@ bool _PassFiddlingEnabled() {
 }
 
 void Humanoid::Process() {
-  _cache_AgilityFactor =
-      GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
-  _cache_AccelerationFactor =
-      GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
+  if (match && (match->GetIterations() & 255u) == 0u) {
+    _cache_AgilityFactor =
+        GetConfiguration()->GetReal("gameplay_agilityfactor", _default_AgilityFactor);
+    _cache_AccelerationFactor =
+        GetConfiguration()->GetReal("gameplay_accelerationfactor", _default_AccelerationFactor);
+  }
 
   // this might be the solution to long-term inbalance
   decayingPositionOffset *= 0.95f;

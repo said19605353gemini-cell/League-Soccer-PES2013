@@ -94,6 +94,7 @@ public:
 
   void UpdateFullbodyNodes() { humanoid->UpdateFullbodyNodes(); }
   bool NeedsModelUpdate() { return humanoid->NeedsModelUpdate(); }
+  bool IsInCameraView() const { return !humanoid || humanoid->IsInCameraView(); }
   bool UsesGpuSkinning() const { return humanoid && humanoid->UsesGpuSkinning(); }
   void UpdateFullbodyModel() { humanoid->UpdateFullbodyModel(); }
 

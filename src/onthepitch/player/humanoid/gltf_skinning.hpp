@@ -7,6 +7,7 @@
 #include "base/math/matrix4.hpp"
 #include "base/math/quaternion.hpp"
 #include "base/math/vector3.hpp"
+#include "scene/objects/geometry.hpp"
 
 namespace blunted {
 
@@ -19,6 +20,11 @@ std::vector<int> BuildRetargetMap(const std::vector<std::string>& gltfJointNames
 //   v' = Rotate(v - restOrigPos * zMultiplier, currentRot) + currentPos * zMultiplier
 Matrix4 ComputeSkinMatrix(const Vector3& restOrigPos, const Vector3& currentPos,
                           const Quaternion& currentRot, float zMultiplier);
+
+// Computes compact GPU-skinning pose (quaternion + translation) without building a 4x4 matrix
+// on the CPU; the vertex shader expands the quaternion rotation on the GPU.
+SkinJointPose ComputeSkinJointPose(const Vector3& restOrigPos, const Vector3& currentPos,
+                                   const Quaternion& currentRot, float zMultiplier);
 
 }  // namespace blunted
 

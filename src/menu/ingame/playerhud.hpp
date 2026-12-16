@@ -27,7 +27,9 @@ protected:
   Gui2Caption* playerNameCaption[2];
   Gui2Caption* roleCaption[2];
   Gui2Caption* conditionCaption[2];
+  Gui2Image* staminaBgImage[2];
   Gui2Image* staminaImage[2];
+  Gui2Image* powerGaugeBgImage[2];
   Gui2Image* powerGaugeImage[2];
 
   Gui2Image* overheadCursorImage[2];
@@ -39,6 +41,8 @@ protected:
   std::string lastCondition[2];
   float lastStamina[2];
   float lastPowerGauge[2];
+  int lastStaminaColorBand[2];
+  int lastPowerColorBand[2];
 };
 
 #endif

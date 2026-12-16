@@ -270,6 +270,7 @@ public:
 
   boost::intrusive_ptr<Camera> GetCamera() { return camera; }
   Quaternion GetCameraWorldOrientation() const { return cameraNodeOrientation * cameraOrientation; }
+  bool IsWorldPosNearCamera(const Vector3& worldPos, float padMeters = 6.5f) const;
   std::shared_ptr<AnimCollection> GetAnims() { return anims; }
 
   void Get();

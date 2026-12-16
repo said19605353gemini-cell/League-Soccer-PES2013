@@ -23,6 +23,7 @@ public:
 
   void SetPosition(int x, int y);
   virtual void SetPosition(const Vector3& newPosition, bool updateSpatialData = true);
+  void SetDisplaySize(int w, int h);
   virtual Vector3 GetPosition() const;
   Vector3 GetSize() const;
   void PutPixel(int x, int y, const Vector3& color, int alpha = 255);
@@ -52,6 +53,7 @@ public:
   virtual void OnUnload() = 0;
   virtual void OnChange(boost::intrusive_ptr<Resource<Surface>> surface) = 0;
   virtual void OnMove(int x, int y) = 0;
+  virtual void OnResizeDisplay(int w, int h) {}
   virtual void OnPoke() = 0;
 
 protected:

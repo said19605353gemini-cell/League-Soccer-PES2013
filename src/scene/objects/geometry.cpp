@@ -95,6 +95,20 @@ void Geometry::SetSkinMatrices(const std::vector<Matrix4>& matrices) {
   subjectMutex.unlock();
 }
 
+void Geometry::SetSkinJointPoses(const std::vector<SkinJointPose>& poses) {
+  subjectMutex.lock();
+  skinJointPoses = poses;
+
+  int observersSize = observers.size();
+  for (int i = 0; i < observersSize; i++) {
+    IGeometryInterpreter* geometryInterpreter =
+        static_cast<IGeometryInterpreter*>(observers.at(i).get());
+    geometryInterpreter->OnUpdateSkinJointPoses(skinJointPoses);
+  }
+
+  subjectMutex.unlock();
+}
+
 boost::intrusive_ptr<Resource<GeometryData>> Geometry::GetGeometryData() {
   return geometryData;
 }

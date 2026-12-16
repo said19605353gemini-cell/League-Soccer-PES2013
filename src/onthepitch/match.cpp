@@ -2939,6 +2939,11 @@ void Match::Put() {
   cameraNode->SetRotation(fetchedbuf_cameraNodeOrientation, false);
   camera->SetFOV(fetchedbuf_cameraFOV);
   camera->SetCapping(fetchedbuf_cameraNearCap, fetchedbuf_cameraFarCap);
+#ifdef GF_ANDROID_LITE
+  if (cameraNode) {
+    cameraNode->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
+  }
+#endif
 
   if (!GetPause()) {
     if (GetDebugMode() == e_DebugMode_AI && GetDebugOverlay()) {
@@ -3075,6 +3080,40 @@ void Match::Put() {
 
 boost::intrusive_ptr<Node> Match::GetDynamicNode() {
   return dynamicNode;
+}
+
+bool Match::IsWorldPosNearCamera(const Vector3& worldPos, float padMeters) const {
+  if (!camera) {
+    return true;
+  }
+  const Vector3 camPos = fetchedbuf_cameraNodePosition;
+  const Quaternion camRot = fetchedbuf_cameraNodeOrientation * fetchedbuf_cameraOrientation;
+  const float farCap = std::min(fetchedbuf_cameraFarCap, 115.0f);
+  const float nearCap = fetchedbuf_cameraNearCap;
+  const float fovRad = clamp(fetchedbuf_cameraFOV, 15.0f, 120.0f) * (pi / 180.0f);
+  const float halfV = std::tan(fovRad * 0.5f) * 1.15f;
+  const float halfH = halfV * 2.40f;
+
+  struct FrustumCheckPlane {
+    Vector3 origin;
+    Vector3 normal;
+  };
+  const FrustumCheckPlane planes[6] = {
+      {camPos + camRot * Vector3(0, 0, -nearCap), (camRot * Vector3(0, 0, -1)).GetNormalized()},
+      {camPos + camRot * Vector3(0, 0, -farCap), (camRot * Vector3(0, 0, 1)).GetNormalized()},
+      {camPos, (camRot * Vector3(-1.0f, 0.0f, -halfH)).GetNormalized()},
+      {camPos, (camRot * Vector3(1.0f, 0.0f, -halfH)).GetNormalized()},
+      {camPos, (camRot * Vector3(0.0f, -1.0f, -halfV)).GetNormalized()},
+      {camPos, (camRot * Vector3(0.0f, 1.0f, -halfV)).GetNormalized()},
+  };
+  const Vector3 testPos = worldPos + Vector3(0.0f, 0.0f, 1.0f);
+  for (int i = 0; i < 6; ++i) {
+    const float dist = (testPos - planes[i].origin).GetDotProduct(planes[i].normal);
+    if (dist < -padMeters) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void Match::ApplyReplayFrame(unsigned long replayTime_ms) {

@@ -222,8 +222,10 @@ struct Scene3DVsUniforms {
 static_assert(sizeof(Scene3DVsUniforms) == 208, "Scene3DVsUniforms must be 208 bytes");
 
 struct Scene3DSkinningUniforms {
-  float jointMatrices[32 * 16];
+  float jointRots[32 * 4];
+  float jointTrans[32 * 4];
 };
+static_assert(sizeof(Scene3DSkinningUniforms) == 1024, "Scene3DSkinningUniforms must be 1024 bytes");
 
 struct Scene3DFsUniforms {
   float lightDirAndNight[4];      // xyz = light dir, w = nightFactor
@@ -335,7 +337,8 @@ cbuffer vs_scene_params : register(b0) {
   float4 useSkinning;
 };
 cbuffer vs_skin_params : register(b1) {
-  row_major float4x4 jointMatrices[32];
+  float4 jointRots[32];
+  float4 jointTrans[32];
 };
 struct VSIn {
   float3 position : TEXCOORD0;
@@ -354,6 +357,10 @@ float3 safeNorm(float3 v) {
   float l = length(v);
   return l > 1e-6 ? v / l : float3(0.0, 0.0, 1.0);
 }
+float3 rotateQuat(float4 q, float3 v) {
+  float3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
 VSOut main(VSIn inp) {
   VSOut o;
   float4 localPos = float4(inp.position, 1.0);
@@ -363,13 +370,20 @@ VSOut main(VSIn inp) {
     int j1 = clamp((int)(inp.joints_0.y + 0.5), 0, 31);
     int j2 = clamp((int)(inp.joints_0.z + 0.5), 0, 31);
     int j3 = clamp((int)(inp.joints_0.w + 0.5), 0, 31);
-    float4x4 skinMat =
-        inp.weights_0.x * jointMatrices[j0] +
-        inp.weights_0.y * jointMatrices[j1] +
-        inp.weights_0.z * jointMatrices[j2] +
-        inp.weights_0.w * jointMatrices[j3];
-    localPos = mul(localPos, skinMat);
-    localNorm = float4(safeNorm(mul(localNorm, skinMat).xyz), 0.0);
+    float4 w = inp.weights_0;
+    float wSum = w.x + w.y + w.z + w.w;
+    float3 p0 = rotateQuat(jointRots[j0], inp.position) + jointTrans[j0].xyz;
+    float3 p1 = rotateQuat(jointRots[j1], inp.position) + jointTrans[j1].xyz;
+    float3 p2 = rotateQuat(jointRots[j2], inp.position) + jointTrans[j2].xyz;
+    float3 p3 = rotateQuat(jointRots[j3], inp.position) + jointTrans[j3].xyz;
+    float3 blendedP = p0 * w.x + p1 * w.y + p2 * w.z + p3 * w.w + inp.position * max(0.0, 1.0 - wSum);
+    float3 n0 = rotateQuat(jointRots[j0], inp.normal);
+    float3 n1 = rotateQuat(jointRots[j1], inp.normal);
+    float3 n2 = rotateQuat(jointRots[j2], inp.normal);
+    float3 n3 = rotateQuat(jointRots[j3], inp.normal);
+    float3 blendedN = n0 * w.x + n1 * w.y + n2 * w.z + n3 * w.w + inp.normal * max(0.0, 1.0 - wSum);
+    localPos = float4(blendedP, 1.0);
+    localNorm = float4(safeNorm(blendedN), 0.0);
   }
   float4 wp = mul(localPos, modelMatrix);
   o.v_worldPos = wp.xyz;
@@ -678,7 +692,8 @@ struct vs_scene_params {
   float4 useSkinning;
 };
 struct vs_skin_params {
-  float4x4 jointMatrices[32];
+  float4 jointRots[32];
+  float4 jointTrans[32];
 };
 struct VSIn {
   float3 position [[attribute(0)]];
@@ -697,6 +712,10 @@ static float3 safeNorm(float3 v) {
   float l = length(v);
   return l > 1e-6 ? v / l : float3(0.0, 0.0, 1.0);
 }
+static float3 rotateQuat(float4 q, float3 v) {
+  float3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
 vertex VSOut vs_main(VSIn inp [[stage_in]],
                      constant vs_scene_params& u [[buffer(0)]],
                      constant vs_skin_params& sk [[buffer(1)]]) {
@@ -708,13 +727,20 @@ vertex VSOut vs_main(VSIn inp [[stage_in]],
     int j1 = clamp(int(inp.joints_0.y + 0.5), 0, 31);
     int j2 = clamp(int(inp.joints_0.z + 0.5), 0, 31);
     int j3 = clamp(int(inp.joints_0.w + 0.5), 0, 31);
-    float4x4 skinMat =
-        inp.weights_0.x * sk.jointMatrices[j0] +
-        inp.weights_0.y * sk.jointMatrices[j1] +
-        inp.weights_0.z * sk.jointMatrices[j2] +
-        inp.weights_0.w * sk.jointMatrices[j3];
-    localPos = skinMat * localPos;
-    localNorm = float4(safeNorm((skinMat * localNorm).xyz), 0.0);
+    float4 w = inp.weights_0;
+    float wSum = w.x + w.y + w.z + w.w;
+    float3 p0 = rotateQuat(sk.jointRots[j0], inp.position) + sk.jointTrans[j0].xyz;
+    float3 p1 = rotateQuat(sk.jointRots[j1], inp.position) + sk.jointTrans[j1].xyz;
+    float3 p2 = rotateQuat(sk.jointRots[j2], inp.position) + sk.jointTrans[j2].xyz;
+    float3 p3 = rotateQuat(sk.jointRots[j3], inp.position) + sk.jointTrans[j3].xyz;
+    float3 blendedP = p0 * w.x + p1 * w.y + p2 * w.z + p3 * w.w + inp.position * max(0.0, 1.0 - wSum);
+    float3 n0 = rotateQuat(sk.jointRots[j0], inp.normal);
+    float3 n1 = rotateQuat(sk.jointRots[j1], inp.normal);
+    float3 n2 = rotateQuat(sk.jointRots[j2], inp.normal);
+    float3 n3 = rotateQuat(sk.jointRots[j3], inp.normal);
+    float3 blendedN = n0 * w.x + n1 * w.y + n2 * w.z + n3 * w.w + inp.normal * max(0.0, 1.0 - wSum);
+    localPos = float4(blendedP, 1.0);
+    localNorm = float4(safeNorm(blendedN), 0.0);
   }
   float4 wp = u.modelMatrix * localPos;
   o.v_worldPos = wp.xyz;
@@ -1012,7 +1038,8 @@ uniform mat4 modelMatrix;
 uniform mat4 viewMatrix;
 uniform mat4 projectionMatrix;
 uniform vec4 useSkinning;
-uniform mat4 jointMatrices[32];
+uniform vec4 jointRots[32];
+uniform vec4 jointTrans[32];
 
 in vec3 position;
 in vec3 normal;
@@ -1029,18 +1056,34 @@ vec3 safeNorm(vec3 v) {
   return l > 1e-6 ? v / l : vec3(0.0, 0.0, 1.0);
 }
 
+vec3 rotateQuat(vec4 q, vec3 v) {
+  vec3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+
 void main() {
   vec4 localPos = vec4(position, 1.0);
   vec3 localNorm = normal;
 
   if (useSkinning.x > 0.5) {
-    mat4 skinMat =
-        weights_0.x * jointMatrices[clamp(int(joints_0.x + 0.5), 0, 31)] +
-        weights_0.y * jointMatrices[clamp(int(joints_0.y + 0.5), 0, 31)] +
-        weights_0.z * jointMatrices[clamp(int(joints_0.z + 0.5), 0, 31)] +
-        weights_0.w * jointMatrices[clamp(int(joints_0.w + 0.5), 0, 31)];
-    localPos = skinMat * localPos;
-    localNorm = safeNorm(mat3(skinMat) * localNorm);
+    int j0 = clamp(int(joints_0.x + 0.5), 0, 31);
+    int j1 = clamp(int(joints_0.y + 0.5), 0, 31);
+    int j2 = clamp(int(joints_0.z + 0.5), 0, 31);
+    int j3 = clamp(int(joints_0.w + 0.5), 0, 31);
+    float wSum = weights_0.x + weights_0.y + weights_0.z + weights_0.w;
+    vec3 p0 = rotateQuat(jointRots[j0], position) + jointTrans[j0].xyz;
+    vec3 p1 = rotateQuat(jointRots[j1], position) + jointTrans[j1].xyz;
+    vec3 p2 = rotateQuat(jointRots[j2], position) + jointTrans[j2].xyz;
+    vec3 p3 = rotateQuat(jointRots[j3], position) + jointTrans[j3].xyz;
+    localPos = vec4(p0 * weights_0.x + p1 * weights_0.y + p2 * weights_0.z + p3 * weights_0.w +
+                        position * max(0.0, 1.0 - wSum),
+                    1.0);
+    vec3 n0 = rotateQuat(jointRots[j0], normal);
+    vec3 n1 = rotateQuat(jointRots[j1], normal);
+    vec3 n2 = rotateQuat(jointRots[j2], normal);
+    vec3 n3 = rotateQuat(jointRots[j3], normal);
+    localNorm = safeNorm(n0 * weights_0.x + n1 * weights_0.y + n2 * weights_0.z +
+                         n3 * weights_0.w + normal * max(0.0, 1.0 - wSum));
   }
 
   vec4 wp = modelMatrix * localPos;
@@ -1842,8 +1885,9 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
         continue;
       }
 
-      const bool useSkin = !skyboxPass && !entry.skinMatrices.empty() && vbEntry.hasSkinning &&
-                           vbEntry.skinVb.id != SG_INVALID_ID;
+      const bool useSkin = !skyboxPass &&
+                           (!entry.skinJointPoses.empty() || !entry.skinMatrices.empty()) &&
+                           vbEntry.hasSkinning && vbEntry.skinVb.id != SG_INVALID_ID;
 #ifdef GF_ANDROID_LITE
       if (!skyboxPass) {
         if (useSkin) {
@@ -1877,9 +1921,27 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 
       if (useSkin) {
         Scene3DSkinningUniforms skinU{};
-        const size_t cnt = std::min<size_t>(entry.skinMatrices.size(), 32u);
-        for (size_t i = 0; i < cnt; ++i) {
-          PackMatrix4ColumnMajor(entry.skinMatrices[i], &skinU.jointMatrices[i * 16]);
+        if (!entry.skinJointPoses.empty()) {
+          const size_t cnt = std::min<size_t>(entry.skinJointPoses.size(), 32u);
+          for (size_t i = 0; i < cnt; ++i) {
+            std::memcpy(&skinU.jointRots[i * 4], entry.skinJointPoses[i].rot, 4 * sizeof(float));
+            std::memcpy(&skinU.jointTrans[i * 4], entry.skinJointPoses[i].trans, 4 * sizeof(float));
+          }
+        } else {
+          const size_t cnt = std::min<size_t>(entry.skinMatrices.size(), 32u);
+          for (size_t i = 0; i < cnt; ++i) {
+            const Matrix4& m = entry.skinMatrices[i];
+            Quaternion q;
+            q.Set(Matrix3(m));
+            skinU.jointRots[i * 4 + 0] = static_cast<float>(q.elements[0]);
+            skinU.jointRots[i * 4 + 1] = static_cast<float>(q.elements[1]);
+            skinU.jointRots[i * 4 + 2] = static_cast<float>(q.elements[2]);
+            skinU.jointRots[i * 4 + 3] = static_cast<float>(q.elements[3]);
+            skinU.jointTrans[i * 4 + 0] = static_cast<float>(m.elements[3]);
+            skinU.jointTrans[i * 4 + 1] = static_cast<float>(m.elements[7]);
+            skinU.jointTrans[i * 4 + 2] = static_cast<float>(m.elements[11]);
+            skinU.jointTrans[i * 4 + 3] = 0.0f;
+          }
         }
         sg_apply_uniforms(SG_SHADERSTAGE_VS, 1, SG_RANGE(skinU));
       }
@@ -2161,7 +2223,7 @@ void SokolRenderer3D::ExecuteRenderOverlay2D(
                                           static_cast<real>(context_height), 0.0f, 0.1f, 10.0f);
 
   for (const auto& entry : overlay2DQueue) {
-    if (!entry.texture) {
+    if (!entry.texture || entry.size[0] <= 0 || entry.size[1] <= 0) {
       continue;
     }
     const int texId = entry.texture->GetResource()->GetID();
@@ -2317,7 +2379,8 @@ void SokolRenderer3D::InitializePipelines() {
     if (skinned) {
       sd.vs.uniform_blocks[1].size = sizeof(Scene3DSkinningUniforms);
       sd.vs.uniform_blocks[1].layout = SG_UNIFORMLAYOUT_NATIVE;
-      sd.vs.uniform_blocks[1].uniforms[0] = {"jointMatrices", SG_UNIFORMTYPE_MAT4, 32};
+      sd.vs.uniform_blocks[1].uniforms[0] = {"jointRots", SG_UNIFORMTYPE_FLOAT4, 32};
+      sd.vs.uniform_blocks[1].uniforms[1] = {"jointTrans", SG_UNIFORMTYPE_FLOAT4, 32};
     }
 
     sd.fs.uniform_blocks[0].size = sizeof(Scene3DFsUniforms);
@@ -3609,15 +3672,29 @@ void SokolRenderer3D::UploadTextureWithMips(int textureID, SDL_Surface* baseImag
     return;
   }
 
-  // Ensure mips match RGBA8 byte count before passing to sokol
+  // Ensure mips match RGBA8 byte count before passing to sokol (expand 3-channel KTX2 RGB8 mips).
   std::vector<Surface::MipLevel> rgbaMips;
   bool canUsePrebuilt = !mips.empty();
   if (canUsePrebuilt) {
     rgbaMips.reserve(mips.size());
     for (const auto& m : mips) {
-      const size_t expectedRgba = static_cast<size_t>(m.width) * static_cast<size_t>(m.height) * 4u;
+      const size_t pxCount = static_cast<size_t>(m.width) * static_cast<size_t>(m.height);
+      const size_t expectedRgba = pxCount * 4u;
+      const size_t expectedRgb = pxCount * 3u;
       if (m.pixels.size() == expectedRgba) {
         rgbaMips.push_back(m);
+      } else if (m.pixels.size() == expectedRgb) {
+        Surface::MipLevel converted;
+        converted.width = m.width;
+        converted.height = m.height;
+        converted.pixels.resize(expectedRgba);
+        for (size_t i = 0; i < pxCount; ++i) {
+          converted.pixels[i * 4u + 0u] = m.pixels[i * 3u + 0u];
+          converted.pixels[i * 4u + 1u] = m.pixels[i * 3u + 1u];
+          converted.pixels[i * 4u + 2u] = m.pixels[i * 3u + 2u];
+          converted.pixels[i * 4u + 3u] = 255u;
+        }
+        rgbaMips.push_back(std::move(converted));
       } else {
         canUsePrebuilt = false;
         break;

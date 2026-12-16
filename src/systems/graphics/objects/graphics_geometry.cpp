@@ -63,6 +63,16 @@ std::vector<Matrix4> GraphicsGeometry::GetSkinMatrices() const {
   return skinMatrices;
 }
 
+void GraphicsGeometry::SetSkinJointPoses(const std::vector<SkinJointPose>& poses) {
+  std::lock_guard<std::mutex> lock(skinMatricesMutex);
+  skinJointPoses = poses;
+}
+
+std::vector<SkinJointPose> GraphicsGeometry::GetSkinJointPoses() const {
+  std::lock_guard<std::mutex> lock(skinMatricesMutex);
+  return skinJointPoses;
+}
+
 GraphicsGeometry_GeometryInterpreter::GraphicsGeometry_GeometryInterpreter(GraphicsGeometry* caller)
     : caller(caller), usesIndices(false) {}
 
@@ -459,6 +469,11 @@ void GraphicsGeometry_GeometryInterpreter::OnUpdateSkinMatrices(
   caller->SetSkinMatrices(matrices);
 }
 
+void GraphicsGeometry_GeometryInterpreter::OnUpdateSkinJointPoses(
+    const std::vector<SkinJointPose>& poses) {
+  caller->SetSkinJointPoses(poses);
+}
+
 void GraphicsGeometry_GeometryInterpreter::OnUnload() {
   // printf("resetting link to vertexbuffer.. ");
   caller->vertexBuffer.reset();
@@ -489,6 +504,7 @@ void GraphicsGeometry_GeometryInterpreter::GetVertexBufferQueue(
   queueEntry.position = caller->GetPosition();
   queueEntry.rotation = caller->GetRotation();
   queueEntry.skinMatrices = caller->GetSkinMatrices();
+  queueEntry.skinJointPoses = caller->GetSkinJointPoses();
   queue.push_back(queueEntry);
 }
 

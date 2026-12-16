@@ -20,6 +20,7 @@ public:
 
   int position[2];
   int size[2];
+  int displaySize[2];
 
 protected:
 };
@@ -33,6 +34,7 @@ public:
   virtual void OnUnload();
   virtual void OnChange(boost::intrusive_ptr<Resource<Surface>> surface);
   virtual void OnMove(int x, int y);
+  virtual void OnResizeDisplay(int w, int h);
   virtual void OnPoke();
 
 protected:

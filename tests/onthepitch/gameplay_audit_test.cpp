@@ -760,6 +760,25 @@ TEST(GltfSkinningTest, RetargetMapAndComputeSkinMatrixMatchCpuFormula) {
   EXPECT_NEAR(actual.coords[0], expected.coords[0], 1e-4f);
   EXPECT_NEAR(actual.coords[1], expected.coords[1], 1e-4f);
   EXPECT_NEAR(actual.coords[2], expected.coords[2], 1e-4f);
+
+  // Verify compact GPU SkinJointPose shader math matches ComputeSkinMatrix & CPU formula.
+  const blunted::SkinJointPose gp1 =
+      blunted::ComputeSkinJointPose(restPos1, curPos1, rot1, zMult);
+  const blunted::SkinJointPose gp2 =
+      blunted::ComputeSkinJointPose(restPos2, curPos2, rot2, zMult);
+  auto evalShaderQuatTrans = [](const blunted::SkinJointPose& gp,
+                                const blunted::Vector3& pt) -> blunted::Vector3 {
+    const blunted::Vector3 qxyz(gp.rot[0], gp.rot[1], gp.rot[2]);
+    const float qw = gp.rot[3];
+    const blunted::Vector3 t = qxyz.GetCrossProduct(pt) * 2.0f;
+    const blunted::Vector3 rotated = pt + t * qw + qxyz.GetCrossProduct(t);
+    return rotated + blunted::Vector3(gp.trans[0], gp.trans[1], gp.trans[2]);
+  };
+  const blunted::Vector3 gpuBlended = evalShaderQuatTrans(gp1, v) * w1 +
+                                      evalShaderQuatTrans(gp2, v) * w2;
+  EXPECT_NEAR(gpuBlended.coords[0], expected.coords[0], 1e-4f);
+  EXPECT_NEAR(gpuBlended.coords[1], expected.coords[1], 1e-4f);
+  EXPECT_NEAR(gpuBlended.coords[2], expected.coords[2], 1e-4f);
 }
 
 }  // namespace

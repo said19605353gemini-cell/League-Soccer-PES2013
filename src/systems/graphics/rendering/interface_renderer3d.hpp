@@ -9,6 +9,7 @@
 #include "base/math/matrix4.hpp"
 #include "base/math/vector3.hpp"
 #include "base/sdl_surface.hpp"
+#include "scene/objects/geometry.hpp"
 #include "scene/resources/surface.hpp"
 #include "types/material.hpp"
 #include "types/resource.hpp"
@@ -51,6 +52,7 @@ struct VertexBufferQueueEntry {
   Vector3 position;
   Quaternion rotation;
   std::vector<Matrix4> skinMatrices;
+  std::vector<SkinJointPose> skinJointPoses;
   // todo: think about this: int id_cache; // for quick access - getting resource's id needs
   // mutexing and all
 };
