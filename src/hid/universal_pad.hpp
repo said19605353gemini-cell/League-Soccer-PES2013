@@ -36,6 +36,9 @@ inline bool NameIndicatesDirectInputPad(const char* name) {
          lower.find("f310") != std::string::npos ||
          lower.find("rumblepad") != std::string::npos ||
          lower.find("usb joystick") != std::string::npos ||
+         lower.find("dragonrise") != std::string::npos ||
+         lower.find("twin usb") != std::string::npos ||
+         lower.find("0079") != std::string::npos ||
          lower.find("generic") != std::string::npos;
 }
 
@@ -100,7 +103,15 @@ inline void ResolveUniversalGamepadRawDefaults(int instanceIdInt, const char* de
     outRaw[i] = base[i];
   }
 
-  if (forceDirectInput || joyId == 0 || !SDL_IsGamepad(joyId)) {
+  const bool isGenericUsbDirectInput =
+      deviceName != nullptr &&
+      (std::string(deviceName).find("0079") != std::string::npos ||
+       std::string(deviceName).find("USB Joystick") != std::string::npos ||
+       std::string(deviceName).find("usb joystick") != std::string::npos ||
+       std::string(deviceName).find("DragonRise") != std::string::npos ||
+       std::string(deviceName).find("Twin USB") != std::string::npos);
+
+  if (forceDirectInput || isGenericUsbDirectInput || joyId == 0 || !SDL_IsGamepad(joyId)) {
     return;
   }
 
