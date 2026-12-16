@@ -1996,9 +1996,11 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
   }
 #endif
 
+#ifndef __EMSCRIPTEN__
   RenderInstancedCrowd(
       projMat, viewMat,
       static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
+#endif
 
 #ifdef __EMSCRIPTEN__
   if (!s_loggedFirstMatch3D && buffer.visibleGeometry.size() >= 10 && drawable_width > 1 &&
@@ -2069,11 +2071,6 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
             " pxClear=(" + std::to_string(pxAfterClear[0]) + "," +
             std::to_string(pxAfterClear[1]) + "," + std::to_string(pxAfterClear[2]) + "," +
             std::to_string(pxAfterClear[3]) + ")" +
-            " pxGeom=(" + std::to_string(pxAfterGeom[0]) + "," +
-            std::to_string(pxAfterGeom[1]) + "," + std::to_string(pxAfterGeom[2]) + "," +
-            std::to_string(pxAfterGeom[3]) + ")" +
-            " lightCol=(" + std::to_string(lightColor.coords[0]) + "," +
-            std::to_string(lightColor.coords[1]) + "," + std::to_string(lightColor.coords[2]) + ")" +
             " pxGeom=(" + std::to_string(pxAfterGeom[0]) + "," +
             std::to_string(pxAfterGeom[1]) + "," + std::to_string(pxAfterGeom[2]) + "," +
             std::to_string(pxAfterGeom[3]) + ")" +
@@ -2455,7 +2452,7 @@ void SokolRenderer3D::InitializePipelines() {
 }
 
 void SokolRenderer3D::InitializeCrowdBuffers() {
-#ifdef GF_ANDROID_LITE
+#if defined(GF_ANDROID_LITE) || defined(__EMSCRIPTEN__)
   crowdInstanceCount = 0;
   crowdVertexCount = 0;
   return;
@@ -3417,11 +3414,7 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   }
 
 #ifdef __ANDROID__
-#ifdef GF_ANDROID_LITE
-  constexpr int kMaxAndroidTexDim = 256;
-#else
   constexpr int kMaxAndroidTexDim = 512;
-#endif
   std::vector<unsigned char> resizedRgba;
   if (w > kMaxAndroidTexDim || h > kMaxAndroidTexDim) {
     resizedRgba.assign(rgba, rgba + static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);

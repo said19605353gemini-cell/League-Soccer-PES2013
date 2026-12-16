@@ -274,9 +274,7 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   Log(e_Notice, "Match", "Match", "Generating pitch");
 
-#if defined(GF_ANDROID_LITE)
-  GeneratePitch(512, 256, 256, 128, 512, 256);
-#elif defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
   GeneratePitch(1024, 512, 512, 256, 1024, 512);
 #else
   if (IsReleaseVersion()) {
