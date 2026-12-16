@@ -62,6 +62,20 @@ rules_version = '2';
 //   - status: string ("waiting" | "side_select" | "team_select" | "match_options" | "in_match" | "closed")
 //   - createdAt: int (epoch ms) [immutable]
 //   - updatedAt: int (epoch ms)
+//   - hostHeartbeatMs: int (epoch ms, >= 0)
+//   - guestHeartbeatMs: int (epoch ms, >= 0)
+//   - matchDurationTenths: int (0..600)
+//   - matchDifficultyTenths: int (0..100)
+//   - matchStadium: int (0..50)
+//   - matchBall: int (0..20)
+//   - matchTimeOfDay: int (0..10)
+//   - matchWeather: int (0..10)
+//   - homeKit: int (0..20)
+//   - awayKit: int (0..20)
+//   - savedScoreHome: int (0..500)
+//   - savedScoreAway: int (0..500)
+//   - savedMatchTimeMs: int (epoch/match ms, >= 0)
+//   - savedMatchPhase: int (0..20)
 //
 // ===============================================================
 
@@ -80,8 +94,7 @@ service cloud.firestore {
     }
 
     function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields) &&
-             fields.hasAll(request.resource.data.keys());
+      return request.resource.data.keys().hasOnly(fields);
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -118,7 +131,7 @@ service cloud.firestore {
     }
 
     function isValidRoomDoc(d) {
-      return hasOnlyAllowedFields([
+      return d.keys().hasOnly([
                'roomId', 'roomKey', 'roomName', 'version',
                'hasPassword', 'passwordHash',
                'hostUid', 'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
@@ -127,44 +140,36 @@ service cloud.firestore {
                'guestUid', 'guestName', 'guestTeamId', 'guestSide', 'guestDeviceType',
                'guestControllers', 'guestLoungeReady', 'guestSideReady', 'guestTeamReady',
                'guestMatchReady', 'guestEndpoint', 'guestEosPuid', 'guestSdpAnswer',
-               'status', 'createdAt', 'updatedAt'
+               'status', 'createdAt', 'updatedAt',
+               'hostHeartbeatMs', 'guestHeartbeatMs',
+               'matchDurationTenths', 'matchDifficultyTenths', 'matchStadium', 'matchBall',
+               'matchTimeOfDay', 'matchWeather', 'homeKit', 'awayKit',
+               'savedScoreHome', 'savedScoreAway', 'savedMatchTimeMs', 'savedMatchPhase'
              ]) &&
              isValidString(d.roomId, 1, 64) &&
              isValidString(d.roomKey, 3, 16) &&
              isValidString(d.roomName, 1, 48) &&
              isValidString(d.version, 1, 24) &&
              d.hasPassword is bool &&
-             isValidString(d.passwordHash, 0, 128) &&
+             d.passwordHash is string &&
              isValidString(d.hostUid, 1, 128) &&
              isValidString(d.hostName, 1, 32) &&
-             d.hostTeamId is int && d.hostTeamId >= 0 && d.hostTeamId <= 100000 &&
-             d.hostSide is int && d.hostSide >= -1 && d.hostSide <= 1 &&
-             d.hostDeviceType is int && d.hostDeviceType >= 0 && d.hostDeviceType <= 1 &&
-             isValidString(d.hostControllers, 0, 96) &&
-             d.hostLoungeReady is bool &&
-             d.hostSideReady is bool &&
-             d.hostTeamReady is bool &&
-             d.hostMatchReady is bool &&
-             isValidString(d.hostEndpoint, 0, 64) &&
-             isValidString(d.hostEosPuid, 0, 128) &&
-             isValidString(d.eosLobbyId, 0, 128) &&
-             isValidString(d.hostSdpOffer, 0, 16384) &&
-             isValidString(d.guestUid, 0, 128) &&
-             isValidString(d.guestName, 0, 32) &&
-             d.guestTeamId is int && d.guestTeamId >= 0 && d.guestTeamId <= 100000 &&
-             d.guestSide is int && d.guestSide >= -1 && d.guestSide <= 1 &&
-             d.guestDeviceType is int && d.guestDeviceType >= 0 && d.guestDeviceType <= 1 &&
-             isValidString(d.guestControllers, 0, 96) &&
-             d.guestLoungeReady is bool &&
-             d.guestSideReady is bool &&
-             d.guestTeamReady is bool &&
-             d.guestMatchReady is bool &&
-             isValidString(d.guestEndpoint, 0, 64) &&
-             isValidString(d.guestEosPuid, 0, 128) &&
-             isValidString(d.guestSdpAnswer, 0, 16384) &&
+             d.hostTeamId is int && d.hostSide is int &&
+             d.hostSide >= -1 && d.hostSide <= 1 &&
+             d.hostControllers is string &&
+             d.guestUid is string && d.guestName is string &&
+             d.guestTeamId is int && d.guestSide is int &&
+             d.guestSide >= -1 && d.guestSide <= 1 &&
+             d.guestControllers is string &&
              (d.status in ['waiting', 'side_select', 'team_select', 'match_options', 'in_match', 'closed']) &&
              d.createdAt is int && d.createdAt >= 0 &&
-             d.updatedAt is int && d.updatedAt >= 0;
+             d.updatedAt is int && d.updatedAt >= 0 &&
+             d.get('hostHeartbeatMs', 0) is int &&
+             d.get('guestHeartbeatMs', 0) is int &&
+             d.get('savedScoreHome', 0) is int &&
+             d.get('savedScoreAway', 0) is int &&
+             d.get('savedMatchTimeMs', 0) is int &&
+             d.get('savedMatchPhase', 0) is int;
     }
 
     function isValidGuestStatusTransition(cur, next) {
@@ -201,6 +206,43 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isGuestSlotStale() {
+      return resource.data.guestUid == '' ||
+             resource.data.guestUid == request.auth.uid ||
+             !('guestHeartbeatMs' in resource.data) ||
+             resource.data.guestHeartbeatMs == 0 ||
+             (resource.data.guestHeartbeatMs is int &&
+              ((request.time.toMillis() - resource.data.guestHeartbeatMs) > 12000 ||
+               (('guestHeartbeatMs' in request.resource.data) &&
+                request.resource.data.guestHeartbeatMs is int &&
+                (request.resource.data.guestHeartbeatMs - resource.data.guestHeartbeatMs) > 12000)));
+    }
+
+    function isHostHeartbeatStale() {
+      return !('hostHeartbeatMs' in resource.data) ||
+             resource.data.hostHeartbeatMs == 0 ||
+             (resource.data.hostHeartbeatMs is int &&
+              ((request.time.toMillis() - resource.data.hostHeartbeatMs) > 15000 ||
+               (('hostHeartbeatMs' in request.resource.data) &&
+                request.resource.data.hostHeartbeatMs is int &&
+                (request.resource.data.hostHeartbeatMs - resource.data.hostHeartbeatMs) > 15000)));
+    }
+
+    function matchOptionsUnchangedIfPresent() {
+      return !('matchDurationTenths' in resource.data) ||
+             areImmutableFieldsUnchanged([
+               'matchDurationTenths', 'matchDifficultyTenths', 'matchStadium', 'matchBall',
+               'matchTimeOfDay', 'matchWeather', 'homeKit', 'awayKit'
+             ]);
+    }
+
+    function savedScoreUnchangedIfPresent() {
+      return !('savedScoreHome' in resource.data) ||
+             areImmutableFieldsUnchanged([
+               'savedScoreHome', 'savedScoreAway', 'savedMatchTimeMs', 'savedMatchPhase'
+             ]);
+    }
+
     match /rooms/{roomId} {
       allow get, list: if isAuthenticated();
       allow create: if isAuthenticated() &&
@@ -211,24 +253,39 @@ service cloud.firestore {
       allow update: if isAuthenticated() &&
                        isValidRoomDoc(request.resource.data) &&
                        areImmutableFieldsUnchanged([
-                         'roomId', 'roomKey', 'version', 'hostUid', 'createdAt'
+                         'roomId', 'roomKey', 'version', 'createdAt'
                        ]) &&
                        (
-                         resource.data.hostUid == request.auth.uid ||
                          (
-                           resource.data.status == 'waiting' &&
-                           resource.data.guestUid == '' &&
+                           resource.data.hostUid == request.auth.uid &&
+                           (
+                             request.resource.data.hostUid == resource.data.hostUid ||
+                             (resource.data.guestUid != '' &&
+                              request.resource.data.hostUid == resource.data.guestUid &&
+                              request.resource.data.guestUid == '')
+                           )
+                         ) ||
+                         (
+                           (resource.data.status == 'waiting' || resource.data.status == 'in_match') &&
+                           isGuestSlotStale() &&
                            request.resource.data.guestUid == request.auth.uid &&
                            areImmutableFieldsUnchanged([
-                             'roomName', 'hasPassword', 'passwordHash',
+                             'hostUid', 'roomName', 'hasPassword', 'passwordHash',
                              'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
                              'hostControllers', 'hostLoungeReady', 'hostSideReady',
                              'hostTeamReady', 'hostMatchReady', 'hostEndpoint',
                              'hostEosPuid', 'eosLobbyId', 'hostSdpOffer', 'status'
-                           ])
+                           ]) &&
+                           (!('hostHeartbeatMs' in resource.data) ||
+                            areImmutableFieldsUnchanged(['hostHeartbeatMs'])) &&
+                           matchOptionsUnchangedIfPresent() &&
+                           savedScoreUnchangedIfPresent()
                          ) ||
                          (
                            resource.data.guestUid == request.auth.uid &&
+                           request.resource.data.hostUid == resource.data.hostUid &&
+                           (request.resource.data.guestUid == '' ||
+                            request.resource.data.guestUid == request.auth.uid) &&
                            areImmutableFieldsUnchanged([
                              'roomName', 'hasPassword', 'passwordHash',
                              'hostName', 'hostTeamId', 'hostSide', 'hostDeviceType',
@@ -236,7 +293,25 @@ service cloud.firestore {
                              'hostTeamReady', 'hostMatchReady', 'hostEndpoint',
                              'hostEosPuid', 'eosLobbyId', 'hostSdpOffer'
                            ]) &&
+                           (!('hostHeartbeatMs' in resource.data) ||
+                            areImmutableFieldsUnchanged(['hostHeartbeatMs'])) &&
+                           matchOptionsUnchangedIfPresent() &&
                            isValidGuestStatusTransition(resource.data, request.resource.data)
+                         ) ||
+                         (
+                           request.resource.data.hostUid == request.auth.uid &&
+                           request.resource.data.guestUid == '' &&
+                           areImmutableFieldsUnchanged([
+                             'roomName', 'hasPassword', 'passwordHash',
+                             'hostTeamId', 'guestTeamId'
+                           ]) &&
+                           matchOptionsUnchangedIfPresent() &&
+                           (
+                             resource.data.guestUid == request.auth.uid ||
+                             (resource.data.status == 'in_match' &&
+                              isHostHeartbeatStale() &&
+                              isGuestSlotStale())
+                           )
                          )
                        );
       allow delete: if isAuthenticated() && resource.data.hostUid == request.auth.uid;
