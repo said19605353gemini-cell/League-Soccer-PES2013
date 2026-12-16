@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="tr">
+
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -7,11 +8,13 @@
   <link rel="stylesheet" href="./wasm-shell.css" />
   <script src="./coi-serviceworker.js"></script>
 </head>
+
 <body>
   <header class="topbar">
     <div class="brand">
       <span>LEAGUE-SOCCER</span>
       <span class="badge">PES 2013 • v0.8.21 WASM</span>
+      <span class="badge">PES 2013 • v0.8.22 WASM</span>
     </div>
 
     <div id="crossBadge" class="cross-pill">
@@ -23,14 +26,15 @@
       <button id="btnControls" class="btn" type="button">Kontroller</button>
       <button id="btnDebug" class="btn" type="button">Debug / Sys</button>
       <button id="btnFullscreen" class="btn btn-gold" type="button">Tam Ekran</button>
-      <a class="btn" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases" target="_blank" rel="noopener">Indirmeler</a>
+      <a class="btn" href="https://github.com/said19605353gemini-cell/League-Soccer-PES2013/releases" target="_blank"
+        rel="noopener">Indirmeler</a>
     </div>
   </header>
 
   <main class="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
     <input id="mobileImeInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-           style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;" />
+      style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;" />
 
     <div id="loadingOverlay" class="overlay">
       <div class="card">
@@ -137,7 +141,7 @@
             const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
             glInfo = `${gl.getParameter(gl.VERSION)} | ${vendor} | ${renderer}`;
           }
-        } catch (_) {}
+        } catch (_) { }
         const mem = (performance && performance.memory)
           ? `${Math.round(performance.memory.usedJSHeapSize / 1048576)}MB / ${Math.round(performance.memory.jsHeapSizeLimit / 1048576)}MB`
           : "n/a";
@@ -181,13 +185,13 @@
             window.__gfUnlocked = true;
           }
           if (window.Module && Module.SDL3 && Module.SDL3.audioContext &&
-              Module.SDL3.audioContext.state === "suspended") {
-            Module.SDL3.audioContext.resume().catch(() => {});
+            Module.SDL3.audioContext.state === "suspended") {
+            Module.SDL3.audioContext.resume().catch(() => { });
           }
           if (window.miniaudio && window.miniaudio.unlock) {
             window.miniaudio.unlock();
           }
-        } catch (_) {}
+        } catch (_) { }
       };
 
       window.addEventListener("pointerdown", unlockAudio, { passive: true });
@@ -205,17 +209,17 @@
         if (!isTouchDevice) return;
         if (enable) {
           mobileImeInput.value = "";
-          try { mobileImeInput.focus({ preventScroll: true }); } catch (_) {}
+          try { mobileImeInput.focus({ preventScroll: true }); } catch (_) { }
         } else {
-          try { mobileImeInput.blur(); } catch (_) {}
-          try { canvas.focus({ preventScroll: true }); } catch (_) {}
+          try { mobileImeInput.blur(); } catch (_) { }
+          try { canvas.focus({ preventScroll: true }); } catch (_) { }
         }
       };
       if (mobileImeInput) {
         canvas.addEventListener("touchend", () => {
           if (window.__gfMobileImeArmed) {
             mobileImeInput.value = "";
-            try { mobileImeInput.focus({ preventScroll: true }); } catch (_) {}
+            try { mobileImeInput.focus({ preventScroll: true }); } catch (_) { }
           }
         }, { passive: true });
         mobileImeInput.addEventListener("input", () => {
@@ -223,7 +227,7 @@
           if (val && window.Module && Module.ccall) {
             try {
               Module.ccall("gf_inject_ime_text", null, ["string"], [val]);
-            } catch (_) {}
+            } catch (_) { }
           }
           mobileImeInput.value = "";
         });
@@ -276,27 +280,27 @@
             navigator.clipboard.writeText(debugDumpText.textContent).then(() => {
               btnDebugCopy.textContent = "Kopyalandi!";
               setTimeout(() => { btnDebugCopy.textContent = "Kopyala"; }, 1200);
-            }).catch(() => {});
+            }).catch(() => { });
           }
         });
       }
 
       btnFullscreen.addEventListener("click", () => {
         const fsElem = document.fullscreenElement || document.webkitFullscreenElement ||
-                       document.mozFullScreenElement;
+          document.mozFullScreenElement;
         if (fsElem) {
           const exitFs = document.exitFullscreen || document.webkitExitFullscreen ||
-                         document.mozCancelFullScreen;
-          if (exitFs) Promise.resolve(exitFs.call(document)).catch(() => {});
+            document.mozCancelFullScreen;
+          if (exitFs) Promise.resolve(exitFs.call(document)).catch(() => { });
         } else {
           const reqFs = canvas.requestFullscreen || canvas.webkitRequestFullscreen ||
-                        canvas.mozRequestFullScreen;
+            canvas.mozRequestFullScreen;
           if (reqFs) {
             Promise.resolve(reqFs.call(canvas)).then(() => {
               if (screen.orientation && screen.orientation.lock) {
-                screen.orientation.lock("landscape").catch(() => {});
+                screen.orientation.lock("landscape").catch(() => { });
               }
-            }).catch(() => {});
+            }).catch(() => { });
           }
         }
         canvas.focus();
@@ -309,7 +313,7 @@
           () => {
             try {
               if (typeof FS !== "undefined" && typeof IDBFS !== "undefined") {
-                try { FS.mkdir("/persist"); } catch (_) {}
+                try { FS.mkdir("/persist"); } catch (_) { }
                 FS.mount(IDBFS, {}, "/persist");
                 FS.syncfs(true, (err) => {
                   if (err) console.warn("[GF] IDBFS sync read warning:", err);
@@ -401,7 +405,4 @@
       }
 
       bootWasm();
-    })();
-  </script>
-</body>
-</html>
+ 

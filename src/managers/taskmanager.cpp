@@ -24,13 +24,9 @@ void TaskManager::Initialize() {
 }
 
 void TaskManager::EmptyQueue() {
-  // Drain worker queue promptly on multi-core mobile/desktop CPUs.
+  // Wait without busy-spinning CPU while worker queue drains.
   while (workQueue.GetPending() > 0) {
-#ifdef GF_ANDROID_LITE
-    std::this_thread::yield();
-#else
     EnvironmentManager::GetInstance().Pause_ms(1);
-#endif
   }
 }
 
@@ -84,11 +80,7 @@ void TaskManager::EnqueueWork(boost::intrusive_ptr<Command> message, bool notify
     if (workQueue.GetPending() > kMaxPendingWork) {
       Log(e_Warning, "TaskManager", "EnqueueWork", "Too much work to do! Waiting for worker queue...");
       while (workQueue.GetPending() > 0) {
-#ifdef GF_ANDROID_LITE
-        std::this_thread::yield();
-#else
         EnvironmentManager::GetInstance().Pause_ms(1);
-#endif
       }
     }
     workQueue.PushMessage(message, notify);

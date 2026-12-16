@@ -1069,8 +1069,21 @@ void RmlUiManager::PrepareFrameOnRenderThread(int drawableW, int drawableH) {
     fpsFrameCount_ = 0;
     accumRenderWorkMs_ = 0.0;
   }
+#ifdef GF_ANDROID_LITE
+  // Throttle RmlUi DOM/layout updates to ~20 Hz during live gameplay on Android Lite
+  // (menus still update immediately when mainMenuVisible is active).
+  static uint64_t s_lastLiteUiUpdateMs = 0;
+  const uint64_t uiNowMs = SDL_GetTicks();
+  if (mainVisibleAtomic_.load() || s_lastLiteUiUpdateMs == 0 ||
+      uiNowMs >= s_lastLiteUiUpdateMs + 50 || uiNowMs < s_lastLiteUiUpdateMs) {
+    s_lastLiteUiUpdateMs = uiNowMs;
+    SyncDocumentsOnRenderThread();
+    context_->Update();
+  }
+#else
   SyncDocumentsOnRenderThread();
   context_->Update();
+#endif
 }
 
 void RmlUiManager::ReportRenderTimingOnRenderThread(double renderWorkMs) {
