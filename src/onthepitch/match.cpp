@@ -411,7 +411,11 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
   if (Scheduler* sched = GetScheduler()) {
+#ifdef GF_ANDROID_LITE
+    sched->SetTaskSequenceTime("game", clamp(13 - gameSpeed, 11, 15));
+#else
     sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+#endif
   }
 
   gameSequenceInfo = GetScheduler()->GetTaskSequenceInfo("game");
@@ -1418,7 +1422,11 @@ void Match::Pause(bool doPause) {
   if (!doPause && !shotDramaSlowMoActive) {
     const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
     if (Scheduler* sched = GetScheduler()) {
-      sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+  #ifdef GF_ANDROID_LITE
+    sched->SetTaskSequenceTime("game", clamp(13 - gameSpeed, 11, 15));
+#else
+    sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+#endif
     }
   }
 }
@@ -1432,7 +1440,11 @@ void Match::ClearShotDrama() {
     shotDramaSlowMoActive = false;
     const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
     if (Scheduler* sched = GetScheduler()) {
-      sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+  #ifdef GF_ANDROID_LITE
+    sched->SetTaskSequenceTime("game", clamp(13 - gameSpeed, 11, 15));
+#else
+    sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+#endif
     }
   }
 }
@@ -2169,7 +2181,11 @@ void Match::Process() {
         shotDramaSlowMoActive = false;
         const int gameSpeed = clamp(GetConfiguration()->GetInt("match_game_speed", 0), -2, 2);
         if (Scheduler* sched = GetScheduler()) {
-          sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+      #ifdef GF_ANDROID_LITE
+    sched->SetTaskSequenceTime("game", clamp(13 - gameSpeed, 11, 15));
+#else
+    sched->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
+#endif
         }
       }
       if (!IsInPlay() || IsGoalScored()) {
