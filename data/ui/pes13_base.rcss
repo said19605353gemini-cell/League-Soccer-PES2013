@@ -486,6 +486,7 @@ body {
 .touch-slot-1 { border-color: #e6cc3ceb; }
 .touch-slot-2 { border-color: #df5353eb; }
 .touch-slot-3 { border-color: #34b8eaeb; }
+.touch-slot-4 { border-color: #a855f7eb; }
 
 .touch-action-btn.active {
   background-color: #1c2c44d4;
@@ -496,6 +497,7 @@ body {
 .touch-slot-1.active { background-color: #4f4619cc; border-color: #fff078ff; }
 .touch-slot-2.active { background-color: #521e22cc; border-color: #ff8e8eff; }
 .touch-slot-3.active { background-color: #16445acc; border-color: #82e5ffff; }
+.touch-slot-4.active { background-color: #3b1c5acc; border-color: #d8b4feff; }
 
 .touch-btn-icon {
   width: 44dp;
@@ -539,6 +541,7 @@ body {
 .touch-slot-1 .touch-tick { background-color: #e6cc3ceb; }
 .touch-slot-2 .touch-tick { background-color: #df5353eb; }
 .touch-slot-3 .touch-tick { background-color: #34b8eaeb; }
+.touch-slot-4 .touch-tick { background-color: #a855f7eb; }
 
 /* Hide swipe ticks on Defense buttons that have no swipe gesture */
 #gameplay-touch-layer.mode-defense .touch-slot-0 .touch-tick,

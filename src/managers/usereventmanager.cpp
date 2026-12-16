@@ -513,7 +513,7 @@ void UserEventManager::ReleaseAllInputs() {
     touchStickAnchorY = L.stickCy;
     touchStickX = 0.0f;
     touchStickY = 0.0f;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       touchBtnFingers[i] = 0;
       touchBtnStates[i] = false;
       touchBtnSwipe[i] = TouchSwipeDir::None;
@@ -689,7 +689,7 @@ void UserEventManager::SetTouchGameplayActive(bool active) {
     touchStickFinger = 0;
     touchStickX = 0.0f;
     touchStickY = 0.0f;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       touchBtnFingers[i] = 0;
       touchBtnStates[i] = false;
       touchBtnSwipe[i] = TouchSwipeDir::None;
@@ -954,16 +954,17 @@ TouchControlLayout UserEventManager::GetTouchControlLayout() const {
   L.stickCx = 0.075f + insetL + L.stickRx;
   L.stickCy = 0.745f - insetB * 0.65f;
 
-  // 4 Football League-style ergonomic arc buttons:
+  // 5 Football League-style ergonomic arc buttons (4 around KOSU):
   // Slot 0: bottom-left (PAS / DEGIS)
-  // Slot 1: upper-left (ARA / BASIN)
+  // Slot 1: upper-left (ORTA AC / KOSARAK BASKI)
   // Slot 2: upper-right (SUT / KAYARAK MUDAHALE)
   // Slot 3: bottom-right largest (KOSU & TEKNIK / KOSU)
-  static constexpr float kBaseBtnOffsetX[4] = {0.235f, 0.205f, 0.095f, 0.100f};
-  static constexpr float kBaseBtnCy[4] = {0.845f, 0.625f, 0.545f, 0.815f};
-  static constexpr float kBaseBtnW[4] = {0.088f, 0.088f, 0.092f, 0.112f};
-  static constexpr float kBaseBtnH[4] = {0.156f, 0.156f, 0.164f, 0.199f};
-  for (int i = 0; i < 4; ++i) {
+  // Slot 4: mid-left (ARA PAS / TAKIM BASKISI)
+  static constexpr float kBaseBtnOffsetX[5] = {0.235f, 0.175f, 0.075f, 0.100f, 0.245f};
+  static constexpr float kBaseBtnCy[5] = {0.865f, 0.515f, 0.555f, 0.815f, 0.675f};
+  static constexpr float kBaseBtnW[5] = {0.082f, 0.082f, 0.086f, 0.112f, 0.082f};
+  static constexpr float kBaseBtnH[5] = {0.146f, 0.146f, 0.153f, 0.199f, 0.146f};
+  for (int i = 0; i < 5; ++i) {
     L.btnW[i] = kBaseBtnW[i] * wScale;
     L.btnH[i] = kBaseBtnH[i];
     L.btnCx[i] = 1.0f - insetR - kBaseBtnOffsetX[i] * wScale;
@@ -1088,7 +1089,7 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
 
     int bestBtn = -1;
     float bestDist2 = 1.0e9f;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       const float rx = std::max(0.035f, L.btnW[i] * 0.62f);
       const float ry = std::max(0.045f, L.btnH[i] * 0.62f);
       const float dx = (fx - L.btnCx[i]) / rx;
@@ -1156,7 +1157,7 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
       updateStickFromFinger(fx, fy);
       return;
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       if (touchBtnFingers[i] == fid && touchBtnStates[i]) {
         const TouchSwipeDir dir = classifySwipe(i, fx, fy);
         if (dir != TouchSwipeDir::None && dir != touchBtnSwipe[i]) {
@@ -1246,7 +1247,7 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
       touchStickX = 0.0f;
       touchStickY = 0.0f;
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       if (touchBtnFingers[i] == fid) {
         touchBtnFingers[i] = 0;
         touchBtnStates[i] = false;
@@ -1284,8 +1285,8 @@ bool UserEventManager::GetTouchButton(int buttonFunction) const {
         return slotDown(0);
       case 10:  // e_ButtonFunction_Pressure (BASIN - hold)
         return slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up;
-      case 11:  // e_ButtonFunction_TeamPressure (BASIN - swipe UP)
-        return slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up;
+      case 11:  // e_ButtonFunction_TeamPressure (Slot 4 tap or BASIN swipe UP)
+        return slotDown(4) || (slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up);
       case 9:   // e_ButtonFunction_Sliding (KAYARAK MUDAHALE)
         return slotDown(2);
       case 14:  // e_ButtonFunction_Sprint (KOSU) — holding BASIN also sprints into the press
@@ -1302,8 +1303,8 @@ bool UserEventManager::GetTouchButton(int buttonFunction) const {
     case 5:   // e_ButtonFunction_HighPass (ORTA / Cross on tap, or PAS swipe UP)
       return (slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up) ||
              (slotDown(0) && touchBtnSwipe[0] == TouchSwipeDir::Up);
-    case 4:   // e_ButtonFunction_LongPass (ARA PAS on ORTA swipe UP)
-      return slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up;
+    case 4:   // e_ButtonFunction_LongPass (ARA PAS on Slot 4 tap, or ORTA swipe UP)
+      return slotDown(4) || (slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up);
     case 7:   // e_ButtonFunction_Shot (SUT)
       return slotDown(2);
     case 12:  // e_ButtonFunction_Switch (Chip Shot modifier when SUT swiped UP)
@@ -1376,7 +1377,7 @@ TouchVisualSnapshot UserEventManager::GetTouchVisualSnapshot() const {
   snap.stickAnchorY = snap.stickActive ? touchStickAnchorY : L.stickCy;
   snap.stickX = touchStickX;
   snap.stickY = touchStickY;
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 5; ++i) {
     snap.btnActive[i] = touchBtnStates[i];
     snap.btnSwipe[i] = touchBtnSwipe[i];
   }

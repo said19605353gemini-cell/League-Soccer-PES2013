@@ -3034,8 +3034,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
         ApplyAndroidSurfaceResolution(targetW, targetH);
       }
     }
-    context_width = std::max(1, targetW);
-    context_height = std::max(1, targetH);
+    context_width = std::max(1, width);
+    context_height = std::max(1, height);
     drawable_width = std::max(1, targetW);
     drawable_height = std::max(1, targetH);
   }

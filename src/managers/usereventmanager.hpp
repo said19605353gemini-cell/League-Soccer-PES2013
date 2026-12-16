@@ -77,9 +77,9 @@ struct TouchVisualSnapshot {
   float stickX = 0.0f;
   float stickY = 0.0f;
   bool stickActive = false;
-  bool btnActive[4] = {false, false, false, false};
-  TouchSwipeDir btnSwipe[4] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
-                               TouchSwipeDir::None};
+  bool btnActive[5] = {false, false, false, false, false};
+  TouchSwipeDir btnSwipe[5] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
+                               TouchSwipeDir::None, TouchSwipeDir::None};
   bool swipeTrailActive = false;
   std::vector<TouchSwipeTrailPoint> swipeTrail;
 };
@@ -99,15 +99,16 @@ struct TouchControlLayout {
   float stickRy = 0.138f;
   float stickKnobW = 0.076f;
   float stickKnobH = 0.135f;
-  // 4 ergonomic Football League-style action buttons:
-  // Slot 0 (bottom-left green):  PAS / DEGIS
-  // Slot 1 (upper-left yellow):  ARA / BASIN
-  // Slot 2 (upper-right red):    SUT / KAYARAK MUDAHALE
-  // Slot 3 (bottom-right cyan):  KOSU & TEKNIK BECERILER / KOSU (largest)
-  float btnCx[4] = {0.765f, 0.795f, 0.905f, 0.900f};
-  float btnCy[4] = {0.845f, 0.625f, 0.545f, 0.815f};
-  float btnW[4] = {0.088f, 0.088f, 0.092f, 0.112f};
-  float btnH[4] = {0.156f, 0.156f, 0.164f, 0.199f};
+  // 5 ergonomic Football League-style action buttons (4 arc buttons around KOSU):
+  // Slot 0 (bottom-left green):   PAS / DEGIS
+  // Slot 1 (upper-left yellow):   ORTA AC / KOSARAK BASKI
+  // Slot 2 (upper-right red):     SUT / KAYARAK MUDAHALE
+  // Slot 3 (bottom-right cyan):   KOSU & TEKNIK BECERILER / KOSU (largest)
+  // Slot 4 (mid-left purple):     ARA PAS / TAKIM BASKISI
+  float btnCx[5] = {0.765f, 0.825f, 0.925f, 0.900f, 0.755f};
+  float btnCy[5] = {0.865f, 0.515f, 0.555f, 0.815f, 0.675f};
+  float btnW[5] = {0.082f, 0.082f, 0.086f, 0.112f, 0.082f};
+  float btnH[5] = {0.146f, 0.146f, 0.153f, 0.199f, 0.146f};
   float pauseX = 0.928f;
   float pauseY = 0.022f;
   float pauseW = 0.052f;
@@ -251,14 +252,14 @@ protected:
   float touchStickAnchorY = 0.745f;
   float touchStickX = 0.0f;
   float touchStickY = 0.0f;
-  SDL_FingerID touchBtnFingers[4] = {0, 0, 0, 0};
-  bool touchBtnStates[4] = {false, false, false, false};
-  float touchBtnStartX[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  float touchBtnStartY[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  uint64_t touchBtnDownTicks_ms[4] = {0, 0, 0, 0};
-  uint64_t touchBtnMinHoldUntil_ms[4] = {0, 0, 0, 0};
-  TouchSwipeDir touchBtnSwipe[4] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
-                                    TouchSwipeDir::None};
+  SDL_FingerID touchBtnFingers[5] = {0, 0, 0, 0, 0};
+  bool touchBtnStates[5] = {false, false, false, false, false};
+  float touchBtnStartX[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  float touchBtnStartY[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  uint64_t touchBtnDownTicks_ms[5] = {0, 0, 0, 0, 0};
+  uint64_t touchBtnMinHoldUntil_ms[5] = {0, 0, 0, 0, 0};
+  TouchSwipeDir touchBtnSwipe[5] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
+                                    TouchSwipeDir::None, TouchSwipeDir::None};
   TouchShotModifier touchShotModifier = TouchShotModifier::None;
   bool touchLobThroughActive = false;
   bool touchSkillMovePending = false;

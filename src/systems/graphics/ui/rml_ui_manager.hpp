@@ -69,12 +69,13 @@ struct RmlTouchHudState {
   bool academyGkVisible = false;
   bool academyGkActive = false;
   TouchVisualSnapshot snap;
-  std::array<std::string, 4> btnLabels = {"PAS", "ARA", "SUT", "KOSU"};
-  std::array<std::string, 4> btnIcons = {
+  std::array<std::string, 5> btnLabels = {"PAS", "ORTA AC", "SUT", "KOSU", "ARA PAS"};
+  std::array<std::string, 5> btnIcons = {
       "media/ui/touch/icon_pass.png",
       "media/ui/touch/icon_through.png",
       "media/ui/touch/icon_shoot.png",
       "media/ui/touch/icon_sprint.png",
+      "media/ui/touch/icon_through.png",
   };
   std::string swipeCallout;
   std::string setPieceTitle;
@@ -129,8 +130,8 @@ public:
   bool IsFpsCounterVisible() const { return fpsVisibleAtomic_.load(); }
 
   void UpdateGameplayTouchState(bool visible, bool academyGkVisible, const TouchVisualSnapshot& snap,
-                                const std::array<std::string, 4>& labels,
-                                const std::array<std::string, 4>& icons,
+                                const std::array<std::string, 5>& labels,
+                                const std::array<std::string, 5>& icons,
                                 const std::string& swipeCallout, const std::string& setPieceTitle,
                                 const std::string& setPieceHint);
   void UpdateMenuTouchBarState(bool visible);
@@ -206,8 +207,8 @@ private:
   bool prevGameplayVisible_ = false;
   bool prevAcademyGkVisible_ = false;
   int prevTouchContext_ = -1;
-  std::array<bool, 4> prevBtnActive_{};
-  std::array<int, 4> prevBtnSwipe_{};
+  std::array<bool, 5> prevBtnActive_{};
+  std::array<int, 5> prevBtnSwipe_{};
   std::string prevSwipeCallout_;
   std::string prevSetPieceTitle_;
   float prevStickAnchorX_ = -99.0f;

@@ -101,8 +101,8 @@ GamePage::~GamePage() {
 #ifdef GF_USE_RMLUI
   RmlUiManager::GetInstance().SetTelemetryState(false, {});
   RmlUiManager::GetInstance().UpdateGameplayTouchState(
-      false, false, TouchVisualSnapshot{}, std::array<std::string, 4>{},
-      std::array<std::string, 4>{}, "", "", "");
+      false, false, TouchVisualSnapshot{}, std::array<std::string, 5>{},
+      std::array<std::string, 5>{}, "", "", "");
 #endif
 
   // todonow: only when connected in the first place?

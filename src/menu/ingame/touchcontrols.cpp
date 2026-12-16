@@ -88,8 +88,8 @@ Gui2TouchControls::Gui2TouchControls(Gui2WindowManager* windowManager)
 Gui2TouchControls::~Gui2TouchControls() {
 #ifdef GF_USE_RMLUI
   TouchVisualSnapshot empty;
-  std::array<std::string, 4> labels{};
-  std::array<std::string, 4> icons{};
+  std::array<std::string, 5> labels{};
+  std::array<std::string, 5> icons{};
   RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, empty, labels, icons, "", "",
                                                       "");
 #endif
@@ -99,8 +99,8 @@ void Gui2TouchControls::Hide() {
   Gui2View::Hide();
 #ifdef GF_USE_RMLUI
   TouchVisualSnapshot empty;
-  std::array<std::string, 4> labels{};
-  std::array<std::string, 4> icons{};
+  std::array<std::string, 5> labels{};
+  std::array<std::string, 5> icons{};
   RmlUiManager::GetInstance().UpdateGameplayTouchState(false, false, empty, labels, icons, "", "",
                                                       "");
 #endif
@@ -268,23 +268,27 @@ void Gui2TouchControls::ApplyResponsiveLayout() {
 void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
 #ifdef GF_USE_RMLUI
   const TouchVisualSnapshot snap = UserEventManager::GetInstance().GetTouchVisualSnapshot();
-  std::array<std::string, 4> labels;
-  std::array<std::string, 4> icons;
+  std::array<std::string, 5> labels;
+  std::array<std::string, 5> icons;
   if (snap.context == TouchGameplayContext::Defense) {
-    labels = {TR("touch_switch"), TR("touch_press"), TR("touch_slide"), TR("touch_sprint")};
+    labels = {TR("touch_switch"), TR("touch_press"), TR("touch_slide"), TR("touch_sprint"),
+              TR("touch_team_press")};
     icons = {
         "media/ui/touch/icon_switch.png",
         "media/ui/touch/icon_press.png",
         "media/ui/touch/icon_slide.png",
         "media/ui/touch/icon_sprint.png",
+        "media/ui/touch/icon_press.png",
     };
   } else {
-    labels = {TR("touch_pass"), TR("btn_highpass"), TR("touch_shoot"), TR("touch_sprint_skill")};
+    labels = {TR("touch_pass"), TR("touch_cross"), TR("touch_shoot"), TR("touch_sprint_skill"),
+              TR("touch_through")};
     icons = {
         "media/ui/touch/icon_pass.png",
-        "media/ui/touch/icon_through.png",
+        "media/ui/touch/icon_pass.png",
         "media/ui/touch/icon_shoot.png",
         "media/ui/touch/icon_sprint.png",
+        "media/ui/touch/icon_through.png",
     };
   }
 

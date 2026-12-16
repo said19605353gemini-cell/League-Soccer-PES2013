@@ -834,7 +834,7 @@ void RmlUiManager::SyncTouchHudDom() {
     };
 
     if (needFullLayout) {
-      for (int i = 0; i < 4; ++i) {
+      for (int i = 0; i < 5; ++i) {
         const std::string id = "touch-action-" + std::to_string(i);
         const float bw = L.btnW[i] * 100.0f;
         const float bh = L.btnH[i] * 100.0f;
@@ -852,7 +852,7 @@ void RmlUiManager::SyncTouchHudDom() {
         gp->SetClass("mode-defense", isDefense);
         gp->SetClass("mode-attack", !isDefense);
       }
-      for (int i = 0; i < 4; ++i) {
+      for (int i = 0; i < 5; ++i) {
         const std::string iconId = "touch-icon-" + std::to_string(i);
         const std::string lblId = "touch-label-" + std::to_string(i);
         SetElementImageSrc(touchHudDoc_, iconId.c_str(), state.btnIcons[i]);
@@ -910,7 +910,7 @@ void RmlUiManager::SyncTouchHudDom() {
       prevStickY_ = snap.stickY;
     }
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       const int swipeInt = static_cast<int>(snap.btnSwipe[i]);
       if (needFullLayout || snap.btnActive[i] != prevBtnActive_[i] || swipeInt != prevBtnSwipe_[i]) {
         const std::string id = "touch-action-" + std::to_string(i);
@@ -1210,8 +1210,8 @@ void RmlUiManager::SetFpsCounterVisible(bool visible) {
 
 void RmlUiManager::UpdateGameplayTouchState(bool visible, bool academyGkVisible,
                                             const TouchVisualSnapshot& snap,
-                                            const std::array<std::string, 4>& labels,
-                                            const std::array<std::string, 4>& icons,
+                                            const std::array<std::string, 5>& labels,
+                                            const std::array<std::string, 5>& icons,
                                             const std::string& swipeCallout,
                                             const std::string& setPieceTitle,
                                             const std::string& setPieceHint) {
