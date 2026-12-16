@@ -2948,9 +2948,9 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     int targetW = landW;
     int targetH = landH;
 #ifdef GF_ANDROID_LITE
-    constexpr int kDefaultCapH = 480;
-    constexpr int kThresholdH = 500;
-    constexpr int kMinUserH = 320;
+    constexpr int kDefaultCapH = 720;
+    constexpr int kThresholdH = 760;
+    constexpr int kMinUserH = 360;
 #else
     constexpr int kDefaultCapH = 720;
     constexpr int kThresholdH = 760;
@@ -3414,7 +3414,11 @@ void SokolRenderer3D::UploadTextureRgba8(int textureID, int w, int h, const unsi
   }
 
 #ifdef __ANDROID__
+#ifdef GF_ANDROID_LITE
+  constexpr int kMaxAndroidTexDim = 1024;
+#else
   constexpr int kMaxAndroidTexDim = 512;
+#endif
   std::vector<unsigned char> resizedRgba;
   if (w > kMaxAndroidTexDim || h > kMaxAndroidTexDim) {
     resizedRgba.assign(rgba, rgba + static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);

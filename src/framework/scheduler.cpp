@@ -341,10 +341,11 @@ bool Scheduler::Run() {
         timeout_ms = 100;  // wait for wakeup signal
       }
 
-      sequences.Unlock();
-      bool isMessage = somethingIsDone.wait_for(lock, std::chrono::milliseconds(timeout_ms)) !=
-                       std::cv_status::timeout;
-      sequences.Lock();
+      if (timeout_ms > 0) {
+        sequences.Unlock();
+        somethingIsDone.wait_for(lock, std::chrono::milliseconds(timeout_ms));
+        sequences.Lock();
+      }
 
       if (dueEntry.program != std::shared_ptr<TaskSequenceProgram>()) {
         if (verbose)
@@ -372,7 +373,12 @@ bool Scheduler::Run() {
 
     // cleanup unused resources
 
-    if (cleanUpTimeOffset > 5000) {  // every 5 seconds
+#ifdef GF_ANDROID_LITE
+    constexpr unsigned long kCleanUpInterval_ms = 60000;  // keep assets warm in abundant mobile RAM
+#else
+    constexpr unsigned long kCleanUpInterval_ms = 5000;   // every 5 seconds
+#endif
+    if (cleanUpTimeOffset > kCleanUpInterval_ms) {
       // printf("cleanup..\n");
       ResourceManagerPool::GetInstance().CleanUp();
       cleanUpTimeOffset = 0;

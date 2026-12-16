@@ -174,8 +174,10 @@ void MenuTask::ProcessPhase() {
       const int desiredFrameMs = TargetFpsToFrameTimeMs(targetFps);
       int schedulerFrameMs = desiredFrameMs;
 #if defined(__ANDROID__)
-      if (targetFps == 60) {
-        schedulerFrameMs = 12;
+      if (targetFps >= 60) {
+        // Let EGL VSync pace 60 FPS directly without integer-ms scheduler sleep jitter
+        // that otherwise causes 52 FPS misses on Android.
+        schedulerFrameMs = 0;
       }
 #endif
       if (schedulerFrameMs != lastGraphicsFrametime_ms) {
