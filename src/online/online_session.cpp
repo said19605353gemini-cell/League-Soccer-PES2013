@@ -1,5 +1,6 @@
 #include "online_session.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "../hid/ihidevice.hpp"
@@ -94,6 +95,9 @@ void OnlineSession::EnsureInitialized() {
 
 void OnlineSession::Shutdown() {
   shuttingDown_ = true;
+  if (!currentRoom_.roomId.empty() && user_.signedIn) {
+    SendP2PControlPacket(OnlineInputPacket::kTypePeerLeaving);
+  }
   {
     std::lock_guard<std::mutex> ql(queueMutex_);
     taskQueue_.clear();
@@ -108,37 +112,103 @@ void OnlineSession::Shutdown() {
   OnlineUser userCopy;
   OnlineRoom roomCopy;
   OnlineConfig cfgCopy;
+  int sc0 = 0;
+  int sc1 = 0;
+  int64_t mtMs = 0;
+  int mPhase = 0;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     userCopy = user_;
     roomCopy = currentRoom_;
     cfgCopy = config_;
+    sc0 = cachedScore0_;
+    sc1 = cachedScore1_;
+    mtMs = cachedMatchTimeMs_;
+    mPhase = cachedMatchPhase_;
   }
   if (userCopy.signedIn && !roomCopy.roomId.empty()) {
     FirebaseClient fb(cfgCopy);
+    OnlineRoom latest;
     std::string err;
-    if (roomCopy.hostUid == userCopy.uid) {
-      roomCopy.status = "closed";
-      roomCopy.updatedAtMs = CurrentEpochMs();
-      fb.UpdateRoom(userCopy, roomCopy, err);
-    } else if (roomCopy.guestUid == userCopy.uid) {
-      roomCopy.guestUid.clear();
-      roomCopy.guestName.clear();
-      roomCopy.guestControllers = "0:1";
-      roomCopy.guestLoungeReady = false;
-      roomCopy.guestSideReady = false;
-      roomCopy.guestTeamReady = false;
-      roomCopy.guestMatchReady = false;
-      roomCopy.guestEndpoint.clear();
-      roomCopy.guestEosPuid.clear();
-      roomCopy.updatedAtMs = CurrentEpochMs();
-      fb.UpdateRoom(userCopy, roomCopy, err);
+    if (!fb.GetRoom(userCopy, roomCopy.roomId, latest, err)) {
+      latest = roomCopy;
+    }
+    const int64_t now = CurrentEpochMs();
+    if (latest.status == "in_match") {
+      latest.savedScoreHome = sc0;
+      latest.savedScoreAway = sc1;
+      latest.savedMatchTimeMs = mtMs;
+      latest.savedMatchPhase = mPhase;
+      if (latest.hostUid == userCopy.uid) {
+        if (!latest.guestUid.empty()) {
+          // Transfer host ownership seamlessly to the surviving peer without touching settings.
+          latest.hostUid = latest.guestUid;
+          latest.hostName = latest.guestName;
+          latest.hostSide = latest.guestSide;
+          latest.hostDeviceType = latest.guestDeviceType;
+          latest.hostControllers = latest.guestControllers;
+          latest.hostEndpoint = latest.guestEndpoint;
+          latest.hostEosPuid = latest.guestEosPuid;
+          latest.hostHeartbeatMs = latest.guestHeartbeatMs;
+          latest.guestUid.clear();
+          latest.guestName.clear();
+          latest.guestEndpoint.clear();
+          latest.guestEosPuid.clear();
+          latest.guestSdpAnswer.clear();
+          latest.guestHeartbeatMs = 0;
+          latest.guestLoungeReady = false;
+          latest.guestSideReady = false;
+          latest.guestTeamReady = false;
+          latest.guestMatchReady = false;
+        } else {
+          // Leave in_match room open with saved state so the player can restart and resume.
+          latest.hostHeartbeatMs = 0;
+        }
+        latest.updatedAtMs = now;
+        fb.UpdateRoom(userCopy, latest, err);
+      } else if (latest.guestUid == userCopy.uid) {
+        latest.guestUid.clear();
+        latest.guestName.clear();
+        latest.guestControllers = "0:1";
+        latest.guestLoungeReady = false;
+        latest.guestSideReady = false;
+        latest.guestTeamReady = false;
+        latest.guestMatchReady = false;
+        latest.guestEndpoint.clear();
+        latest.guestEosPuid.clear();
+        latest.guestSdpAnswer.clear();
+        latest.guestHeartbeatMs = 0;
+        latest.updatedAtMs = now;
+        fb.UpdateRoom(userCopy, latest, err);
+      }
+    } else if (latest.hostUid == userCopy.uid) {
+      latest.status = "closed";
+      latest.updatedAtMs = now;
+      fb.UpdateRoom(userCopy, latest, err);
+    } else if (latest.guestUid == userCopy.uid) {
+      latest.guestUid.clear();
+      latest.guestName.clear();
+      latest.guestControllers = "0:1";
+      latest.guestLoungeReady = false;
+      latest.guestSideReady = false;
+      latest.guestTeamReady = false;
+      latest.guestMatchReady = false;
+      latest.guestEndpoint.clear();
+      latest.guestEosPuid.clear();
+      latest.guestSdpAnswer.clear();
+      latest.guestHeartbeatMs = 0;
+      latest.updatedAtMs = now;
+      fb.UpdateRoom(userCopy, latest, err);
     }
   }
 
   std::lock_guard<std::mutex> lock(mutex_);
   inOnlineMatch_ = false;
   pendingMatchLaunch_ = false;
+  localMatchSceneLoaded_ = false;
+  remoteMatchSceneLoaded_ = false;
+  peerConnectedInMatch_ = false;
+  pendingDisconnectPause_ = false;
   currentRoom_ = OnlineRoom{};
   appliedRemoteAnswer_.clear();
   appliedRemoteOffer_.clear();
@@ -422,6 +492,17 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
       remoteControllers_ = {{0, 1}};
       hasRemoteSideSync_ = false;
       sideSyncDirty_ = false;
+      localMatchSceneLoaded_ = false;
+      remoteMatchSceneLoaded_ = false;
+      remoteSceneJustJoined_ = false;
+      peerConnectedInMatch_ = false;
+      pendingDisconnectPause_ = false;
+      hasRemotePauseCmd_ = false;
+      forceReturnToLobby_ = false;
+      cachedScore0_ = 0;
+      cachedScore1_ = 0;
+      cachedMatchTimeMs_ = 0;
+      cachedMatchPhase_ = 0;
       statusMessage_ = "Oda kuruldu! Paylasim Key: " + currentRoom_.roomKey;
       errorMessage_.clear();
     } else {
@@ -459,11 +540,25 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
       if (!joined.eosLobbyId.empty()) {
         eos_.JoinLobbyById(joined.eosLobbyId);
       }
-      if (!joined.hostSdpOffer.empty() && joined.hostUid != u.uid && answerSdp.empty()) {
+      if (joined.hostUid == u.uid) {
+        std::string freshOffer;
+        std::string rtcErr;
+        webrtc_.Close();
+        RefreshWebRtcIceConfig(webrtc_, cfg);
+        if (webrtc_.CreateOffer(freshOffer, rtcErr) && !freshOffer.empty()) {
+          joined.hostSdpOffer = freshOffer;
+          joined.guestSdpAnswer.clear();
+          joined.hostHeartbeatMs = CurrentEpochMs();
+          joined.updatedAtMs = CurrentEpochMs();
+          std::string updErr;
+          fb.UpdateRoom(u, joined, updErr);
+        }
+      } else if (!joined.hostSdpOffer.empty() && answerSdp.empty()) {
         std::string rtcErr;
         if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
             !answerSdp.empty()) {
           joined.guestSdpAnswer = answerSdp;
+          joined.guestHeartbeatMs = CurrentEpochMs();
           joined.updatedAtMs = CurrentEpochMs();
           std::string updErr;
           fb.UpdateRoom(u, joined, updErr);
@@ -472,16 +567,31 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
       {
         std::lock_guard<std::mutex> lock(mutex_);
         currentRoom_ = joined;
+        appliedRemoteAnswer_.clear();
+        appliedRemoteOffer_.clear();
         lastPeerRxMs_ = 0;
         reconnecting_ = false;
         pingMs_ = -1;
+        localMatchSceneLoaded_ = false;
+        remoteMatchSceneLoaded_ = false;
+        peerConnectedInMatch_ = false;
+        pendingDisconnectPause_ = false;
         SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
         if (currentRoom_.status == "in_match") {
+          cachedScore0_ = currentRoom_.savedScoreHome;
+          cachedScore1_ = currentRoom_.savedScoreAway;
+          cachedMatchTimeMs_ = currentRoom_.savedMatchTimeMs;
+          cachedMatchPhase_ = currentRoom_.savedMatchPhase;
           launchTeam1Id_ = currentRoom_.hostTeamId;
           launchTeam2Id_ = currentRoom_.guestTeamId;
           launchIsHost_ = (currentRoom_.hostUid == user_.uid);
-          localSideSelection_ = launchIsHost_ ? -1 : ((currentRoom_.guestUid == user_.uid) ? 1 : 0);
-          remoteSideSelection_ = launchIsHost_ ? currentRoom_.guestSide : currentRoom_.hostSide;
+          const int oppSide = (currentRoom_.hostSide == -1) ? 1 : -1;
+          localSideSelection_ =
+              launchIsHost_ ? currentRoom_.hostSide
+                            : ((currentRoom_.guestUid == user_.uid && currentRoom_.guestSide != 0)
+                                   ? currentRoom_.guestSide
+                                   : oppSide);
+          remoteSideSelection_ = launchIsHost_ ? oppSide : currentRoom_.hostSide;
           remoteDeviceType_ = launchIsHost_ ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
           hasRemoteSideSync_ = false;
           remoteControllers_ = DecodeControllerList(launchIsHost_ ? currentRoom_.guestControllers
@@ -489,7 +599,7 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
           sideSyncDirty_ = false;
           inOnlineMatch_ = true;
           pendingMatchLaunch_ = true;
-          statusMessage_ = "Devam eden maca sonradan katiliniyor...";
+          statusMessage_ = "Devam eden maca kaldigi yerden baglaniliyor...";
         } else {
           const bool iAmHost = (currentRoom_.hostUid == user_.uid);
           localSideSelection_ = iAmHost ? -1 : 1;
@@ -552,12 +662,26 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
       if (!joined.eosLobbyId.empty()) {
         eos_.JoinLobbyById(joined.eosLobbyId);
       }
-      if (!joined.hostSdpOffer.empty() && joined.hostUid != u.uid) {
+      if (joined.hostUid == u.uid) {
+        std::string freshOffer;
+        std::string rtcErr;
+        webrtc_.Close();
+        RefreshWebRtcIceConfig(webrtc_, cfg);
+        if (webrtc_.CreateOffer(freshOffer, rtcErr) && !freshOffer.empty()) {
+          joined.hostSdpOffer = freshOffer;
+          joined.guestSdpAnswer.clear();
+          joined.hostHeartbeatMs = CurrentEpochMs();
+          joined.updatedAtMs = CurrentEpochMs();
+          std::string updErr;
+          fb.UpdateRoom(u, joined, updErr);
+        }
+      } else if (!joined.hostSdpOffer.empty()) {
         std::string rtcErr;
         RefreshWebRtcIceConfig(webrtc_, cfg);
         if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
             !answerSdp.empty()) {
           joined.guestSdpAnswer = answerSdp;
+          joined.guestHeartbeatMs = CurrentEpochMs();
           joined.updatedAtMs = CurrentEpochMs();
           std::string updErr;
           fb.UpdateRoom(u, joined, updErr);
@@ -566,16 +690,31 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
       {
         std::lock_guard<std::mutex> lock(mutex_);
         currentRoom_ = joined;
+        appliedRemoteAnswer_.clear();
+        appliedRemoteOffer_.clear();
         lastPeerRxMs_ = 0;
         reconnecting_ = false;
         pingMs_ = -1;
+        localMatchSceneLoaded_ = false;
+        remoteMatchSceneLoaded_ = false;
+        peerConnectedInMatch_ = false;
+        pendingDisconnectPause_ = false;
         SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
         if (currentRoom_.status == "in_match") {
+          cachedScore0_ = currentRoom_.savedScoreHome;
+          cachedScore1_ = currentRoom_.savedScoreAway;
+          cachedMatchTimeMs_ = currentRoom_.savedMatchTimeMs;
+          cachedMatchPhase_ = currentRoom_.savedMatchPhase;
           launchTeam1Id_ = currentRoom_.hostTeamId;
           launchTeam2Id_ = currentRoom_.guestTeamId;
           launchIsHost_ = (currentRoom_.hostUid == user_.uid);
-          localSideSelection_ = launchIsHost_ ? -1 : ((currentRoom_.guestUid == user_.uid) ? 1 : 0);
-          remoteSideSelection_ = launchIsHost_ ? currentRoom_.guestSide : currentRoom_.hostSide;
+          const int oppSide = (currentRoom_.hostSide == -1) ? 1 : -1;
+          localSideSelection_ =
+              launchIsHost_ ? currentRoom_.hostSide
+                            : ((currentRoom_.guestUid == user_.uid && currentRoom_.guestSide != 0)
+                                   ? currentRoom_.guestSide
+                                   : oppSide);
+          remoteSideSelection_ = launchIsHost_ ? oppSide : currentRoom_.hostSide;
           remoteDeviceType_ = launchIsHost_ ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
           hasRemoteSideSync_ = false;
           remoteControllers_ = DecodeControllerList(launchIsHost_ ? currentRoom_.guestControllers
@@ -583,7 +722,7 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
           sideSyncDirty_ = false;
           inOnlineMatch_ = true;
           pendingMatchLaunch_ = true;
-          statusMessage_ = "Key ile devam eden maca katiliniyor...";
+          statusMessage_ = "Key ile devam eden maca baglaniliyor...";
         } else {
           const bool iAmHost = (currentRoom_.hostUid == user_.uid);
           localSideSelection_ = iAmHost ? -1 : 1;
@@ -657,38 +796,189 @@ void OnlineSession::PollCurrentRoomAsync() {
           return;
         }
 
+        const int64_t now = CurrentEpochMs();
         const bool iAmHost = (latest.hostUid == userCopy.uid);
-        const bool pushPendingSide = sideSyncDirty_.load();
-        if (pushPendingSide) {
-          const std::string encoded = EncodeControllerList(localCtrls);
-          if (iAmHost) {
-            latest.hostSide = localSideSelection_.load();
+        const bool iAmGuest = (latest.guestUid == userCopy.uid);
+
+        if (!iAmHost && !iAmGuest) {
+          webrtc_.Close();
+          std::lock_guard<std::mutex> lock(mutex_);
+          currentRoom_ = OnlineRoom{};
+          appliedRemoteAnswer_.clear();
+          appliedRemoteOffer_.clear();
+          udp_.ClearRemoteEndpoint();
+          inOnlineMatch_ = false;
+          pendingMatchLaunch_ = false;
+          localMatchSceneLoaded_ = false;
+          remoteMatchSceneLoaded_ = false;
+          peerConnectedInMatch_ = false;
+          forceReturnReason_ = "Baglanti koptugu icin odadan cikarildiniz.";
+          forceReturnToLobby_ = true;
+          errorMessage_ = forceReturnReason_;
+          ++stateVersion_;
+          return;
+        }
+
+        const bool lobbyChanged = [&]() {
+          bool changed = false;
+          const bool pushPendingSide = sideSyncDirty_.load();
+          if (pushPendingSide) {
+            const std::string encoded = EncodeControllerList(localCtrls);
+            if (iAmHost) {
+              latest.hostSide = localSideSelection_.load();
+              latest.hostDeviceType = localDeviceType_.load();
+              latest.hostControllers = encoded;
+            } else {
+              latest.guestSide = localSideSelection_.load();
+              latest.guestDeviceType = localDeviceType_.load();
+              latest.guestControllers = encoded;
+            }
+            changed = true;
+          }
+
+          if (iAmHost && !latest.guestUid.empty() && latest.guestHeartbeatMs > 0 &&
+              (now - latest.guestHeartbeatMs) > 12000) {
+            // Evict dropped/timed-out guest immediately so lobby count returns to 1/2
+            latest.guestUid.clear();
+            latest.guestName.clear();
+            latest.guestControllers = "0:1";
+            latest.guestLoungeReady = false;
+            latest.guestSideReady = false;
+            latest.guestTeamReady = false;
+            latest.guestMatchReady = false;
+            latest.guestEndpoint.clear();
+            latest.guestEosPuid.clear();
+            latest.guestSdpAnswer.clear();
+            latest.guestHeartbeatMs = 0;
+            appliedRemoteAnswer_.clear();
+            udp_.ClearRemoteEndpoint();
+            webrtc_.Close();
+            RefreshWebRtcIceConfig(webrtc_, cfg);
+            std::string freshOffer;
+            std::string rtcErr;
+            if (webrtc_.CreateOffer(freshOffer, rtcErr) && !freshOffer.empty()) {
+              latest.hostSdpOffer = freshOffer;
+            }
+            if (latest.status != "in_match") {
+              latest.status = "waiting";
+              latest.hostLoungeReady = false;
+              latest.hostSideReady = false;
+              latest.hostTeamReady = false;
+              latest.hostMatchReady = false;
+              forceReturnReason_ = "Rakip dustugu icin oda tekrar acildi (1/2).";
+              forceReturnToLobby_ = true;
+            } else if (inOnlineMatch_.load()) {
+              peerConnectedInMatch_ = false;
+              remoteMatchSceneLoaded_ = false;
+              reconnecting_ = true;
+              disconnectPauseReason_ = "online_peer_dropped_pause";
+              pendingDisconnectPause_ = true;
+            }
+            changed = true;
+          } else if (iAmHost && latest.status != "in_match" && latest.status != "waiting" &&
+                     latest.guestUid.empty()) {
+            // Peer left cleanly during pre-match selection -> reopen waiting room (1/2)
+            latest.status = "waiting";
+            latest.hostLoungeReady = false;
+            latest.hostSideReady = false;
+            latest.hostTeamReady = false;
+            latest.hostMatchReady = false;
+            appliedRemoteAnswer_.clear();
+            udp_.ClearRemoteEndpoint();
+            forceReturnReason_ = "Rakip odadan ayrildi (1/2).";
+            forceReturnToLobby_ = true;
+            changed = true;
+          } else if (iAmGuest && latest.hostHeartbeatMs > 0 &&
+                     (now - latest.hostHeartbeatMs) > 12000) {
+            // Host dropped! Promote surviving Guest to Host without altering room settings/score.
+            int mySide = (latest.guestSide != 0) ? latest.guestSide : -1;
+            const std::string encoded = EncodeControllerList(localCtrls);
+            latest.hostUid = userCopy.uid;
+            latest.hostName = userCopy.username;
+            latest.hostSide = mySide;
             latest.hostDeviceType = localDeviceType_.load();
             latest.hostControllers = encoded;
-          } else {
-            latest.guestSide = localSideSelection_.load();
-            latest.guestDeviceType = localDeviceType_.load();
-            latest.guestControllers = encoded;
+            latest.hostEndpoint = udp_.GetLocalEndpoint();
+            latest.hostEosPuid = eos_.GetLocalPuidString();
+            latest.hostHeartbeatMs = now;
+            latest.guestUid.clear();
+            latest.guestName.clear();
+            latest.guestControllers = "0:1";
+            latest.guestLoungeReady = false;
+            latest.guestSideReady = false;
+            latest.guestTeamReady = false;
+            latest.guestMatchReady = false;
+            latest.guestEndpoint.clear();
+            latest.guestEosPuid.clear();
+            latest.guestSdpAnswer.clear();
+            latest.guestHeartbeatMs = 0;
+            appliedRemoteAnswer_.clear();
+            udp_.ClearRemoteEndpoint();
+            webrtc_.Close();
+            RefreshWebRtcIceConfig(webrtc_, cfg);
+            std::string freshOffer;
+            std::string rtcErr;
+            if (webrtc_.CreateOffer(freshOffer, rtcErr) && !freshOffer.empty()) {
+              latest.hostSdpOffer = freshOffer;
+            }
+            if (latest.status == "in_match" && inOnlineMatch_.load()) {
+              std::lock_guard<std::mutex> mlock(mutex_);
+              latest.savedScoreHome = cachedScore0_;
+              latest.savedScoreAway = cachedScore1_;
+              latest.savedMatchTimeMs = cachedMatchTimeMs_;
+              latest.savedMatchPhase = cachedMatchPhase_;
+              launchIsHost_ = true;
+              peerConnectedInMatch_ = false;
+              remoteMatchSceneLoaded_ = false;
+              reconnecting_ = true;
+              disconnectPauseReason_ = "online_host_migrated_pause";
+              pendingDisconnectPause_ = true;
+            } else {
+              latest.status = "waiting";
+              latest.hostLoungeReady = false;
+              latest.hostSideReady = false;
+              latest.hostTeamReady = false;
+              latest.hostMatchReady = false;
+              forceReturnReason_ = "Kurucu dustu, hostluk size gecti (1/2).";
+              forceReturnToLobby_ = true;
+            }
+            changed = true;
           }
-          latest.updatedAtMs = CurrentEpochMs();
-          std::string updErr;
-          if (fb.UpdateRoom(userCopy, latest, updErr)) {
-            sideSyncDirty_ = false;
-          }
-        } else if (iAmHost) {
-          // Refresh host heartbeat if needed + EOS lobbyId once ready
-          const std::string lobbyId = eos_.GetCurrentLobbyId();
-          const int64_t now = CurrentEpochMs();
-          if ((now - lastHeartbeatMs_ > 10000) ||
-              (!lobbyId.empty() && latest.eosLobbyId != lobbyId)) {
+
+          if (now - lastHeartbeatMs_ >= 4000) {
             lastHeartbeatMs_ = now;
-            latest.updatedAtMs = now;
-            if (!lobbyId.empty())
-              latest.eosLobbyId = lobbyId;
-            std::string updErr;
-            fb.UpdateRoom(userCopy, latest, updErr);
+            if (latest.hostUid == userCopy.uid) {
+              latest.hostHeartbeatMs = now;
+              const std::string lobbyId = eos_.GetCurrentLobbyId();
+              if (!lobbyId.empty() && latest.eosLobbyId != lobbyId) {
+                latest.eosLobbyId = lobbyId;
+              }
+              if (inOnlineMatch_.load()) {
+                std::lock_guard<std::mutex> mlock(mutex_);
+                latest.savedScoreHome = cachedScore0_;
+                latest.savedScoreAway = cachedScore1_;
+                latest.savedMatchTimeMs = cachedMatchTimeMs_;
+                latest.savedMatchPhase = cachedMatchPhase_;
+              }
+            } else if (latest.guestUid == userCopy.uid) {
+              latest.guestHeartbeatMs = now;
+            }
+            changed = true;
           }
-        }
+
+          if (changed) {
+            latest.updatedAtMs = now;
+            std::string updErr;
+            if (fb.UpdateRoom(userCopy, latest, updErr)) {
+              if (pushPendingSide)
+                sideSyncDirty_ = false;
+            }
+          }
+          return changed;
+        }();
+        (void)lobbyChanged;
+
+        const bool nowAmHost = (latest.hostUid == userCopy.uid);
 
         if (latest.status == "closed") {
           webrtc_.Close();
@@ -697,19 +987,30 @@ void OnlineSession::PollCurrentRoomAsync() {
           appliedRemoteAnswer_.clear();
           appliedRemoteOffer_.clear();
           udp_.ClearRemoteEndpoint();
+          if (inOnlineMatch_.load()) {
+            disconnectPauseReason_ = "online_peer_dropped_pause";
+            pendingDisconnectPause_ = true;
+          } else if (roomCopy.status != "waiting") {
+            forceReturnReason_ = "Oda kurucu tarafindan kapatildi.";
+            forceReturnToLobby_ = true;
+          }
           errorMessage_ = "Oda kurucu tarafindan kapatildi.";
           return;
         }
 
-        // Complete WebRTC SDP handshake asynchronously via Firestore signaling
-        if (iAmHost) {
+        // Complete WebRTC SDP handshake asynchronously via Firestore signaling (works in lounge & in_match)
+        if (nowAmHost) {
           if (!latest.guestSdpAnswer.empty() && latest.guestSdpAnswer != appliedRemoteAnswer_) {
             std::string rtcErr;
             if (webrtc_.SetRemoteAnswer(latest.guestSdpAnswer, rtcErr)) {
               appliedRemoteAnswer_ = latest.guestSdpAnswer;
+              ++stateVersion_;
             }
           } else if (latest.guestUid.empty() && !appliedRemoteAnswer_.empty()) {
             appliedRemoteAnswer_.clear();
+            udp_.ClearRemoteEndpoint();
+            webrtc_.Close();
+            RefreshWebRtcIceConfig(webrtc_, cfg);
             std::string freshOffer;
             std::string rtcErr;
             if (webrtc_.CreateOffer(freshOffer, rtcErr) && !freshOffer.empty()) {
@@ -719,38 +1020,52 @@ void OnlineSession::PollCurrentRoomAsync() {
               std::string updErr;
               fb.UpdateRoom(userCopy, latest, updErr);
             }
+            if (inOnlineMatch_.load() && peerConnectedInMatch_.exchange(false)) {
+              remoteMatchSceneLoaded_ = false;
+              reconnecting_ = true;
+              disconnectPauseReason_ = "online_peer_dropped_pause";
+              pendingDisconnectPause_ = true;
+            }
           }
         }
 
         {
           std::lock_guard<std::mutex> lock(mutex_);
-          const int prevPeerSide = iAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
+          const int prevPeerSide = nowAmHost ? currentRoom_.guestSide : currentRoom_.hostSide;
           const int prevPeerDev =
-              iAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
+              nowAmHost ? currentRoom_.guestDeviceType : currentRoom_.hostDeviceType;
           const std::string prevPeerCtrls =
-              iAmHost ? currentRoom_.guestControllers : currentRoom_.hostControllers;
-          const int nextPeerSide = iAmHost ? latest.guestSide : latest.hostSide;
-          const int nextPeerDev = iAmHost ? latest.guestDeviceType : latest.hostDeviceType;
+              nowAmHost ? currentRoom_.guestControllers : currentRoom_.hostControllers;
+          const int nextPeerSide = nowAmHost ? latest.guestSide : latest.hostSide;
+          const int nextPeerDev = nowAmHost ? latest.guestDeviceType : latest.hostDeviceType;
           const std::string& nextPeerCtrls =
-              iAmHost ? latest.guestControllers : latest.hostControllers;
+              nowAmHost ? latest.guestControllers : latest.hostControllers;
+          const bool prevGuestEmpty = currentRoom_.guestUid.empty();
           currentRoom_ = latest;
           if (!hasRemoteSideSync_.load() || prevPeerSide != nextPeerSide ||
               prevPeerDev != nextPeerDev || prevPeerCtrls != nextPeerCtrls) {
             remoteSideSelection_ = nextPeerSide;
             remoteDeviceType_ = nextPeerDev;
             auto decoded = DecodeControllerList(nextPeerCtrls);
-            if (decoded.empty() && !(iAmHost ? latest.guestUid.empty() : latest.hostUid.empty())) {
+            if (decoded.empty() && !(nowAmHost ? latest.guestUid.empty() : latest.hostUid.empty())) {
               decoded.push_back({nextPeerDev, nextPeerSide});
             }
             if (!decoded.empty()) {
               remoteControllers_ = std::move(decoded);
             }
           }
+          if (nowAmHost && prevGuestEmpty != latest.guestUid.empty()) {
+            ++stateVersion_;
+          }
           SyncPeerEndpointFromRoomLocked(currentRoom_, user_);
           if (latest.status == "in_match" && !inOnlineMatch_.load()) {
+            cachedScore0_ = latest.savedScoreHome;
+            cachedScore1_ = latest.savedScoreAway;
+            cachedMatchTimeMs_ = latest.savedMatchTimeMs;
+            cachedMatchPhase_ = latest.savedMatchPhase;
             launchTeam1Id_ = latest.hostTeamId;
             launchTeam2Id_ = latest.guestTeamId;
-            launchIsHost_ = iAmHost;
+            launchIsHost_ = nowAmHost;
             inOnlineMatch_ = true;
             pendingMatchLaunch_ = true;
           }
@@ -1061,9 +1376,31 @@ void OnlineSession::MarkInOnlineMatch() {
   launchIsHost_ = (currentRoom_.hostUid == user_.uid);
   inOnlineMatch_ = true;
   pendingMatchLaunch_ = false;
+  localMatchSceneLoaded_ = false;
+  remoteMatchSceneLoaded_ = false;
+  remoteSceneJustJoined_ = false;
+  peerConnectedInMatch_ = false;
+  pendingDisconnectPause_ = false;
+  hasRemotePauseCmd_ = false;
+  reconnecting_ = false;
+  lastPeerRxMs_ = 0;
   if (remoteHid_)
     remoteHid_->ResetInput();
   ++stateVersion_;
+}
+
+void OnlineSession::PublishMatchOptions(int durationTenths, int difficultyTenths, int stadium,
+                                        int ball, int timeOfDay, int weather, int homeKit,
+                                        int awayKit) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  currentRoom_.matchDurationTenths = durationTenths;
+  currentRoom_.matchDifficultyTenths = difficultyTenths;
+  currentRoom_.matchStadium = stadium;
+  currentRoom_.matchBall = ball;
+  currentRoom_.matchTimeOfDay = timeOfDay;
+  currentRoom_.matchWeather = weather;
+  currentRoom_.homeKit = homeKit;
+  currentRoom_.awayKit = awayKit;
 }
 
 void OnlineSession::LaunchOnlineMatchNowAsync() {
@@ -1092,8 +1429,18 @@ void OnlineSession::LaunchOnlineMatchNowAsync() {
     }
     if (latest.hostUid == u.uid) {
       latest.hostMatchReady = true;
+      latest.matchDurationTenths = r.matchDurationTenths;
+      latest.matchDifficultyTenths = r.matchDifficultyTenths;
+      latest.matchStadium = r.matchStadium;
+      latest.matchBall = r.matchBall;
+      latest.matchTimeOfDay = r.matchTimeOfDay;
+      latest.matchWeather = r.matchWeather;
+      latest.homeKit = r.homeKit;
+      latest.awayKit = r.awayKit;
+      latest.hostHeartbeatMs = CurrentEpochMs();
     } else if (latest.guestUid == u.uid) {
       latest.guestMatchReady = true;
+      latest.guestHeartbeatMs = CurrentEpochMs();
     }
     latest.status = "in_match";
     latest.updatedAtMs = CurrentEpochMs();
@@ -1171,21 +1518,34 @@ void OnlineSession::StartMatchAsync() {
 
 void OnlineSession::LeaveRoomAsync() {
   ClearMatchSnapshot();
+  SendP2PControlPacket(OnlineInputPacket::kTypePeerLeaving);
   RunAsync("Odadan ayriliniyor...", [this]() {
     OnlineConfig cfg;
     OnlineUser u;
     OnlineRoom r;
+    int sc0 = 0;
+    int sc1 = 0;
+    int64_t mtMs = 0;
+    int mPhase = 0;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       cfg = config_;
       u = user_;
       r = currentRoom_;
+      sc0 = cachedScore0_;
+      sc1 = cachedScore1_;
+      mtMs = cachedMatchTimeMs_;
+      mPhase = cachedMatchPhase_;
       currentRoom_ = OnlineRoom{};
       appliedRemoteAnswer_.clear();
       appliedRemoteOffer_.clear();
       udp_.ClearRemoteEndpoint();
       inOnlineMatch_ = false;
       pendingMatchLaunch_ = false;
+      localMatchSceneLoaded_ = false;
+      remoteMatchSceneLoaded_ = false;
+      peerConnectedInMatch_ = false;
+      pendingDisconnectPause_ = false;
     }
     wsSignaling_.Close();
     webrtc_.Close();
@@ -1193,24 +1553,71 @@ void OnlineSession::LeaveRoomAsync() {
 
     if (u.signedIn && !r.roomId.empty()) {
       FirebaseClient fb(cfg);
+      OnlineRoom latest;
       std::string err;
-      if (r.hostUid == u.uid) {
-        r.status = "closed";
-        r.updatedAtMs = CurrentEpochMs();
-        fb.UpdateRoom(u, r, err);
-      } else if (r.guestUid == u.uid) {
-        r.guestUid.clear();
-        r.guestName.clear();
-        r.guestControllers = "0:1";
-        r.guestLoungeReady = false;
-        r.guestSideReady = false;
-        r.guestTeamReady = false;
-        r.guestMatchReady = false;
-        r.guestEndpoint.clear();
-        r.guestEosPuid.clear();
-        r.guestSdpAnswer.clear();
-        r.updatedAtMs = CurrentEpochMs();
-        fb.UpdateRoom(u, r, err);
+      if (!fb.GetRoom(u, r.roomId, latest, err)) {
+        latest = r;
+      }
+      const int64_t now = CurrentEpochMs();
+      if (latest.status == "in_match") {
+        latest.savedScoreHome = sc0;
+        latest.savedScoreAway = sc1;
+        latest.savedMatchTimeMs = mtMs;
+        latest.savedMatchPhase = mPhase;
+        if (latest.hostUid == u.uid) {
+          if (!latest.guestUid.empty()) {
+            latest.hostUid = latest.guestUid;
+            latest.hostName = latest.guestName;
+            latest.hostSide = latest.guestSide;
+            latest.hostDeviceType = latest.guestDeviceType;
+            latest.hostControllers = latest.guestControllers;
+            latest.hostEndpoint = latest.guestEndpoint;
+            latest.hostEosPuid = latest.guestEosPuid;
+            latest.hostHeartbeatMs = latest.guestHeartbeatMs;
+            latest.guestUid.clear();
+            latest.guestName.clear();
+            latest.guestEndpoint.clear();
+            latest.guestEosPuid.clear();
+            latest.guestSdpAnswer.clear();
+            latest.guestHeartbeatMs = 0;
+          } else {
+            latest.status = "closed";
+          }
+          latest.updatedAtMs = now;
+          fb.UpdateRoom(u, latest, err);
+        } else if (latest.guestUid == u.uid) {
+          latest.guestUid.clear();
+          latest.guestName.clear();
+          latest.guestControllers = "0:1";
+          latest.guestLoungeReady = false;
+          latest.guestSideReady = false;
+          latest.guestTeamReady = false;
+          latest.guestMatchReady = false;
+          latest.guestEndpoint.clear();
+          latest.guestEosPuid.clear();
+          latest.guestSdpAnswer.clear();
+          latest.guestHeartbeatMs = 0;
+          latest.updatedAtMs = now;
+          fb.UpdateRoom(u, latest, err);
+        }
+      } else if (latest.hostUid == u.uid) {
+        latest.status = "closed";
+        latest.updatedAtMs = now;
+        fb.UpdateRoom(u, latest, err);
+      } else if (latest.guestUid == u.uid) {
+        latest.guestUid.clear();
+        latest.guestName.clear();
+        latest.guestControllers = "0:1";
+        latest.guestLoungeReady = false;
+        latest.guestSideReady = false;
+        latest.guestTeamReady = false;
+        latest.guestMatchReady = false;
+        latest.guestEndpoint.clear();
+        latest.guestEosPuid.clear();
+        latest.guestSdpAnswer.clear();
+        latest.guestHeartbeatMs = 0;
+        latest.updatedAtMs = now;
+        fb.UpdateRoom(u, latest, err);
       }
       std::vector<OnlineRoom> list;
       fb.ListRooms(u, list, err);
@@ -1328,6 +1735,13 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
     if (DeserializeMatchSnapshot(rxBuf, static_cast<size_t>(rxLen), snap)) {
       lastPeerRxMs_ = now;
       reconnecting_ = false;
+      if (inOnlineMatch_.load()) {
+        peerConnectedInMatch_ = true;
+        if ((snap.flags & OnlineMatchSnapshot::kFlagPaused) == 0 &&
+            (snap.flags & OnlineMatchSnapshot::kFlagInPlay) != 0) {
+          remoteMatchSceneLoaded_ = true;
+        }
+      }
       if (fromUdp && !sender.empty() && !udp_.HasRemoteEndpoint()) {
         udp_.SetRemoteEndpoint(sender);
       }
@@ -1347,8 +1761,23 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       continue;
     }
 
+    if (pkt.type == OnlineInputPacket::kTypePeerLeaving) {
+      if (fromUdp && !sender.empty() && !udp_.HasRemoteEndpoint()) {
+        udp_.SetRemoteEndpoint(sender);
+      }
+      if (inOnlineMatch_.load()) {
+        HandlePeerDroppedInMatch(true);
+      } else {
+        PollCurrentRoomAsync();
+      }
+      continue;
+    }
+
     lastPeerRxMs_ = now;
     reconnecting_ = false;
+    if (inOnlineMatch_.load() && pkt.type != OnlineInputPacket::kTypeHandshake) {
+      peerConnectedInMatch_ = true;
+    }
     if (fromUdp && !sender.empty() && !udp_.HasRemoteEndpoint()) {
       udp_.SetRemoteEndpoint(sender);
     }
@@ -1379,6 +1808,24 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
         const int prev = pingMs_.load();
         pingMs_ = (prev < 0) ? rtt : ((prev * 3 + rtt) / 4);
       }
+    } else if (pkt.type == OnlineInputPacket::kTypeMatchSceneReady) {
+      peerConnectedInMatch_ = true;
+      if (!remoteMatchSceneLoaded_.exchange(true)) {
+        remoteSceneJustJoined_ = true;
+        ++stateVersion_;
+      }
+      if (IsHost()) {
+        SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
+      }
+    } else if (pkt.type == OnlineInputPacket::kTypePauseMatch) {
+      remotePauseCmdValue_ = true;
+      hasRemotePauseCmd_ = true;
+    } else if (pkt.type == OnlineInputPacket::kTypeResumeMatch) {
+      remotePauseCmdValue_ = false;
+      hasRemotePauseCmd_ = true;
+    } else if (pkt.type == OnlineInputPacket::kTypeHostMigrated) {
+      lastPollMs_ = 0;
+      PollCurrentRoomAsync();
     } else if (pkt.type == OnlineInputPacket::kTypeLateJoinSync) {
       SendP2PControlPacket(OnlineInputPacket::kTypeHandshake);
     } else if (pkt.type == OnlineInputPacket::kTypePhaseSync) {
@@ -1455,10 +1902,15 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
     return;
   }
 
-  // Active match input streaming (~60 Hz), ping RTT probe (1 Hz), and reconnect recovery
+  // Active match input streaming (~60 Hz), ping RTT probe (1 Hz), and reconnect/drop handling
   if (inOnlineMatch_.load()) {
     if (remoteHid_) {
       remoteHid_->Process();
+    }
+    if (localMatchSceneLoaded_.load() && !remoteMatchSceneLoaded_.load() &&
+        (now - lastReadyBroadcastMs_ >= 500)) {
+      lastReadyBroadcastMs_ = now;
+      SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
     }
     if (now - lastPingSentMs_ >= 1000) {
       lastPingSentMs_ = now;
@@ -1481,15 +1933,12 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       webrtc_.Send(bytes.data(), bytes.size());
       udp_.Send(bytes.data(), bytes.size());
     }
-    if (lastPeerRxMs_ > 0 && (now - lastPeerRxMs_ > 3000)) {
-      reconnecting_ = true;
-      if (now - lastReconnectProbeMs_ >= 1500) {
-        lastReconnectProbeMs_ = now;
-        SendP2PControlPacket(OnlineInputPacket::kTypeHandshake);
-        PollCurrentRoomAsync();
-      }
-    } else {
-      reconnecting_ = false;
+    if (peerConnectedInMatch_.load() && lastPeerRxMs_ > 0 && (now - lastPeerRxMs_ > 4200)) {
+      HandlePeerDroppedInMatch(false);
+    }
+    if (now - lastPollMs_ >= 2500) {
+      lastPollMs_ = now;
+      PollCurrentRoomAsync();
     }
 
     if (localController && !IsSpectator() && (now - lastInputSendMs_ >= 16)) {
@@ -1540,11 +1989,18 @@ bool OnlineSession::ConsumePendingMatchLaunch(int& outTeam1Id, int& outTeam2Id, 
 }
 
 void OnlineSession::OnMatchEnded() {
-  inOnlineMatch_ = false;
+  const bool wasInMatch = inOnlineMatch_.exchange(false);
   pendingMatchLaunch_ = false;
+  localMatchSceneLoaded_ = false;
+  remoteMatchSceneLoaded_ = false;
+  peerConnectedInMatch_ = false;
+  pendingDisconnectPause_ = false;
   ClearMatchSnapshot();
   if (remoteHid_) {
     remoteHid_->ResetInput();
+  }
+  if (!wasInMatch) {
+    return;
   }
   OnlineRoom r;
   OnlineUser u;
@@ -1565,6 +2021,10 @@ void OnlineSession::OnMatchEnded() {
       std::string err;
       if (fb.GetRoom(u, r.roomId, latest, err)) {
         latest.status = "waiting";
+        latest.savedScoreHome = 0;
+        latest.savedScoreAway = 0;
+        latest.savedMatchTimeMs = 0;
+        latest.savedMatchPhase = 0;
         latest.hostLoungeReady = false;
         latest.guestLoungeReady = false;
         latest.hostSideReady = false;
@@ -1743,6 +2203,351 @@ std::vector<SyncedController> OnlineSession::GetRemoteControllers() const {
 void OnlineSession::SetLocalControllerIndex(int index) {
   localControllerIndex_ = std::max(0, index);
   ++stateVersion_;
+}
+
+bool OnlineSession::GetPendingRestoreMatchState(int& outScore0, int& outScore1,
+                                                int64_t& outMatchTimeMs,
+                                                int& outMatchPhase) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  outScore0 = cachedScore0_;
+  outScore1 = cachedScore1_;
+  outMatchTimeMs = cachedMatchTimeMs_;
+  outMatchPhase = cachedMatchPhase_;
+  return (outScore0 > 0 || outScore1 > 0 || outMatchTimeMs > 0 || outMatchPhase > 0);
+}
+
+void OnlineSession::NotifyMatchSceneLoaded() {
+  localMatchSceneLoaded_ = true;
+  matchLoadStartMs_ = CurrentEpochMs();
+  lastReadyBroadcastMs_ = matchLoadStartMs_;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (currentRoom_.roomId == "smoke_room") {
+      remoteMatchSceneLoaded_ = true;
+      peerConnectedInMatch_ = true;
+    }
+  }
+  SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
+}
+
+bool OnlineSession::ConsumeRemoteSceneJustJoined() {
+  return remoteSceneJustJoined_.exchange(false);
+}
+
+void OnlineSession::SendMatchPauseControl(bool paused) {
+  SendP2PControlPacket(paused ? OnlineInputPacket::kTypePauseMatch
+                              : OnlineInputPacket::kTypeResumeMatch);
+}
+
+bool OnlineSession::ConsumeRemotePauseCommand(bool& outPaused) {
+  if (!hasRemotePauseCmd_.exchange(false)) {
+    return false;
+  }
+  outPaused = remotePauseCmdValue_.load();
+  return true;
+}
+
+bool OnlineSession::ConsumeOnlineDisconnectPause(std::string& outReason) {
+  if (!pendingDisconnectPause_.exchange(false)) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  outReason = disconnectPauseReason_;
+  return true;
+}
+
+bool OnlineSession::ConsumeForceReturnToOnlineLobby(std::string& outReason) {
+  if (!forceReturnToLobby_.exchange(false)) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  outReason = forceReturnReason_;
+  return true;
+}
+
+void OnlineSession::ReportLiveMatchProgress(int score0, int score1, int64_t matchTimeMs,
+                                            int matchPhase, bool forceUpload) {
+  bool shouldUpload = forceUpload;
+  const int64_t now = CurrentEpochMs();
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (score0 != cachedScore0_ || score1 != cachedScore1_ || matchPhase != cachedMatchPhase_) {
+      shouldUpload = true;
+    }
+    cachedScore0_ = score0;
+    cachedScore1_ = score1;
+    cachedMatchTimeMs_ = matchTimeMs;
+    cachedMatchPhase_ = matchPhase;
+    if (currentRoom_.hostUid == user_.uid) {
+      currentRoom_.savedScoreHome = score0;
+      currentRoom_.savedScoreAway = score1;
+      currentRoom_.savedMatchTimeMs = matchTimeMs;
+      currentRoom_.savedMatchPhase = matchPhase;
+    }
+  }
+  if (shouldUpload && IsHost() && (now - lastProgressUploadMs_ >= 1200 || forceUpload)) {
+    lastProgressUploadMs_ = now;
+    UploadLiveProgressAsync();
+  }
+}
+
+void OnlineSession::UploadLiveProgressAsync() {
+  RunAsync(
+      "",
+      [this]() {
+        OnlineConfig cfg;
+        OnlineUser u;
+        OnlineRoom r;
+        int sc0 = 0;
+        int sc1 = 0;
+        int64_t mtMs = 0;
+        int mPhase = 0;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          cfg = config_;
+          u = user_;
+          r = currentRoom_;
+          sc0 = cachedScore0_;
+          sc1 = cachedScore1_;
+          mtMs = cachedMatchTimeMs_;
+          mPhase = cachedMatchPhase_;
+        }
+        if (!u.signedIn || r.roomId.empty() || r.hostUid != u.uid)
+          return;
+        FirebaseClient fb(cfg);
+        OnlineRoom latest;
+        std::string err;
+        if (!fb.GetRoom(u, r.roomId, latest, err))
+          return;
+        if (latest.hostUid != u.uid)
+          return;
+        latest.savedScoreHome = sc0;
+        latest.savedScoreAway = sc1;
+        latest.savedMatchTimeMs = mtMs;
+        latest.savedMatchPhase = mPhase;
+        latest.hostHeartbeatMs = CurrentEpochMs();
+        latest.updatedAtMs = CurrentEpochMs();
+        if (fb.UpdateRoom(u, latest, err)) {
+          std::lock_guard<std::mutex> lock(mutex_);
+          currentRoom_ = latest;
+        }
+      },
+      true);
+}
+
+void OnlineSession::HandlePeerDroppedInMatch(bool peerLeftGracefully) {
+  (void)peerLeftGracefully;
+  if (!peerConnectedInMatch_.exchange(false) && reconnecting_.load()) {
+    return;
+  }
+  remoteMatchSceneLoaded_ = false;
+  reconnecting_ = true;
+  if (remoteHid_) {
+    remoteHid_->ResetInput();
+  }
+  if (IsHost()) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      disconnectPauseReason_ = "online_peer_dropped_pause";
+    }
+    pendingDisconnectPause_ = true;
+    EvictGuestOnDropAsync(false);
+  } else {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      disconnectPauseReason_ = "online_host_migrated_pause";
+    }
+    pendingDisconnectPause_ = true;
+    MigrateGuestToHostAsync(false);
+  }
+  ++stateVersion_;
+}
+
+void OnlineSession::EvictGuestOnDropAsync(bool preMatchResetToWaiting) {
+  RunAsync("Rakip odadan cikariliyor (1/2)...", [this, preMatchResetToWaiting]() {
+    OnlineConfig cfg;
+    OnlineUser u;
+    OnlineRoom r;
+    int sc0 = 0;
+    int sc1 = 0;
+    int64_t mtMs = 0;
+    int mPhase = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      cfg = config_;
+      u = user_;
+      r = currentRoom_;
+      sc0 = cachedScore0_;
+      sc1 = cachedScore1_;
+      mtMs = cachedMatchTimeMs_;
+      mPhase = cachedMatchPhase_;
+      appliedRemoteAnswer_.clear();
+      udp_.ClearRemoteEndpoint();
+    }
+    if (!u.signedIn || r.roomId.empty() || r.hostUid != u.uid)
+      return;
+
+    webrtc_.Close();
+    RefreshWebRtcIceConfig(webrtc_, cfg);
+    std::string freshOffer;
+    std::string rtcErr;
+    webrtc_.CreateOffer(freshOffer, rtcErr);
+
+    FirebaseClient fb(cfg);
+    OnlineRoom latest;
+    std::string err;
+    if (!fb.GetRoom(u, r.roomId, latest, err))
+      latest = r;
+    if (latest.hostUid != u.uid)
+      return;
+    const int64_t now = CurrentEpochMs();
+    latest.guestUid.clear();
+    latest.guestName.clear();
+    latest.guestControllers = "0:1";
+    latest.guestLoungeReady = false;
+    latest.guestSideReady = false;
+    latest.guestTeamReady = false;
+    latest.guestMatchReady = false;
+    latest.guestEndpoint.clear();
+    latest.guestEosPuid.clear();
+    latest.guestSdpAnswer.clear();
+    latest.guestHeartbeatMs = 0;
+    if (!freshOffer.empty())
+      latest.hostSdpOffer = freshOffer;
+    latest.hostHeartbeatMs = now;
+    latest.updatedAtMs = now;
+    latest.savedScoreHome = sc0;
+    latest.savedScoreAway = sc1;
+    latest.savedMatchTimeMs = mtMs;
+    latest.savedMatchPhase = mPhase;
+    if (preMatchResetToWaiting) {
+      latest.status = "waiting";
+      latest.hostLoungeReady = false;
+      latest.hostSideReady = false;
+      latest.hostTeamReady = false;
+      latest.hostMatchReady = false;
+    }
+    if (fb.UpdateRoom(u, latest, err)) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      currentRoom_ = latest;
+      statusMessage_ = "Rakip dustu (1/2) — yeniden baglanmasi bekleniyor.";
+      ++stateVersion_;
+    }
+  });
+}
+
+void OnlineSession::MigrateGuestToHostAsync(bool preMatchResetToWaiting) {
+  RunAsync("Hostluk devraliniyor...", [this, preMatchResetToWaiting]() {
+    OnlineConfig cfg;
+    OnlineUser u;
+    OnlineRoom r;
+    std::vector<SyncedController> localCtrls;
+    int sc0 = 0;
+    int sc1 = 0;
+    int64_t mtMs = 0;
+    int mPhase = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      cfg = config_;
+      u = user_;
+      r = currentRoom_;
+      localCtrls = localControllers_;
+      sc0 = cachedScore0_;
+      sc1 = cachedScore1_;
+      mtMs = cachedMatchTimeMs_;
+      mPhase = cachedMatchPhase_;
+      appliedRemoteAnswer_.clear();
+      appliedRemoteOffer_.clear();
+      udp_.ClearRemoteEndpoint();
+    }
+    if (!u.signedIn || r.roomId.empty())
+      return;
+
+    webrtc_.Close();
+    RefreshWebRtcIceConfig(webrtc_, cfg);
+    std::string freshOffer;
+    std::string rtcErr;
+    webrtc_.CreateOffer(freshOffer, rtcErr);
+
+    FirebaseClient fb(cfg);
+    OnlineRoom latest;
+    std::string err;
+    if (!fb.GetRoom(u, r.roomId, latest, err))
+      latest = r;
+
+    const int64_t now = CurrentEpochMs();
+    int mySide = (latest.guestUid == u.uid && latest.guestSide != 0) ? latest.guestSide
+                                                                     : localSideSelection_.load();
+    if (mySide == 0)
+      mySide = (latest.hostSide == -1) ? 1 : -1;
+
+    latest.hostUid = u.uid;
+    latest.hostName = u.username;
+    latest.hostSide = mySide;
+    latest.hostDeviceType = localDeviceType_.load();
+    latest.hostControllers = EncodeControllerList(localCtrls);
+    latest.hostEndpoint = udp_.GetLocalEndpoint();
+    latest.hostEosPuid = eos_.GetLocalPuidString();
+    if (!freshOffer.empty())
+      latest.hostSdpOffer = freshOffer;
+    latest.hostHeartbeatMs = now;
+    latest.guestUid.clear();
+    latest.guestName.clear();
+    latest.guestControllers = "0:1";
+    latest.guestLoungeReady = false;
+    latest.guestSideReady = false;
+    latest.guestTeamReady = false;
+    latest.guestMatchReady = false;
+    latest.guestEndpoint.clear();
+    latest.guestEosPuid.clear();
+    latest.guestSdpAnswer.clear();
+    latest.guestHeartbeatMs = 0;
+    latest.savedScoreHome = sc0;
+    latest.savedScoreAway = sc1;
+    latest.savedMatchTimeMs = mtMs;
+    latest.savedMatchPhase = mPhase;
+    latest.updatedAtMs = now;
+    if (preMatchResetToWaiting) {
+      latest.status = "waiting";
+      latest.hostLoungeReady = false;
+      latest.hostSideReady = false;
+      latest.hostTeamReady = false;
+      latest.hostMatchReady = false;
+    }
+
+    if (fb.UpdateRoom(u, latest, err)) {
+      if (cfg.HasSignalingWorker() && !latest.roomKey.empty()) {
+        const std::string wsUrl =
+            WsSignalingClient::BuildRoomWebSocketUrl(cfg.signalingWorkerUrl, latest.roomKey, true);
+        wsSignaling_.Connect(
+            wsUrl,
+            [this](const std::string& msg) {
+              (void)msg;
+              ++stateVersion_;
+              if (!inOnlineMatch_.load()) {
+                PollCurrentRoomAsync();
+              }
+            },
+            nullptr);
+      }
+      std::lock_guard<std::mutex> lock(mutex_);
+      currentRoom_ = latest;
+      launchIsHost_ = true;
+      statusMessage_ = "Hostluk devralindi (1/2) — rakip bekleniyor.";
+      ++stateVersion_;
+    }
+  });
+}
+
+void OnlineSession::HandleIntentionalMatchExit() {
+  SendP2PControlPacket(OnlineInputPacket::kTypePeerLeaving);
+  inOnlineMatch_ = false;
+  pendingMatchLaunch_ = false;
+  localMatchSceneLoaded_ = false;
+  remoteMatchSceneLoaded_ = false;
+  peerConnectedInMatch_ = false;
+  pendingDisconnectPause_ = false;
+  LeaveRoomAsync();
 }
 
 }  // namespace online

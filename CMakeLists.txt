@@ -705,7 +705,7 @@ if(MSVC)
       "-sFETCH=1"
       "-sLZ4=1"
       "-sEXPORTED_RUNTIME_METHODS=[\"ccall\",\"cwrap\",\"UTF8ToString\",\"stringToUTF8\",\"lengthBytesUTF8\",\"HEAPU8\"]"
-      "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\",\"_gf_ws_on_open\",\"_gf_ws_on_close\",\"_gf_ws_on_message\",\"_gf_on_web_audio_fetched\",\"_gf_inject_ime_text\",\"_gf_inject_ime_key\"]"
+      "-sEXPORTED_FUNCTIONS=[\"_main\",\"_malloc\",\"_free\",\"_gf_webrtc_on_gather_done\",\"_gf_webrtc_on_open\",\"_gf_webrtc_on_close\",\"_gf_webrtc_on_message\",\"_gf_ws_on_open\",\"_gf_ws_on_close\",\"_gf_ws_on_message\",\"_gf_on_web_audio_fetched\",\"_gf_inject_ime_text\",\"_gf_inject_ime_key\",\"_gf_notify_ime_state\"]"
       "-lidbfs.js"
     )
     if(GAMEPLAYFOOTBALL_WEB_ASSETS_DIR AND EXISTS "${GAMEPLAYFOOTBALL_WEB_ASSETS_DIR}")

@@ -777,9 +777,12 @@ void MatchOptionsPage::Process() {
     bool isH = false;
     const bool p2pTriggered = sess.ConsumePendingMatchLaunch(t1, t2, isH);
     const auto rm = sess.GetCurrentRoom();
-    if (rm.roomId.empty() && !p2pTriggered) {
+    std::string dropReason;
+    if (!p2pTriggered && (sess.ConsumeForceReturnToOnlineLobby(dropReason) ||
+                          rm.roomId.empty() || rm.status == "waiting")) {
       GetMenuTask()->ClearPreMatchTeamData();
-      GoBack();
+      Properties properties;
+      CreatePage((int)e_PageID_Online, properties);
       return;
     }
     if (p2pTriggered || rm.status == "in_match") {
@@ -788,6 +791,9 @@ void MatchOptionsPage::Process() {
       }
       if (rm.hostTeamId > 0 && rm.guestTeamId > 0) {
         GetMenuTask()->SetTeamIDs(std::to_string(rm.hostTeamId), std::to_string(rm.guestTeamId));
+      }
+      if (rm.status == "in_match") {
+        pes13::ApplyOnlineRoomMatchSettings(rm, false);
       }
       sess.MarkInOnlineMatch();
       GoLoadingMatchPage();
@@ -1058,17 +1064,27 @@ void MatchOptionsPage::GoLoadingMatchPage() {
     return;
   }
   matchLaunching = true;
+  if (!onlineFlow ||
+      online::OnlineSession::GetInstance().GetCurrentRoom().status != "in_match" ||
+      online::OnlineSession::GetInstance().IsHost()) {
+    SaveOptionsToConfig();
+  }
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
     if (sess.GetCurrentRoom().status == "in_match") {
       sess.MarkInOnlineMatch();
     } else {
+      if (sess.IsHost()) {
+        const int durTenths = static_cast<int>(matchDurationMinutes * 10.0f + 0.5f);
+        const int diffTenths = static_cast<int>(difficulty * 100.0f + 0.5f);
+        sess.PublishMatchOptions(durTenths, diffTenths, stadium, ball, timeOfDay, weather, homeKit,
+                                 awayKit);
+      }
       sess.LaunchOnlineMatchNowAsync();
     }
   } else if (GetConfiguration()->GetBool("menu_smoke_test_online_guest", false)) {
     online::OnlineSession::GetInstance().EnterSmokeOnlineGuestMode();
   }
-  SaveOptionsToConfig();
   Properties properties;
   CreatePage((int)e_PageID_LoadingMatch, properties);
 }

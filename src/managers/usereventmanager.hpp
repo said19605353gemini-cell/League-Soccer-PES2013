@@ -78,6 +78,7 @@ struct TouchVisualSnapshot {
   float stickY = 0.0f;
   bool stickActive = false;
   bool btnActive[5] = {false, false, false, false, false};
+  bool btnLocked[5] = {false, false, false, false, false};
   TouchSwipeDir btnSwipe[5] = {TouchSwipeDir::None, TouchSwipeDir::None, TouchSwipeDir::None,
                                TouchSwipeDir::None, TouchSwipeDir::None};
   bool swipeTrailActive = false;
@@ -173,6 +174,7 @@ public:
   void RequestTextInput(bool enable, const SDL_Rect* area = nullptr);
   bool ConsumeTextInputRequest(bool& outEnable, SDL_Rect* outArea = nullptr);
   bool IsTextInputRequested() const { return textInputActive.load(); }
+  void SyncPlatformTextInputActive(bool active) { textInputActive.store(active); }
   void InjectVirtualKeyTap(SDL_Keycode key);
   bool PeekMenuTouchTap(float& outNormX, float& outNormY, uint64_t* outSeq = nullptr) const;
   bool ConsumeMenuTouchTap(float& outNormX, float& outNormY);
@@ -254,6 +256,7 @@ protected:
   float touchStickY = 0.0f;
   SDL_FingerID touchBtnFingers[5] = {0, 0, 0, 0, 0};
   bool touchBtnStates[5] = {false, false, false, false, false};
+  bool touchBtnLockedUntilRelease[5] = {false, false, false, false, false};
   float touchBtnStartX[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   float touchBtnStartY[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   uint64_t touchBtnDownTicks_ms[5] = {0, 0, 0, 0, 0};

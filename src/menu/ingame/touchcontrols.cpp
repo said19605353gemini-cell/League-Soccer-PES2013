@@ -294,15 +294,15 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
 
   std::string callout;
   if (snap.context == TouchGameplayContext::Defense) {
-    if (snap.btnActive[1] && snap.btnSwipe[1] == TouchSwipeDir::Up) {
+    if (snap.btnActive[1] && !snap.btnLocked[1] && snap.btnSwipe[1] == TouchSwipeDir::Up) {
       callout = "TEAMMATE PRESS";
     }
   } else {
-    if (snap.btnActive[0] && snap.btnSwipe[0] == TouchSwipeDir::Up) {
+    if (snap.btnActive[0] && !snap.btnLocked[0] && snap.btnSwipe[0] == TouchSwipeDir::Up) {
       callout = "LOB PASS";
-    } else if (snap.btnActive[1] && snap.btnSwipe[1] == TouchSwipeDir::Up) {
+    } else if (snap.btnActive[1] && !snap.btnLocked[1] && snap.btnSwipe[1] == TouchSwipeDir::Up) {
       callout = "LOB THROUGH";
-    } else if (snap.btnActive[2]) {
+    } else if (snap.btnActive[2] && !snap.btnLocked[2]) {
       switch (snap.btnSwipe[2]) {
         case TouchSwipeDir::Up:
           callout = "CHIP SHOT";
@@ -319,7 +319,7 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
         default:
           break;
       }
-    } else if (snap.btnActive[3] && snap.btnSwipe[3] != TouchSwipeDir::None) {
+    } else if (snap.btnActive[3] && !snap.btnLocked[3] && snap.btnSwipe[3] != TouchSwipeDir::None) {
       callout = "SKILL MOVE";
     }
   }

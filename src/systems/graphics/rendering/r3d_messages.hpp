@@ -52,6 +52,31 @@ protected:
   float maxAnisotropy;
 };
 
+class Renderer3DMessage_ApplyDisplaySettings : public Command {
+public:
+  Renderer3DMessage_ApplyDisplaySettings(int width, int height, bool fullscreen, bool vsync)
+      : Command("r3dmsg_ApplyDisplaySettings"),
+        width(width),
+        height(height),
+        fullscreen(fullscreen),
+        vsync(vsync),
+        success(false) {}
+
+  bool success;
+
+protected:
+  virtual bool Execute(void* caller = nullptr) {
+    success =
+        static_cast<Renderer3D*>(caller)->ApplyDisplaySettings(width, height, fullscreen, vsync);
+    return true;
+  }
+
+  int width;
+  int height;
+  bool fullscreen;
+  bool vsync;
+};
+
 class Renderer3DMessage_SwapBuffers : public Command {
 public:
   Renderer3DMessage_SwapBuffers() : Command("r3dmsg_SwapBuffers"), readyTime_ms(0){};

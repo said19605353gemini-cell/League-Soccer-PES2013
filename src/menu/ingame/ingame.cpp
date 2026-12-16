@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "../../league/leaguecode.hpp"
+#include "../../online/online_session.hpp"
 #include "../career/career_database.hpp"
 #include "../controllerselect.hpp"
 #include "../gameplan.hpp"
@@ -71,6 +72,8 @@ IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
 
   GetGameTask()->GetMatch()->Pause(true);
 
+  auto& onlineSess = online::OnlineSession::GetInstance();
+  lastOnlineVer = onlineSess.GetStateVersion();
   if (pageData.properties->GetBool("controllerDisconnected", false)) {
     disconnectNotice = true;
     selectedRow = 3;  // Controller Select
@@ -78,8 +81,15 @@ IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
       printf("[menu-smoke] Controller disconnect prompt shown\n");
       EnvironmentManager::GetInstance().SignalQuit();
     }
+  } else if (pageData.properties->GetBool("onlineDisconnected", false)) {
+    onlineDisconnectNotice = true;
+    onlineNoticeText = pageData.properties->Get("onlineNotice", "");
+    selectedRow = 0;
   } else {
     selectedRow = 0;  // Resume Match
+    if (onlineSess.IsInOnlineMatch() && onlineSess.GetCurrentRoom().roomId != "smoke_room") {
+      onlineSess.SendMatchPauseControl(true);
+    }
   }
 
   canvas = new Gui2Image(windowManager, "image_pes13_pause", 0, 0, 100, 100);
@@ -125,6 +135,14 @@ void IngamePage::RenderCanvas() {
                           titleY - static_cast<int>(H * 0.040f),
                           std::max(14, static_cast<int>(H * 0.026f)), {255, 210, 80, 255},
                           static_cast<int>(W * 0.72f), false, true);
+    } else if (onlineDisconnectNotice || !onlineNoticeText.empty()) {
+      const std::string banner =
+          !onlineNoticeText.empty() ? onlineNoticeText : TR("online_wait_resume_hint");
+      const SDL_Color bannerCol =
+          onlineDisconnectNotice ? SDL_Color{255, 210, 80, 255} : SDL_Color{120, 245, 175, 255};
+      pes13::DrawTextUTF8(dst, font, banner, leftX, titleY - static_cast<int>(H * 0.042f),
+                          std::max(14, static_cast<int>(H * 0.025f)), bannerCol,
+                          static_cast<int>(W * 0.74f), false, true);
     }
 
     const TouchControlsMode touchMode =
@@ -211,6 +229,34 @@ void IngamePage::RenderCanvas() {
                               std::to_string(md->GetShots(1)),
                           sx + sw / 2, sy + 102, std::max(12, static_cast<int>(H * 0.022f)),
                           {220, 238, 255, 240}, sw - 20, true, true);
+
+      const auto& onlineSess = online::OnlineSession::GetInstance();
+      if (onlineSess.IsInOnlineMatch()) {
+        const auto rm = onlineSess.GetCurrentRoom();
+        const int oy = sy + sh + static_cast<int>(H * 0.022f);
+        const int oh = static_cast<int>(H * 0.16f);
+        pes13::DrawBevelPill(dst, {sx, oy, sw, oh}, {14, 26, 48, 190}, {8, 14, 28, 210},
+                             rm.guestUid.empty() ? SDL_Color{245, 190, 70, 200}
+                                                 : SDL_Color{90, 225, 155, 200},
+                             1);
+        const std::string cntStr = rm.guestUid.empty() ? "1/2" : "2/2";
+        const std::string roleStr = onlineSess.IsHost() ? "HOST" : "GUEST";
+        pes13::DrawTextUTF8(dst, font,
+                            TR("online_room_label") + ": " + rm.roomId + " (" + cntStr + " | " +
+                                roleStr + ")",
+                            sx + sw / 2, oy + 12, std::max(12, static_cast<int>(H * 0.021f)),
+                            {235, 245, 255, 255}, sw - 20, true, true);
+        const std::string stateHint =
+            rm.guestUid.empty()
+                ? TR("online_wait_resume_hint")
+                : (onlineSess.IsRemoteMatchSceneReady() ? TR("online_peer_rejoined_ready")
+                                                        : TR("online_waiting_opponent_load"));
+        pes13::DrawTextUTF8(dst, font, stateHint, sx + sw / 2, oy + 46,
+                            std::max(11, static_cast<int>(H * 0.019f)),
+                            rm.guestUid.empty() ? SDL_Color{255, 215, 110, 255}
+                                                : SDL_Color{135, 245, 180, 255},
+                            sw - 20, true, true);
+      }
     }
   });
 }
@@ -232,8 +278,11 @@ void IngamePage::ActivateItem(int idx) {
   }
   switch (idx) {
     case 0:
-      ResumeMatch();
-      GoBack();
+      if (ResumeMatch()) {
+        GoBack();
+      } else {
+        windowManager->PlayHoverSound();
+      }
       break;
     case 1:
       GoGamePlan();
@@ -280,6 +329,26 @@ void IngamePage::ActivateItem(int idx) {
 
 void IngamePage::Process() {
   Gui2Page::Process();
+
+  auto& onlineSess = online::OnlineSession::GetInstance();
+  if (onlineSess.IsInOnlineMatch()) {
+    std::string dropNotice;
+    if (onlineSess.ConsumeOnlineDisconnectPause(dropNotice)) {
+      onlineDisconnectNotice = true;
+      onlineNoticeText = dropNotice;
+      needsRedraw = true;
+    }
+    const unsigned long long ver = static_cast<unsigned long long>(onlineSess.GetStateVersion());
+    if (ver != lastOnlineVer) {
+      lastOnlineVer = ver;
+      const auto rm = onlineSess.GetCurrentRoom();
+      if (!rm.guestUid.empty() && onlineSess.IsRemoteMatchSceneReady()) {
+        onlineDisconnectNotice = false;
+        onlineNoticeText = TR("online_peer_rejoined_ready");
+      }
+      needsRedraw = true;
+    }
+  }
 
   const pes13::MouseState mouse = pes13::PollMouse(windowManager, prevMouseDown);
   const bool nowHoverMusic = pes13::HitRect(mouse, 3.2f, 3.2f, 25.5f, 5.0f);
@@ -366,12 +435,30 @@ void IngamePage::GoSetPieceEditor() {
   CreatePage((int)e_PageID_SetPieceEditor, properties);
 }
 
-void IngamePage::ResumeMatch() {
+bool IngamePage::ResumeMatch() {
+  auto& onlineSess = online::OnlineSession::GetInstance();
+  if (onlineSess.IsInOnlineMatch()) {
+    const auto rm = onlineSess.GetCurrentRoom();
+    if (rm.roomId != "smoke_room" &&
+        (rm.guestUid.empty() ||
+         (!onlineSess.IsPeerConnected() && !onlineSess.IsRemoteMatchSceneReady()))) {
+      onlineDisconnectNotice = true;
+      if (onlineNoticeText.empty()) {
+        onlineNoticeText = TR("online_wait_resume_hint");
+      }
+      needsRedraw = true;
+      return false;
+    }
+  }
   GetMenuTask()->ReleaseAllButtons();
   Match* match = GetGameTask()->GetMatch();
   if (GetMenuTask()->ConsumeControllerSetupChanged())
     match->UpdateControllerSetup();
+  if (onlineSess.IsInOnlineMatch()) {
+    onlineSess.SendMatchPauseControl(false);
+  }
   match->Pause(false);
+  return true;
 }
 
 void IngamePage::ProcessWindowingEvent(WindowingEvent* event) {
@@ -399,8 +486,12 @@ void IngamePage::ProcessWindowingEvent(WindowingEvent* event) {
     return;
   }
   if (event->IsEscape()) {
-    ResumeMatch();
-    Gui2Page::ProcessWindowingEvent(event);
+    if (ResumeMatch()) {
+      Gui2Page::ProcessWindowingEvent(event);
+    } else {
+      windowManager->PlayHoverSound();
+      event->Accept();
+    }
     return;
   }
   event->Ignore();
@@ -460,6 +551,11 @@ PreQuitPage::PreQuitPage(Gui2WindowManager* windowManager, const Gui2PageData& p
 PreQuitPage::~PreQuitPage() {}
 
 void PreQuitPage::GoMenu() {
+  online::OnlineSession::GetInstance().HandleIntentionalMatchExit();
+  if (GetConfiguration()) {
+    GetConfiguration()->Set("online_last_room_key", "");
+    GetConfiguration()->SaveFile(GetConfigFilename());
+  }
   CareerDatabase::GetInstance().ClearPendingFixture();
   LeagueClearPendingFixture();
   GetGameTask()->Action(e_GameTaskMessage_StopMatch);

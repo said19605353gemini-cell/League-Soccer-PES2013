@@ -102,6 +102,22 @@ struct OnlineRoom {
   bool allowLateJoin = true;
   int64_t createdAtMs = 0;
   int64_t updatedAtMs = 0;
+  int64_t hostHeartbeatMs = 0;
+  int64_t guestHeartbeatMs = 0;
+
+  // Persisted room match settings & live score/clock snapshot for host migration & full rejoin
+  int matchDurationTenths = 100;
+  int matchDifficultyTenths = 50;
+  int matchStadium = 0;
+  int matchBall = 0;
+  int matchTimeOfDay = 0;
+  int matchWeather = 0;
+  int homeKit = 1;
+  int awayKit = 0;
+  int savedScoreHome = 0;
+  int savedScoreAway = 0;
+  int64_t savedMatchTimeMs = 0;
+  int savedMatchPhase = 0;
 
   int PlayerCount() const { return guestUid.empty() ? 1 : 2; }
 };
@@ -116,6 +132,11 @@ struct OnlineInputPacket {
   static constexpr uint8_t kTypeLateJoinSync = 6;
   static constexpr uint8_t kTypeSideSync = 7;
   static constexpr uint8_t kTypePhaseSync = 8;
+  static constexpr uint8_t kTypeMatchSceneReady = 10;
+  static constexpr uint8_t kTypePauseMatch = 11;
+  static constexpr uint8_t kTypeResumeMatch = 12;
+  static constexpr uint8_t kTypePeerLeaving = 13;
+  static constexpr uint8_t kTypeHostMigrated = 14;
   static constexpr size_t kSerializedSize = 28;
 
   uint32_t magic = kMagic;

@@ -603,13 +603,17 @@ void ControllerSelectPage::Process() {
       sess.PollCurrentRoomAsync();
     }
     const auto rm = sess.GetCurrentRoom();
+    std::string dropReason;
+    if (!inGame && (sess.ConsumeForceReturnToOnlineLobby(dropReason) ||
+                    rm.roomId.empty() || rm.status == "waiting")) {
+      GetMenuTask()->ClearPreMatchTeamData();
+      Properties properties;
+      CreatePage((int)e_PageID_Online, properties);
+      return;
+    }
     if (!inGame && (rm.status == "team_select" || rm.status == "match_options")) {
       GetMenuTask()->SetControllerSetup(sides);
       AdvanceToTeamSelect();
-      return;
-    }
-    if (rm.roomId.empty() && !inGame) {
-      GoBack();
       return;
     }
     const uint64_t ver = sess.GetStateVersion();

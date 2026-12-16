@@ -208,6 +208,7 @@ private:
   bool prevAcademyGkVisible_ = false;
   int prevTouchContext_ = -1;
   std::array<bool, 5> prevBtnActive_{};
+  std::array<bool, 5> prevBtnLocked_{};
   std::array<int, 5> prevBtnSwipe_{};
   std::string prevSwipeCallout_;
   std::string prevSetPieceTitle_;

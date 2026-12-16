@@ -122,6 +122,7 @@ private:
 
   uint64_t lastSeenStateVersion = 0;
   unsigned long lastCaretBlink_ms = 0;
+  bool lastTextInputActive = false;
   bool needsRedraw = true;
 };
 

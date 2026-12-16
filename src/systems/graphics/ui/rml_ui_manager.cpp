@@ -359,6 +359,8 @@ bool RmlUiManager::InitializeOnRenderThread(int drawableW, int drawableH, SDL_Wi
   if (mainMenuDoc_) {
     attachMouseDown(mainMenuDoc_, "music-pill",
                     RmlUiAction{RmlUiAction::Type::MainMenuMusicClick, 0, 0});
+    attachMouseDown(mainMenuDoc_, "hero-card",
+                    RmlUiAction{RmlUiAction::Type::MainMenuActivate, -1, 0});
     if (Rml::Element* pill = mainMenuDoc_->GetElementById("music-pill")) {
       auto over = std::make_unique<ActionListener>(
           this, RmlUiAction{RmlUiAction::Type::MainMenuHover, -2, 1});
@@ -912,17 +914,20 @@ void RmlUiManager::SyncTouchHudDom() {
 
     for (int i = 0; i < 5; ++i) {
       const int swipeInt = static_cast<int>(snap.btnSwipe[i]);
-      if (needFullLayout || snap.btnActive[i] != prevBtnActive_[i] || swipeInt != prevBtnSwipe_[i]) {
+      const bool visActive = snap.btnActive[i] && !snap.btnLocked[i];
+      if (needFullLayout || visActive != prevBtnActive_[i] || snap.btnLocked[i] != prevBtnLocked_[i] ||
+          swipeInt != prevBtnSwipe_[i]) {
         const std::string id = "touch-action-" + std::to_string(i);
         if (Rml::Element* el = touchHudDoc_->GetElementById(id)) {
-          el->SetClass("active", snap.btnActive[i]);
-          el->SetClass("swipe-up", snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Up);
-          el->SetClass("swipe-right",
-                       snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Right);
-          el->SetClass("swipe-down", snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Down);
-          el->SetClass("swipe-left", snap.btnActive[i] && snap.btnSwipe[i] == TouchSwipeDir::Left);
+          el->SetClass("active", visActive);
+          el->SetClass("locked", snap.btnLocked[i]);
+          el->SetClass("swipe-up", visActive && snap.btnSwipe[i] == TouchSwipeDir::Up);
+          el->SetClass("swipe-right", visActive && snap.btnSwipe[i] == TouchSwipeDir::Right);
+          el->SetClass("swipe-down", visActive && snap.btnSwipe[i] == TouchSwipeDir::Down);
+          el->SetClass("swipe-left", visActive && snap.btnSwipe[i] == TouchSwipeDir::Left);
         }
-        prevBtnActive_[i] = snap.btnActive[i];
+        prevBtnActive_[i] = visActive;
+        prevBtnLocked_[i] = snap.btnLocked[i];
         prevBtnSwipe_[i] = swipeInt;
       }
     }

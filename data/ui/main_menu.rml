@@ -27,7 +27,7 @@
 
       <div class="menu-bottom-area">
         <div class="pes13-ribbon">
-          <div class="hero-card">
+          <div id="hero-card" class="hero-card">
             <img id="hero-icon" src="media/menu/pes13/icons/match.png"/>
             <div id="hero-badge-title">MATCH</div>
           </div>

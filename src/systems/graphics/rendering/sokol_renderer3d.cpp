@@ -25,6 +25,7 @@
 #define SOKOL_D3D11
 #define SOKOL_IMPL
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
 #define SOKOL_METAL
 #include "sokol_metal_bridge.hpp"
 #elif defined(__ANDROID__) || defined(__EMSCRIPTEN__)
@@ -1373,6 +1374,43 @@ static bool CreateD3D11Targets(SokolD3D11State* st, int w, int h);
 static void DestroyD3D11Targets(SokolD3D11State* st);
 #endif
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && \
+    !(defined(__APPLE__) && TARGET_OS_IOS)
+void ComputeDesktopWindowSize(SDL_Window* win, int reqPhysW, int reqPhysH, int& outLogicalW,
+                              int& outLogicalH) {
+  SDL_DisplayID disp = win ? SDL_GetDisplayForWindow(win) : 0;
+  if (!disp) {
+    disp = SDL_GetPrimaryDisplay();
+  }
+  const SDL_DisplayMode* dm = disp ? SDL_GetDesktopDisplayMode(disp) : nullptr;
+  float density = win ? SDL_GetWindowDisplayScale(win) : 0.0f;
+  if (density <= 0.0f) {
+    density = (dm && dm->pixel_density > 0.0f) ? dm->pixel_density : 1.0f;
+  }
+  const int safeW = (reqPhysW > 0) ? reqPhysW : 1280;
+  const int safeH = (reqPhysH > 0) ? reqPhysH : 720;
+  int lw = std::max(640, static_cast<int>(std::lround(static_cast<float>(safeW) / density)));
+  int lh = std::max(360, static_cast<int>(std::lround(static_cast<float>(safeH) / density)));
+
+  SDL_Rect usable{0, 0, 0, 0};
+  if (disp && SDL_GetDisplayUsableBounds(disp, &usable) && usable.w >= 640 && usable.h >= 360) {
+    if (lw >= usable.w - 8 || lh >= usable.h - 8) {
+      const float aspect = static_cast<float>(safeW) / static_cast<float>(safeH);
+      int fitW = static_cast<int>(std::lround(static_cast<float>(usable.w) * 0.88f));
+      int fitH = static_cast<int>(std::lround(static_cast<float>(fitW) / aspect));
+      if (fitH > static_cast<int>(std::lround(static_cast<float>(usable.h) * 0.88f))) {
+        fitH = static_cast<int>(std::lround(static_cast<float>(usable.h) * 0.88f));
+        fitW = static_cast<int>(std::lround(static_cast<float>(fitH) * aspect));
+      }
+      lw = std::clamp(fitW, 640, usable.w);
+      lh = std::clamp(fitH, 360, usable.h);
+    }
+  }
+  outLogicalW = lw;
+  outLogicalH = lh;
+}
+#endif
+
 }  // namespace
 
 #ifdef _WIN32
@@ -2687,15 +2725,23 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 
 #if defined(_WIN32)
   SDL_WindowFlags winFlags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  int createW = width;
+  int createH = height;
   if (fullscreen) {
     winFlags |= SDL_WINDOW_FULLSCREEN;
+  } else {
+    ComputeDesktopWindowSize(nullptr, width, height, createW, createH);
   }
-  window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+  window = SDL_CreateWindow("League Soccer", createW, createH, winFlags);
   if (!window) {
     Log(e_FatalError, "SokolRenderer3D", "CreateContext",
         "Failed to create SDL window (D3D11): " + std::string(SDL_GetError()));
     return false;
   }
+  if (!fullscreen) {
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  }
+  SDL_SyncWindow(window);
   HWND hwnd = static_cast<HWND>(
       SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
   if (!hwnd) {
@@ -2705,13 +2751,13 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     return false;
   }
 
-  int drawableW = width;
-  int drawableH = height;
+  int drawableW = createW;
+  int drawableH = createH;
   SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
-  context_width = std::max(1, width);
-  context_height = std::max(1, height);
   drawable_width = std::max(1, drawableW);
   drawable_height = std::max(1, drawableH);
+  context_width = drawable_width;
+  context_height = drawable_height;
 
   d3d11State = new SokolD3D11State();
   DXGI_SWAP_CHAIN_DESC scd{};
@@ -2775,23 +2821,36 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 
 #elif defined(__APPLE__)
   SDL_WindowFlags winFlags = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  int createW = width;
+  int createH = height;
   if (fullscreen) {
     winFlags |= SDL_WINDOW_FULLSCREEN;
   }
-  window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+#if !(defined(__APPLE__) && TARGET_OS_IOS)
+  else {
+    ComputeDesktopWindowSize(nullptr, width, height, createW, createH);
+  }
+#endif
+  window = SDL_CreateWindow("League Soccer", createW, createH, winFlags);
   if (!window) {
     Log(e_FatalError, "SokolRenderer3D", "CreateContext",
         "Failed to create SDL window (Metal): " + std::string(SDL_GetError()));
     return false;
   }
+#if !(defined(__APPLE__) && TARGET_OS_IOS)
+  if (!fullscreen) {
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  }
+  SDL_SyncWindow(window);
+#endif
 
-  int drawableW = width;
-  int drawableH = height;
+  int drawableW = createW;
+  int drawableH = createH;
   SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH);
-  context_width = std::max(1, width);
-  context_height = std::max(1, height);
   drawable_width = std::max(1, drawableW);
   drawable_height = std::max(1, drawableH);
+  context_width = drawable_width;
+  context_height = drawable_height;
 
   sg_desc sgDesc{};
   sgDesc.buffer_pool_size = 4096;
@@ -2819,15 +2878,27 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
 #else
 #if defined(__EMSCRIPTEN__)
   SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+  int createW = width;
+  int createH = height;
+  (void)fullscreen;
 #elif defined(__ANDROID__)
   SDL_WindowFlags winFlags =
       SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  int createW = width;
+  int createH = height;
+  if (!fullscreen) {
+    winFlags &= ~SDL_WINDOW_FULLSCREEN;
+  }
 #else
   SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-#endif
+  int createW = width;
+  int createH = height;
   if (fullscreen) {
     winFlags |= SDL_WINDOW_FULLSCREEN;
+  } else {
+    ComputeDesktopWindowSize(nullptr, width, height, createW, createH);
   }
+#endif
 
 #if defined(__EMSCRIPTEN__)
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
@@ -2879,7 +2950,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 
-    window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+    window = SDL_CreateWindow("League Soccer", createW, createH, winFlags);
     if (!window) {
       lastEglError = SDL_GetError();
       Log(e_Warning, "SokolRenderer3D", "CreateContext",
@@ -2939,7 +3010,7 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, att.major);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, att.minor);
 
-    window = SDL_CreateWindow("League Soccer", width, height, winFlags);
+    window = SDL_CreateWindow("League Soccer", createW, createH, winFlags);
     if (!window) {
       lastGlError = SDL_GetError();
       continue;
@@ -3000,8 +3071,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     SDL_GetWindowSize(window, &drawableW, &drawableH);
   }
 #ifdef __EMSCRIPTEN__
-  context_width = std::max(1, width);
-  context_height = std::max(1, height);
+  context_width = std::max(1, drawableW);
+  context_height = std::max(1, drawableH);
   drawable_width = std::max(1, drawableW);
   drawable_height = std::max(1, drawableH);
 #elif defined(__ANDROID__)
@@ -3040,10 +3111,18 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     drawable_height = std::max(1, targetH);
   }
 #else
-  context_width = std::max(1, width);
-  context_height = std::max(1, height);
+  if (!fullscreen) {
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  }
+  SDL_SyncWindow(window);
+  if (!SDL_GetWindowSizeInPixels(window, &drawableW, &drawableH) || drawableW <= 0 ||
+      drawableH <= 0) {
+    SDL_GetWindowSize(window, &drawableW, &drawableH);
+  }
   drawable_width = std::max(1, drawableW);
   drawable_height = std::max(1, drawableH);
+  context_width = drawable_width;
+  context_height = drawable_height;
 #endif
 
 #if defined(GF_ANDROID_LITE)
@@ -3111,6 +3190,132 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
       "Initialized sokol_gfx backend=" + std::to_string(static_cast<int>(sg_query_backend())) +
           " size=" + int_to_str(context_width) + "x" + int_to_str(context_height));
   return true;
+}
+
+bool SokolRenderer3D::ApplyDisplaySettings(int width, int height, bool fullscreen, bool vsync) {
+  vsyncEnabled = vsync;
+  if (!window) {
+    return false;
+  }
+
+#if defined(__EMSCRIPTEN__)
+  MAIN_THREAD_EM_ASM(
+      {
+        var c = document.getElementById('canvas');
+        if (c && $0 > 0 && $1 > 0) {
+          c.width = $0;
+          c.height = $1;
+        }
+        if ($2 && c && !document.fullscreenElement) {
+          var req = c.requestFullscreen || c.webkitRequestFullscreen || c.mozRequestFullScreen;
+          if (req) Promise.resolve(req.call(c)).catch(function() {});
+        } else if (!$2 && document.fullscreenElement) {
+          var ex = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
+          if (ex) Promise.resolve(ex.call(document)).catch(function() {});
+        }
+      },
+      width, height, fullscreen ? 1 : 0);
+  if (width > 0 && height > 0) {
+    SDL_SetWindowSize(window, width, height);
+  }
+  RefreshDrawableSize();
+  return true;
+#elif defined(__ANDROID__)
+  if (width > 0 && height > 0) {
+    ApplyAndroidSurfaceResolution(width, height);
+  }
+  SDL_SetWindowFullscreen(window, fullscreen);
+  SDL_SyncWindow(window);
+#if !defined(GF_ANDROID_LITE)
+  if (vsync) {
+    if (!SDL_GL_SetSwapInterval(-1)) {
+      SDL_GL_SetSwapInterval(1);
+    }
+  } else {
+    SDL_GL_SetSwapInterval(0);
+  }
+#endif
+  RefreshDrawableSize();
+  return true;
+#else
+#ifdef __APPLE__
+  if (metalState) {
+    SokolMetalSetVsync(metalState, vsync);
+  }
+#elif !defined(_WIN32)
+  if (context) {
+    if (vsync) {
+      if (!SDL_GL_SetSwapInterval(-1)) {
+        SDL_GL_SetSwapInterval(1);
+      }
+    } else {
+      SDL_GL_SetSwapInterval(0);
+    }
+  }
+#endif
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+  (void)width;
+  (void)height;
+  SDL_SetWindowFullscreen(window, fullscreen);
+  SDL_SyncWindow(window);
+#else
+  if (fullscreen) {
+    SDL_DisplayID disp = SDL_GetDisplayForWindow(window);
+    if (!disp) {
+      disp = SDL_GetPrimaryDisplay();
+    }
+    const SDL_DisplayMode* dm = disp ? SDL_GetDesktopDisplayMode(disp) : nullptr;
+    const float deskDens = (dm && dm->pixel_density > 0.0f) ? dm->pixel_density : 1.0f;
+    const int deskW = dm ? static_cast<int>(std::lround(dm->w * deskDens)) : 0;
+    const int deskH = dm ? static_cast<int>(std::lround(dm->h * deskDens)) : 0;
+    const SDL_DisplayMode* selectedMode = nullptr;
+    SDL_DisplayMode** modeList = nullptr;
+    if (disp && width > 0 && height > 0 &&
+        (deskW <= 0 || width < deskW - 8 || height < deskH - 8)) {
+      int modeCount = 0;
+      modeList = SDL_GetFullscreenDisplayModes(disp, &modeCount);
+      if (modeList) {
+        long bestDiff = 1000000000L;
+        for (int i = 0; i < modeCount; ++i) {
+          if (!modeList[i]) continue;
+          const float md = (modeList[i]->pixel_density > 0.0f) ? modeList[i]->pixel_density : 1.0f;
+          const int mw = static_cast<int>(std::lround(modeList[i]->w * md));
+          const int mh = static_cast<int>(std::lround(modeList[i]->h * md));
+          const long dw = std::labs(static_cast<long>(mw) - static_cast<long>(width));
+          const long dh = std::labs(static_cast<long>(mh) - static_cast<long>(height));
+          if (dw == 0 && dh == 0) {
+            selectedMode = modeList[i];
+            break;
+          }
+          if (dw + dh < bestDiff && mw >= 640 && mh >= 360) {
+            bestDiff = dw + dh;
+            selectedMode = modeList[i];
+          }
+        }
+      }
+    }
+    SDL_SetWindowFullscreenMode(window, selectedMode);
+    if (modeList) {
+      SDL_free(modeList);
+    }
+    SDL_SetWindowFullscreen(window, true);
+  } else {
+    SDL_SetWindowFullscreenMode(window, nullptr);
+    SDL_SetWindowFullscreen(window, false);
+    SDL_SyncWindow(window);
+    int winW = 1280;
+    int winH = 720;
+    ComputeDesktopWindowSize(window, width, height, winW, winH);
+    SDL_SetWindowSize(window, winW, winH);
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  }
+  SDL_SyncWindow(window);
+  SDL_RaiseWindow(window);
+#endif
+  RefreshDrawableSize();
+  return true;
+#endif
 }
 
 void SokolRenderer3D::Exit() {
@@ -3926,6 +4131,11 @@ void SokolRenderer3D::operator()() {
         if (textArea.w > 0 && textArea.h > 0) {
           SDL_SetTextInputArea(window, &textArea, 0);
         }
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+        if (SDL_TextInputActive(window)) {
+          SDL_StopTextInput(window);
+        }
+#endif
         SDL_StartTextInput(window);
       } else {
         SDL_StopTextInput(window);
@@ -3996,6 +4206,9 @@ bool SokolRenderer3D::ProcessEmscriptenFrame() {
     if (wantTextInput) {
       if (textArea.w > 0 && textArea.h > 0) {
         SDL_SetTextInputArea(window, &textArea, 0);
+      }
+      if (SDL_TextInputActive(window)) {
+        SDL_StopTextInput(window);
       }
       SDL_StartTextInput(window);
     } else {

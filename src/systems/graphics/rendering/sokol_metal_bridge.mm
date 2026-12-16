@@ -146,6 +146,17 @@ void SokolMetalResize(SokolMetalState* state, int width, int height) {
   }
 }
 
+void SokolMetalSetVsync(SokolMetalState* state, bool vsync) {
+#if !TARGET_OS_IOS
+  if (state && state->layer && [state->layer respondsToSelector:@selector(setDisplaySyncEnabled:)]) {
+    state->layer.displaySyncEnabled = vsync ? YES : NO;
+  }
+#else
+  (void)state;
+  (void)vsync;
+#endif
+}
+
 void SokolMetalPresent(SokolMetalState* state) {
   if (!state) {
     return;

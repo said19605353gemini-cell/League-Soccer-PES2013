@@ -38,7 +38,7 @@ protected:
 
   void RenderCanvas();
   void ActivateItem(int idx);
-  void ResumeMatch();
+  bool ResumeMatch();
   int PauseItemCount() const;
 
   int teamID;  // team that activated the ingame menu
@@ -50,6 +50,9 @@ protected:
   bool prevMouseDown = false;
   bool needsRedraw = true;
   bool disconnectNotice = false;
+  bool onlineDisconnectNotice = false;
+  std::string onlineNoticeText;
+  unsigned long long lastOnlineVer = 0;
   SDL_Rect musicPillHitPx{0, 0, 0, 0};
 };
 

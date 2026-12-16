@@ -132,4 +132,13 @@ Vector3 Scene2D::GetContextSize() {
   return size;
 }
 
+void Scene2D::SetContextSize(int width, int height, int bpp) {
+  if (width > 0)
+    this->width = width;
+  if (height > 0)
+    this->height = height;
+  if (bpp > 0)
+    this->bpp = bpp;
+}
+
 }  // namespace blunted

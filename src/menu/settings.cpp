@@ -1086,6 +1086,11 @@ ControllerPage::ControllerPage(Gui2WindowManager* windowManager, const Gui2PageD
 
 ControllerPage::~ControllerPage() {}
 
+void ControllerPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
+
 void ControllerPage::GoKeyboard() {
   CreatePage(e_PageID_Keyboard);
 }
@@ -1360,6 +1365,11 @@ KeyboardPage::KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
 KeyboardPage::~KeyboardPage() {}
 
+void KeyboardPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
+
 void KeyboardPage::OnClose() {
   IHIDevice* controller = GetControllerIfAvailable(0);
   if (!controller || controller->GetDeviceType() != e_HIDeviceType_Keyboard) {
@@ -1509,6 +1519,11 @@ GamepadsPage::GamepadsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 }
 
 GamepadsPage::~GamepadsPage() {}
+
+void GamepadsPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
 
 void GamepadsPage::GoGamepadSetup(int controllerID) {
   HIDGamepad* controller = GetGamepadIfAvailable(controllerID);
@@ -1778,6 +1793,11 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
 
 GamepadSetupPage::~GamepadSetupPage() {}
 
+void GamepadSetupPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
+
 void GamepadSetupPage::GoGamepadCalibrationPage(int controllerID) {
   Properties properties;
   properties.Set("controllerID", controllerID);
@@ -1871,6 +1891,11 @@ GamepadCalibrationPage::GamepadCalibrationPage(Gui2WindowManager* windowManager,
 GamepadCalibrationPage::~GamepadCalibrationPage() {}
 
 void GamepadCalibrationPage::Process() {
+  Gui2Page::Process();
+  if (pes13::PollGui2Buttons(this, windowManager, buttonMouse)) {
+    return;
+  }
+
   HIDGamepad* controller = GetGamepadIfAvailable(controllerID);
   if (!controller) {
     return;
@@ -2231,6 +2256,11 @@ GamepadMappingPage::GamepadMappingPage(Gui2WindowManager* windowManager,
 }
 
 GamepadMappingPage::~GamepadMappingPage() {}
+
+void GamepadMappingPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
 
 void GamepadMappingPage::OnClose() {
   // Clear focus before FILO child teardown so OnLoseFocus signals cannot
@@ -2713,6 +2743,11 @@ GamepadFunctionPage::GamepadFunctionPage(Gui2WindowManager* windowManager,
 
 GamepadFunctionPage::~GamepadFunctionPage() {}
 
+void GamepadFunctionPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
+
 void GamepadFunctionPage::OnClose() {
   HIDGamepad* controller = GetGamepadIfAvailable(controllerID);
   if (!controller) {
@@ -2874,8 +2909,14 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
 
   SDL_DisplayID display = SDL_GetPrimaryDisplay();
   const SDL_DisplayMode* desktopMode = display ? SDL_GetDesktopDisplayMode(display) : nullptr;
-  int nativeW = (desktopMode && desktopMode->w > 0) ? desktopMode->w : std::max(640, ctxW);
-  int nativeH = (desktopMode && desktopMode->h > 0) ? desktopMode->h : std::max(360, ctxH);
+  const float desktopDensity =
+      (desktopMode && desktopMode->pixel_density > 0.0f) ? desktopMode->pixel_density : 1.0f;
+  int nativeW = (desktopMode && desktopMode->w > 0)
+                    ? static_cast<int>(std::lround(desktopMode->w * desktopDensity))
+                    : std::max(640, ctxW);
+  int nativeH = (desktopMode && desktopMode->h > 0)
+                    ? static_cast<int>(std::lround(desktopMode->h * desktopDensity))
+                    : std::max(360, ctxH);
   const int nativeBpp = (desktopMode && SDL_BITSPERPIXEL(desktopMode->format) > 0)
                             ? static_cast<int>(SDL_BITSPERPIXEL(desktopMode->format))
                             : std::max(16, ctxBpp);
@@ -3038,9 +3079,11 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   if (modeList) {
     for (int i = 0; i < modes; ++i) {
       if (!modeList[i]) continue;
+      const float md =
+          (modeList[i]->pixel_density > 0.0f) ? modeList[i]->pixel_density : 1.0f;
       Resolution res;
-      res.x = modeList[i]->w;
-      res.y = modeList[i]->h;
+      res.x = static_cast<int>(std::lround(modeList[i]->w * md));
+      res.y = static_cast<int>(std::lround(modeList[i]->h * md));
       res.bpp = SDL_BITSPERPIXEL(modeList[i]->format);
       res.fullscreen = false;
       if (res.x >= 800 && res.y >= 480 && res.x <= nativeW && res.y <= nativeH && res.x >= res.y &&
@@ -3131,12 +3174,10 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   resolutionButton->sig_OnClick.connect([this](...) { OnCycleResolution(); });
   addOpt(resolutionButton);
 
-#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS)
   displayModeButton =
       new Gui2Button(windowManager, "button_graphics_displaymode", 0, 0, 30, 3, "");
   displayModeButton->sig_OnClick.connect([this](...) { OnToggleDisplayMode(); });
   addOpt(displayModeButton);
-#endif
 
   qualityPresetButton =
       new Gui2Button(windowManager, "button_graphics_preset", 0, 0, 30, 3, "");
@@ -3270,9 +3311,7 @@ void GraphicsPage::RefreshFilterCaptions() {
   }
   const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", true);
   if (displayModeButton && displayModeButton->GetCaptionWidget()) {
-    displayModeButton->GetCaptionWidget()->SetCaption(
-        TR("graphics_display_mode") + ": " +
-        TR(fullscreen ? "graphics_fullscreen" : "graphics_windowed"));
+    displayModeButton->GetCaptionWidget()->SetCaption(pes13::FormatDisplayModeCaption(fullscreen));
   }
 
   const int filt = GetConfiguration()->GetInt("graphics_texture_filtering", 2);
@@ -3412,20 +3451,9 @@ void GraphicsPage::OnCycleResolution() {
   GetConfiguration()->SetInt("context_x", chosen.x);
   GetConfiguration()->SetInt("context_y", chosen.y);
   GetConfiguration()->SaveFile(GetConfigFilename());
-#ifdef __ANDROID__
-  ApplyAndroidSurfaceResolution(chosen.x, chosen.y);
-#endif
-#ifdef __EMSCRIPTEN__
-  MAIN_THREAD_EM_ASM(
-      {
-        var c = document.getElementById('canvas');
-        if (c) {
-          c.width = $0;
-          c.height = $1;
-        }
-      },
-      chosen.x, chosen.y);
-#endif
+  const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", true);
+  const bool vsync = GetConfiguration()->GetBool("graphics_vsync", true);
+  pes13::ApplyLiveDisplaySettings(chosen.x, chosen.y, fullscreen, vsync);
   RefreshFilterCaptions();
 }
 
@@ -3433,20 +3461,10 @@ void GraphicsPage::OnToggleDisplayMode() {
   const bool nextFs = !GetConfiguration()->GetBool("context_fullscreen", true);
   GetConfiguration()->SetBool("context_fullscreen", nextFs);
   GetConfiguration()->SaveFile(GetConfigFilename());
-#ifdef __EMSCRIPTEN__
-  MAIN_THREAD_EM_ASM(
-      {
-        var c = document.getElementById('canvas');
-        if ($0 && c && !document.fullscreenElement) {
-          var req = c.requestFullscreen || c.webkitRequestFullscreen || c.mozRequestFullScreen;
-          if (req) Promise.resolve(req.call(c)).catch(function() {});
-        } else if (!$0 && document.fullscreenElement) {
-          var ex = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
-          if (ex) Promise.resolve(ex.call(document)).catch(function() {});
-        }
-      },
-      nextFs ? 1 : 0);
-#endif
+  const int curW = GetConfiguration()->GetInt("context_x", 0);
+  const int curH = GetConfiguration()->GetInt("context_y", 0);
+  const bool vsync = GetConfiguration()->GetBool("graphics_vsync", true);
+  pes13::ApplyLiveDisplaySettings(curW, curH, nextFs, vsync);
   RefreshFilterCaptions();
 }
 
@@ -3455,7 +3473,33 @@ void GraphicsPage::ApplyLiveGraphicsSettings() {
     std::lock_guard<std::mutex> matchLock(gameTask->matchLifetimeMutex);
     if (Match* m = gameTask->GetMatch()) {
       m->SetMatchEnvironment(m->GetTimeOfDay(), m->GetWeather());
+      return;
     }
+  }
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    AtmosphereParams atmo = GetGraphicsSystem()->GetRenderer3D()->GetAtmosphereParams();
+    const bool shadowsOn = GetConfiguration()->GetBool("graphics_shadows", true);
+    const int pcfSamples =
+        std::clamp(GetConfiguration()->GetInt("graphics_shadow_pcf_samples", 8), 4, 16);
+    atmo.shadowsEnabled = shadowsOn ? 1.0f : 0.0f;
+    atmo.shadowPcfSamples = pcfSamples;
+
+    const bool ssaoOn = GetConfiguration()->GetBool("graphics_ssao", true);
+    const int ssaoSamples =
+        std::clamp(GetConfiguration()->GetInt("graphics_ssao_samples", 12), 0, 32);
+    atmo.ssaoSampleCount = ssaoOn ? ssaoSamples : 0;
+    atmo.ssaoStrength = (ssaoOn && ssaoSamples > 0) ? 0.85f : 0.0f;
+
+    const bool bloomOn = GetConfiguration()->GetBool("graphics_bloom", true);
+    const int bloomQual =
+        std::clamp(GetConfiguration()->GetInt("graphics_bloom_quality", 1), 0, 2);
+    atmo.bloomQuality = bloomOn ? bloomQual : 0;
+    atmo.bloomStrength =
+        (!bloomOn || bloomQual <= 0) ? 0.0f : ((bloomQual >= 2) ? 0.12f : 0.08f);
+
+    atmo.fxaaEnabled = GetConfiguration()->GetBool("graphics_fxaa", true) ? 1.0f : 0.0f;
+    atmo.sharpenStrength = GetConfiguration()->GetBool("graphics_sharpen", true) ? 0.72f : 0.0f;
+    GetGraphicsSystem()->GetRenderer3D()->SetAtmosphereParams(atmo);
   }
 }
 
@@ -3562,6 +3606,10 @@ void GraphicsPage::OnToggleVsync() {
   const bool next = !GetConfiguration()->GetBool("graphics_vsync", true);
   GetConfiguration()->SetBool("graphics_vsync", next);
   GetConfiguration()->SaveFile(GetConfigFilename());
+  const int curW = GetConfiguration()->GetInt("context_x", 0);
+  const int curH = GetConfiguration()->GetInt("context_y", 0);
+  const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", true);
+  pes13::ApplyLiveDisplaySettings(curW, curH, fullscreen, next);
   RefreshFilterCaptions();
 }
 
@@ -3754,6 +3802,10 @@ GraphicsPage::~GraphicsPage() {}
 void GraphicsPage::Process() {
   Gui2Page::Process();
 
+  if (pes13::PollGui2Buttons(this, windowManager, buttonMouse)) {
+    return;
+  }
+
   if (!autoAdvanceTriggered && MenuSmokeSettingsEnabled() &&
       MenuSmokeSettingsRoute() == "graphics" &&
       EnvironmentManager::GetInstance().GetTime_ms() >=
@@ -3765,78 +3817,19 @@ void GraphicsPage::Process() {
 }
 
 void GraphicsPage::SetResolution(int resIndex) {
+  if (resIndex < 0 || resIndex >= static_cast<int>(resolutions.size())) {
+    return;
+  }
+  selectedResolutionIndex = resIndex;
   const Resolution chosen = resolutions.at(resIndex);
   GetConfiguration()->SetBool("context_fullscreen", chosen.fullscreen);
   GetConfiguration()->SetInt("context_x", chosen.x);
   GetConfiguration()->SetInt("context_y", chosen.y);
   GetConfiguration()->SaveFile(GetConfigFilename());
 
-#ifdef __ANDROID__
-  ApplyAndroidSurfaceResolution(chosen.x, chosen.y);
-#endif
-#ifdef __EMSCRIPTEN__
-  MAIN_THREAD_EM_ASM(
-      {
-        var c = document.getElementById('canvas');
-        if (c) {
-          c.width = $0;
-          c.height = $1;
-        }
-        if ($2 && c && !document.fullscreenElement) {
-          var req = c.requestFullscreen || c.webkitRequestFullscreen || c.mozRequestFullScreen;
-          if (req) Promise.resolve(req.call(c)).catch(function() {});
-        } else if (!$2 && document.fullscreenElement) {
-          var ex = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
-          if (ex) Promise.resolve(ex.call(document)).catch(function() {});
-        }
-      },
-      chosen.x, chosen.y, chosen.fullscreen ? 1 : 0);
-#endif
-
-  bg = new Gui2Frame(windowManager, "image_setresolution_bg", 0, 0, 100, 18, true);
-
-  restartCaption1 =
-      new Gui2Caption(windowManager, "caption_settings_resolution_info1", 0, 0, 100, 3,
-                      Localization::GetInstance().Translate("graphics_restart_note"));
-  restartCaption2 = new Gui2Caption(windowManager, "caption_settings_resolution_info2", 0, 0, 100,
-                                    3, TR("graphics_restart_fallback1"));
-  restartCaption3 = new Gui2Caption(windowManager, "caption_settings_resolution_info3", 0, 0, 100,
-                                    3, TR("graphics_restart_fallback2"));
-  restartCaption1->SetPosition(50 - restartCaption1->GetTextWidthPercent() * 0.5, 41);
-  restartCaption2->SetPosition(50 - restartCaption2->GetTextWidthPercent() * 0.5, 45);
-  restartCaption3->SetPosition(50 - restartCaption3->GetTextWidthPercent() * 0.5, 49);
-
-  const float restartWidth = std::max(
-      26.0f, std::max({restartCaption1->GetTextWidthPercent(), restartCaption2->GetTextWidthPercent(),
-                       restartCaption3->GetTextWidthPercent()}));
-  bg->SetPosition(50 - restartWidth * 0.5 - 1, 40);
-  bg->SetSize(restartWidth + 2, 18.5f);
-
-  restartOkButton = new Gui2Button(windowManager, "button_settings_resolution_ok", 42, 54.0f, 16,
-                                   3.2f, TR("action_back"));
-  restartOkButton->sig_OnClick.connect([this](...) { GoBack(); });
-
-  captureKey = new Gui2CaptureKey(windowManager, "capturekey_settings_resolution");
-  captureKey->sig_OnKey.connect([this](...) { GoBack(); });
-
-  this->AddView(bg);
-  this->AddView(restartCaption1);
-  this->AddView(restartCaption2);
-  this->AddView(restartCaption3);
-  this->AddView(restartOkButton);
-  this->AddView(captureKey);
-  bg->SetZPriority(50);
-  restartCaption1->SetZPriority(51);
-  restartCaption2->SetZPriority(51);
-  restartCaption3->SetZPriority(51);
-  restartOkButton->SetZPriority(52);
-  bg->Show();
-  restartCaption1->Show();
-  restartCaption2->Show();
-  restartCaption3->Show();
-  restartOkButton->Show();
-  captureKey->Show();
-  captureKey->SetFocus();
+  const bool vsync = GetConfiguration()->GetBool("graphics_vsync", true);
+  pes13::ApplyLiveDisplaySettings(chosen.x, chosen.y, chosen.fullscreen, vsync);
+  RefreshFilterCaptions();
 }
 
 // AUDIO MENU (PES 2013 HD Ses Ayarları — matches Screenshot 3)

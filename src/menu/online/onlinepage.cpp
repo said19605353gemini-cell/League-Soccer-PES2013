@@ -88,6 +88,10 @@ OnlinePage::OnlinePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
 
   LoadTeamOptions();
   createRoomName = "Super Lig Arena";
+  const std::string savedRoomKey = GetConfiguration()->Get("online_last_room_key", "");
+  if (!savedRoomKey.empty()) {
+    joinKeyInput = savedRoomKey;
+  }
 
   canvas = new Gui2Image(windowManager, "image_pes13_online", 0, 0, 100, 100);
   this->AddView(canvas);
@@ -552,7 +556,13 @@ void OnlinePage::RenderLobbyView(SDL_Surface* dst, TTF_Font* font, int W, int H)
       pes13::DrawTextUTF8(dst, font, rm.roomName, rowPx.x + 10, rowPx.y + 4,
                           std::max(13, static_cast<int>(H * 0.025f)), {245, 252, 255, 255},
                           static_cast<int>(rowPx.w * 0.42f), false, true);
-      const std::string sub = rm.hostName + "  |  Key: " + rm.roomKey;
+      const std::string sub =
+          (rm.status == "in_match")
+              ? (rm.hostName + "  |  " + std::to_string(rm.savedScoreHome) + "-" +
+                 std::to_string(rm.savedScoreAway) + " (" +
+                 std::to_string(static_cast<int>(rm.savedMatchTimeMs / 60000)) + "')  |  Key: " +
+                 rm.roomKey)
+              : (rm.hostName + "  |  Key: " + rm.roomKey);
       pes13::DrawTextUTF8(dst, font, sub, rowPx.x + 10, rowPx.y + rowPx.h / 2 + 2,
                           std::max(10, static_cast<int>(H * 0.019f)), {145, 218, 255, 235},
                           static_cast<int>(rowPx.w * 0.48f), false, true);
@@ -813,19 +823,43 @@ void OnlinePage::RenderCanvas() {
 
     pes13::DrawTopLeftMusicPill(dst, font, trackTitle, now_ms, hoveredMusicPill, musicPillHitPx);
 
-    // Top Header Title & Version Pill
-    pes13::DrawBevelPill(dst, PctToPx(dst, 31.0f, 3.0f, 32.0f, 5.4f), {18, 62, 124, 230},
-                         {10, 28, 62, 238}, {0, 198, 255, 230}, 1);
-    pes13::DrawTextUTF8(dst, font, TR("pes13_title_online"), static_cast<int>(W * 0.47f),
-                        static_cast<int>(H * 0.036f), std::max(16, static_cast<int>(H * 0.032f)),
-                        {255, 236, 150, 255}, static_cast<int>(W * 0.28f), true, true);
+    const bool showImeToggle = !sess.IsInRoom();
+    if (showImeToggle) {
+      pes13::DrawBevelPill(dst, PctToPx(dst, 29.6f, 3.0f, 23.4f, 5.4f), {18, 62, 124, 230},
+                           {10, 28, 62, 238}, {0, 198, 255, 230}, 1);
+      pes13::DrawTextUTF8(dst, font, TR("pes13_title_online"), static_cast<int>(W * 0.413f),
+                          static_cast<int>(H * 0.036f), std::max(15, static_cast<int>(H * 0.030f)),
+                          {255, 236, 150, 255}, static_cast<int>(W * 0.21f), true, true);
 
-    pes13::DrawBevelPill(dst, PctToPx(dst, 64.5f, 3.0f, 12.5f, 5.4f), {16, 78, 56, 228},
-                         {10, 44, 34, 236}, {95, 235, 165, 230}, 1);
-    pes13::DrawTextUTF8(dst, font, std::string("v") + online::kOnlineGameVersion,
-                        static_cast<int>(W * 0.707f), static_cast<int>(H * 0.038f),
-                        std::max(13, static_cast<int>(H * 0.026f)), {175, 255, 205, 255},
-                        static_cast<int>(W * 0.11f), true, true);
+      const bool imeOpen = UserEventManager::GetInstance().IsTextInputRequested();
+      DrawActionButton(
+          dst, font, {53.8f, 3.0f, 13.8f, 5.4f},
+          imeOpen ? TR("online_ime_close") : TR("online_ime_open"), "toggle_ime", 0,
+          imeOpen ? SDL_Color{178, 52, 46, 244} : SDL_Color{22, 92, 168, 240},
+          imeOpen ? SDL_Color{115, 24, 24, 248} : SDL_Color{12, 46, 98, 245},
+          imeOpen ? SDL_Color{255, 195, 110, 255} : SDL_Color{110, 224, 255, 255},
+          {255, 255, 255, 255});
+
+      pes13::DrawBevelPill(dst, PctToPx(dst, 68.4f, 3.0f, 9.4f, 5.4f), {16, 78, 56, 228},
+                           {10, 44, 34, 236}, {95, 235, 165, 230}, 1);
+      pes13::DrawTextUTF8(dst, font, std::string("v") + online::kOnlineGameVersion,
+                          static_cast<int>(W * 0.731f), static_cast<int>(H * 0.038f),
+                          std::max(12, static_cast<int>(H * 0.024f)), {175, 255, 205, 255},
+                          static_cast<int>(W * 0.085f), true, true);
+    } else {
+      pes13::DrawBevelPill(dst, PctToPx(dst, 31.0f, 3.0f, 32.0f, 5.4f), {18, 62, 124, 230},
+                           {10, 28, 62, 238}, {0, 198, 255, 230}, 1);
+      pes13::DrawTextUTF8(dst, font, TR("pes13_title_online"), static_cast<int>(W * 0.47f),
+                          static_cast<int>(H * 0.036f), std::max(16, static_cast<int>(H * 0.032f)),
+                          {255, 236, 150, 255}, static_cast<int>(W * 0.28f), true, true);
+
+      pes13::DrawBevelPill(dst, PctToPx(dst, 64.5f, 3.0f, 12.5f, 5.4f), {16, 78, 56, 228},
+                           {10, 44, 34, 236}, {95, 235, 165, 230}, 1);
+      pes13::DrawTextUTF8(dst, font, std::string("v") + online::kOnlineGameVersion,
+                          static_cast<int>(W * 0.707f), static_cast<int>(H * 0.038f),
+                          std::max(13, static_cast<int>(H * 0.026f)), {175, 255, 205, 255},
+                          static_cast<int>(W * 0.11f), true, true);
+    }
 
     if (!sess.IsSignedIn()) {
       RenderAuthView(dst, font, W, H);
@@ -872,9 +906,28 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     GoBackToMainMenu();
     return;
   }
+  if (action == "toggle_ime") {
+    const bool imeOpen = UserEventManager::GetInstance().IsTextInputRequested();
+    if (imeOpen) {
+      SyncTextInput(false);
+    } else {
+      if (focusedField == kFieldNone) {
+        if (!sess.IsSignedIn()) {
+          focusedField = (authTab == 2) ? kFieldGuestName : kFieldAuthUser;
+        } else {
+          focusedField = showPasswordPrompt ? kFieldPromptPass : kFieldCreateName;
+        }
+      }
+      SyncTextInput(true);
+    }
+    lastTextInputActive = UserEventManager::GetInstance().IsTextInputRequested();
+    needsRedraw = true;
+    return;
+  }
   if (action == "focus") {
     focusedField = static_cast<FocusField>(param);
     SyncTextInput(true);
+    lastTextInputActive = UserEventManager::GetInstance().IsTextInputRequested();
     needsRedraw = true;
     return;
   }
@@ -1023,6 +1076,8 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
     return;
   }
   if (action == "leave_room") {
+    GetConfiguration()->Set("online_last_room_key", "");
+    GetConfiguration()->SaveFile(GetConfigFilename());
     sess.LeaveRoomAsync();
     needsRedraw = true;
     return;
@@ -1031,7 +1086,19 @@ void OnlinePage::HandleAction(const std::string& action, int param) {
 
 void OnlinePage::LaunchOnlineMatch(int team1Id, int team2Id, bool isHost) {
   SyncTextInput(false);
+  auto& sess = online::OnlineSession::GetInstance();
+  const auto rm = sess.GetCurrentRoom();
   auto menuTask = GetMenuTask();
+  if (rm.status == "in_match") {
+    pes13::ApplyOnlineRoomMatchSettings(rm, true);
+    sess.MarkInOnlineMatch();
+    this->Exit();
+    Properties properties;
+    windowManager->GetPageFactory()->CreatePage((int)e_PageID_LoadingMatch, properties, 0);
+    delete this;
+    return;
+  }
+
   menuTask->SetTeamIDs(std::to_string(team1Id), std::to_string(team2Id));
   menuTask->SetTeamKitNum(0, 1);
   menuTask->SetTeamKitNum(1, 0);
@@ -1148,6 +1215,11 @@ void OnlinePage::Process() {
   }
 
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
+  const bool nowIme = UserEventManager::GetInstance().IsTextInputRequested();
+  if (nowIme != lastTextInputActive) {
+    lastTextInputActive = nowIme;
+    needsRedraw = true;
+  }
   if (sess.GetStateVersion() != lastSeenStateVersion || (now_ms - lastCaretBlink_ms) >= 450) {
     needsRedraw = true;
   }

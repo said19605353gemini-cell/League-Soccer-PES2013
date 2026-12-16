@@ -2,6 +2,7 @@
 
 #include <filesystem>
 
+#include "../../online/online_session.hpp"
 #include "../pagefactory.hpp"
 #include "../pes13_ui.hpp"
 #include "main.hpp"
@@ -29,6 +30,12 @@ LoadingMatchPage::LoadingMatchPage(Gui2WindowManager* windowManager, const Gui2P
     Log(e_Warning, "LoadingMatchPage", "LoadingMatchPage",
         "Active match detected before loading new match; stopping previous match first");
     GetGameTask()->Action(e_GameTaskMessage_StopMatch);
+  }
+  if (online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+    const auto rm = online::OnlineSession::GetInstance().GetCurrentRoom();
+    if (!rm.roomId.empty() && rm.roomId != "smoke_room") {
+      pes13::ApplyOnlineRoomMatchSettings(rm, false);
+    }
   }
   // logos
   MatchData* matchData = new MatchData(GetMenuTask()->GetTeamID(0), GetMenuTask()->GetTeamID(1),

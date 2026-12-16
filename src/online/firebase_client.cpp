@@ -115,6 +115,20 @@ JsonValue RoomToFieldsJson(const OnlineRoom& room) {
   fields.objectVal["status"] = FsStr(room.status);
   fields.objectVal["createdAt"] = FsInt(room.createdAtMs);
   fields.objectVal["updatedAt"] = FsInt(room.updatedAtMs);
+  fields.objectVal["hostHeartbeatMs"] = FsInt(room.hostHeartbeatMs);
+  fields.objectVal["guestHeartbeatMs"] = FsInt(room.guestHeartbeatMs);
+  fields.objectVal["matchDurationTenths"] = FsInt(room.matchDurationTenths);
+  fields.objectVal["matchDifficultyTenths"] = FsInt(room.matchDifficultyTenths);
+  fields.objectVal["matchStadium"] = FsInt(room.matchStadium);
+  fields.objectVal["matchBall"] = FsInt(room.matchBall);
+  fields.objectVal["matchTimeOfDay"] = FsInt(room.matchTimeOfDay);
+  fields.objectVal["matchWeather"] = FsInt(room.matchWeather);
+  fields.objectVal["homeKit"] = FsInt(room.homeKit);
+  fields.objectVal["awayKit"] = FsInt(room.awayKit);
+  fields.objectVal["savedScoreHome"] = FsInt(room.savedScoreHome);
+  fields.objectVal["savedScoreAway"] = FsInt(room.savedScoreAway);
+  fields.objectVal["savedMatchTimeMs"] = FsInt(room.savedMatchTimeMs);
+  fields.objectVal["savedMatchPhase"] = FsInt(room.savedMatchPhase);
 
   JsonValue doc = JsonValue::MakeObject();
   doc.objectVal["fields"] = std::move(fields);
@@ -168,6 +182,20 @@ bool FieldsJsonToRoom(const JsonValue& doc, OnlineRoom& outRoom) {
   outRoom.status = ReadFsStr(fields, "status", "waiting");
   outRoom.createdAtMs = ReadFsInt(fields, "createdAt", 0);
   outRoom.updatedAtMs = ReadFsInt(fields, "updatedAt", 0);
+  outRoom.hostHeartbeatMs = ReadFsInt(fields, "hostHeartbeatMs", 0);
+  outRoom.guestHeartbeatMs = ReadFsInt(fields, "guestHeartbeatMs", 0);
+  outRoom.matchDurationTenths = static_cast<int>(ReadFsInt(fields, "matchDurationTenths", 100));
+  outRoom.matchDifficultyTenths = static_cast<int>(ReadFsInt(fields, "matchDifficultyTenths", 50));
+  outRoom.matchStadium = static_cast<int>(ReadFsInt(fields, "matchStadium", 0));
+  outRoom.matchBall = static_cast<int>(ReadFsInt(fields, "matchBall", 0));
+  outRoom.matchTimeOfDay = static_cast<int>(ReadFsInt(fields, "matchTimeOfDay", 0));
+  outRoom.matchWeather = static_cast<int>(ReadFsInt(fields, "matchWeather", 0));
+  outRoom.homeKit = static_cast<int>(ReadFsInt(fields, "homeKit", 1));
+  outRoom.awayKit = static_cast<int>(ReadFsInt(fields, "awayKit", 0));
+  outRoom.savedScoreHome = static_cast<int>(ReadFsInt(fields, "savedScoreHome", 0));
+  outRoom.savedScoreAway = static_cast<int>(ReadFsInt(fields, "savedScoreAway", 0));
+  outRoom.savedMatchTimeMs = ReadFsInt(fields, "savedMatchTimeMs", 0);
+  outRoom.savedMatchPhase = static_cast<int>(ReadFsInt(fields, "savedMatchPhase", 0));
   return !outRoom.roomId.empty() && !outRoom.roomKey.empty();
 }
 
@@ -493,6 +521,8 @@ bool FirebaseClient::CreateRoom(const OnlineUser& user, const std::string& roomN
   outRoom.status = "waiting";
   outRoom.createdAtMs = now;
   outRoom.updatedAtMs = now;
+  outRoom.hostHeartbeatMs = now;
+  outRoom.guestHeartbeatMs = 0;
 
   const std::string url = FirestoreBaseUrl() + "/rooms?documentId=" + outRoom.roomId;
   std::string resp;
@@ -535,6 +565,8 @@ bool FirebaseClient::ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& 
 
   const int64_t now = CurrentEpochMs();
   constexpr int64_t kRoomStaleMs = 15 * 60 * 1000;
+  constexpr int64_t kHostDeadMs = 30 * 1000;
+  constexpr int64_t kGuestDeadMs = 15 * 1000;
   const JsonValue* docs = root.Get("documents");
   if (docs && docs->IsArray()) {
     for (const auto& doc : docs->arrayVal) {
@@ -545,6 +577,14 @@ bool FirebaseClient::ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& 
         continue;
       if (r.updatedAtMs > 0 && (now - r.updatedAtMs) > kRoomStaleMs)
         continue;
+      if (!r.guestUid.empty() && r.guestHeartbeatMs > 0 && (now - r.guestHeartbeatMs) > kGuestDeadMs) {
+        r.guestUid.clear();
+        r.guestName.clear();
+      }
+      if (r.status != "in_match" && r.hostHeartbeatMs > 0 && (now - r.hostHeartbeatMs) > kHostDeadMs &&
+          r.guestUid.empty()) {
+        continue;
+      }
       outRooms.push_back(std::move(r));
     }
   }
@@ -610,14 +650,56 @@ bool FirebaseClient::JoinRoom(const OnlineUser& user, const OnlineRoom& room,
     return false;
   }
 
-  // Claim guest slot if open, or allow late-joining a running match as participant/spectator.
-  if (latest.hostUid != user.uid && (latest.guestUid.empty() || latest.guestUid == user.uid)) {
+  const int64_t now = CurrentEpochMs();
+  constexpr int64_t kGuestDeadMs = 15 * 1000;
+  constexpr int64_t kHostDeadMs = 20 * 1000;
+  const bool guestStale =
+      !latest.guestUid.empty() && latest.guestHeartbeatMs > 0 && (now - latest.guestHeartbeatMs) > kGuestDeadMs;
+  const bool hostStaleTakeover = latest.status == "in_match" && !latest.hostUid.empty() &&
+                                 latest.hostUid != user.uid &&
+                                 (latest.guestUid.empty() || guestStale) &&
+                                 latest.hostHeartbeatMs > 0 &&
+                                 (now - latest.hostHeartbeatMs) > kHostDeadMs;
+
+  if (latest.hostUid == user.uid) {
+    latest.hostName = user.username;
+    latest.hostEndpoint = guestEndpoint;
+    latest.hostEosPuid = guestEosPuid;
+    latest.hostHeartbeatMs = now;
+    latest.updatedAtMs = now;
+    if (!UpdateRoom(user, latest, outError)) {
+      return false;
+    }
+  } else if (hostStaleTakeover) {
+    // Reclaim abandoned in-progress match as new Host while preserving teams, settings & score.
+    latest.hostUid = user.uid;
+    latest.hostName = user.username;
+    latest.hostEndpoint = guestEndpoint;
+    latest.hostEosPuid = guestEosPuid;
+    latest.hostControllers = "0:" + std::to_string(latest.hostSide);
+    latest.hostHeartbeatMs = now;
+    latest.guestUid.clear();
+    latest.guestName.clear();
+    latest.guestEndpoint.clear();
+    latest.guestEosPuid.clear();
+    latest.guestSdpAnswer.clear();
+    latest.guestHeartbeatMs = 0;
+    latest.updatedAtMs = now;
+    if (!UpdateRoom(user, latest, outError)) {
+      return false;
+    }
+  } else if (latest.guestUid.empty() || latest.guestUid == user.uid || guestStale) {
     latest.guestUid = user.uid;
     latest.guestName = user.username;
-    latest.guestTeamId = guestTeamId;
-    latest.guestSide = 1;
+    if (latest.status == "waiting") {
+      latest.guestTeamId = guestTeamId;
+      latest.guestSide = 1;
+      latest.guestControllers = "0:1";
+    } else {
+      latest.guestSide = (latest.hostSide == -1) ? 1 : -1;
+      latest.guestControllers = "0:" + std::to_string(latest.guestSide);
+    }
     latest.guestDeviceType = 0;
-    latest.guestControllers = "0:1";
     latest.guestLoungeReady = false;
     latest.guestSideReady = false;
     latest.guestTeamReady = false;
@@ -625,12 +707,13 @@ bool FirebaseClient::JoinRoom(const OnlineUser& user, const OnlineRoom& room,
     latest.guestEndpoint = guestEndpoint;
     latest.guestEosPuid = guestEosPuid;
     latest.guestSdpAnswer = guestSdpAnswer;
-    latest.updatedAtMs = CurrentEpochMs();
+    latest.guestHeartbeatMs = now;
+    latest.updatedAtMs = now;
 
     if (!UpdateRoom(user, latest, outError)) {
       return false;
     }
-  } else if (latest.status == "waiting" && !latest.guestUid.empty() && latest.guestUid != user.uid) {
+  } else if (!latest.guestUid.empty() && latest.guestUid != user.uid) {
     outError = "Oda dolu (2/2).";
     return false;
   }

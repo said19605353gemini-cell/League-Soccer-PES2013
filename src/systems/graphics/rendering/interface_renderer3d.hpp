@@ -204,6 +204,13 @@ public:
   // init & exit
   virtual bool CreateContext(int width, int height, int bpp, bool fullscreen, bool vsync = true,
                              int textureFiltering = 2, float maxAnisotropy = 8.0f) = 0;
+  virtual bool ApplyDisplaySettings(int width, int height, bool fullscreen, bool vsync) {
+    (void)width;
+    (void)height;
+    (void)fullscreen;
+    (void)vsync;
+    return false;
+  }
   virtual void Exit() = 0;
 
   virtual int CreateView(float x_percent, float y_percent, float width_percent,

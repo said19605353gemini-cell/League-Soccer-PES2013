@@ -86,6 +86,11 @@ VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui
 
 VisualOptionsPage::~VisualOptionsPage() {}
 
+void VisualOptionsPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
+
 void VisualOptionsPage::RefreshEnvironmentButtons() {
   Match* match = GetGameTask()->GetMatch();
   if (!match)

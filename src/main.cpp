@@ -778,6 +778,11 @@ static int RunGameMain(int argc, const char** argv) {
   fflush(stdout);
 
   scene2D = std::shared_ptr<Scene2D>(new Scene2D("scene2D", *config));
+  {
+    int gfxW = 0, gfxH = 0, gfxBpp = 0;
+    graphicsSystem->GetContextSize(gfxW, gfxH, gfxBpp);
+    scene2D->SetContextSize(gfxW, gfxH, gfxBpp);
+  }
   SceneManager::GetInstance().RegisterScene(scene2D);
 
   scene3D = std::shared_ptr<Scene3D>(new Scene3D("scene3D"));

@@ -567,6 +567,8 @@ protected:
   int onlineLastSyncedScore_[2] = {0, 0};
   bool onlineHasAppliedFirstSnap_ = false;
   online::OnlineMatchSnapshot onlineCachedSnap_{};
+  bool onlineWaitingKickoffSync_ = false;
+  bool prevOnlineHost_ = false;
 };
 
 #endif

@@ -13,8 +13,7 @@
   <header class="topbar">
     <div class="brand">
       <span>LEAGUE-SOCCER</span>
-      <span class="badge">PES 2013 • v0.8.21 WASM</span>
-      <span class="badge">PES 2013 • v0.8.29 WASM</span>
+      <span class="badge">PES 2013 • v0.8.33 WASM</span>
     </div>
 
     <div id="crossBadge" class="cross-pill">
@@ -203,6 +202,9 @@
       window.__gfMobileImeArmed = false;
       window.__gfSetMobileIme = (enable) => {
         window.__gfMobileImeArmed = !!enable;
+        if (window.Module && Module._gf_notify_ime_state) {
+          Module._gf_notify_ime_state(window.__gfMobileImeArmed ? 1 : 0);
+        }
         if (!mobileImeInput) return;
         const isTouchDevice = (navigator.maxTouchPoints > 0) ||
           (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -222,6 +224,14 @@
             try { mobileImeInput.focus({ preventScroll: true }); } catch (_) { }
           }
         }, { passive: true });
+        mobileImeInput.addEventListener("blur", () => {
+          if (window.__gfMobileImeArmed) {
+            window.__gfMobileImeArmed = false;
+            if (window.Module && Module._gf_notify_ime_state) {
+              Module._gf_notify_ime_state(0);
+            }
+          }
+        });
         mobileImeInput.addEventListener("input", () => {
           const val = mobileImeInput.value;
           if (val && window.Module && Module.ccall) {

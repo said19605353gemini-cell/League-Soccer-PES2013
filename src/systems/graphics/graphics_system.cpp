@@ -5,6 +5,10 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+#include <cmath>
 
 #include "base/log.hpp"
 #include "base/utils.hpp"
@@ -42,25 +46,75 @@ void GraphicsSystem::Initialize(const Properties& config) {
   if (width <= 0 || height <= 0) {
     int nativeW = 1920;
     int nativeH = 1080;
+#ifdef __EMSCRIPTEN__
+    const int webW = MAIN_THREAD_EM_ASM_INT({
+      var c = document.getElementById('canvas');
+      var dpr = window.devicePixelRatio || 1;
+      if (c && c.clientWidth > 0 && c.clientHeight > 0) {
+        return Math.round(c.clientWidth * dpr);
+      }
+      return Math.round((window.innerWidth || 1280) * dpr);
+    });
+    const int webH = MAIN_THREAD_EM_ASM_INT({
+      var c = document.getElementById('canvas');
+      var dpr = window.devicePixelRatio || 1;
+      if (c && c.clientWidth > 0 && c.clientHeight > 0) {
+        return Math.round(c.clientHeight * dpr);
+      }
+      return Math.round((window.innerHeight || 720) * dpr);
+    });
+    if (webW >= 640 && webH >= 360) {
+      nativeW = webW;
+      nativeH = webH;
+    } else {
+      nativeW = 1280;
+      nativeH = 720;
+    }
+#else
     if ((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) == 0) {
       SDL_InitSubSystem(SDL_INIT_VIDEO);
     }
     const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
     const SDL_DisplayMode* dm = primary ? SDL_GetDesktopDisplayMode(primary) : nullptr;
     if (dm && dm->w > 0 && dm->h > 0) {
+      const float density = (dm->pixel_density > 0.0f) ? dm->pixel_density : 1.0f;
+      nativeW = std::max(640, static_cast<int>(std::lround(dm->w * density)));
+      nativeH = std::max(360, static_cast<int>(std::lround(dm->h * density)));
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
-      nativeW = std::max(dm->w, dm->h);
-      nativeH = std::min(dm->w, dm->h);
+      if (nativeW < nativeH) {
+        std::swap(nativeW, nativeH);
+      }
 #else
-      nativeW = dm->w;
-      nativeH = dm->h;
+      int modeCount = 0;
+      if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(primary, &modeCount)) {
+        long bestArea = static_cast<long>(nativeW) * static_cast<long>(nativeH);
+        for (int i = 0; i < modeCount; ++i) {
+          if (!modes[i] || modes[i]->w <= 0 || modes[i]->h <= 0)
+            continue;
+          const float mDens = (modes[i]->pixel_density > 0.0f) ? modes[i]->pixel_density : 1.0f;
+          const int mw = static_cast<int>(std::lround(modes[i]->w * mDens));
+          const int mh = static_cast<int>(std::lround(modes[i]->h * mDens));
+          const long area = static_cast<long>(mw) * static_cast<long>(mh);
+          if (area > bestArea && mw >= mh) {
+            bestArea = area;
+            nativeW = mw;
+            nativeH = mh;
+          }
+        }
+        SDL_free(modes);
+      }
 #endif
     }
+#endif
     width = (width > 0) ? width : nativeW;
     height = (height > 0) ? height : nativeH;
   }
   bpp = config.GetInt("context_bpp", 32);
+#ifdef __EMSCRIPTEN__
+  bool fullscreen = config.GetBool("context_fullscreen", false);
+#else
   bool fullscreen = config.GetBool("context_fullscreen", true);
+#endif
   bool vsync = config.GetBool("graphics_vsync", true);
   int textureFiltering = config.GetInt("graphics_texture_filtering", 2);
   float maxAnisotropy = static_cast<float>(config.GetReal("graphics_anisotropy", 8.0f));
@@ -79,6 +133,7 @@ void GraphicsSystem::Initialize(const Properties& config) {
   if (!createContext->success) {
     Log(e_FatalError, "GraphicsSystem", "Initialize", "Could not create context");
   } else {
+    renderer3DTask->GetContextSize(this->width, this->height, this->bpp);
     Log(e_Notice, "GraphicsSystem", "Initialize",
         "Created context, resolution " + int_to_str(width) + " * " + int_to_str(height) + " @ " +
             int_to_str(bpp) + " bpp");

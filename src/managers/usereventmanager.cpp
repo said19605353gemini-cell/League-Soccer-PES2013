@@ -516,6 +516,7 @@ void UserEventManager::ReleaseAllInputs() {
     for (int i = 0; i < 5; ++i) {
       touchBtnFingers[i] = 0;
       touchBtnStates[i] = false;
+      touchBtnLockedUntilRelease[i] = false;
       touchBtnSwipe[i] = TouchSwipeDir::None;
       touchBtnDownTicks_ms[i] = 0;
       touchBtnMinHoldUntil_ms[i] = 0;
@@ -986,10 +987,34 @@ TouchControlLayout UserEventManager::GetTouchControlLayout() const {
 void UserEventManager::SetTouchGameplayContext(TouchGameplayContext ctx) {
   std::lock_guard<std::mutex> lock(touchMutex);
   if (touchContext != ctx) {
+    const bool prevDefense = (touchContext == TouchGameplayContext::Defense);
+    const bool nextDefense = (ctx == TouchGameplayContext::Defense);
+    const bool nextSetPiece = (ctx == TouchGameplayContext::SetPieceFreeKick ||
+                               ctx == TouchGameplayContext::SetPieceCorner ||
+                               ctx == TouchGameplayContext::SetPiecePenalty);
+    if (prevDefense != nextDefense || nextSetPiece) {
+      // Lock currently held action slots until the finger lifts and taps again, so e.g. holding
+      // KOSARAK BASKI when winning possession updates the button label without firing ORTA AC.
+      for (int i = 0; i < 5; ++i) {
+        if (i == 3 && !nextSetPiece) {
+          continue;
+        }
+        if (touchBtnStates[i]) {
+          touchBtnLockedUntilRelease[i] = true;
+        }
+        touchBtnMinHoldUntil_ms[i] = 0;
+        touchBtnSwipe[i] = TouchSwipeDir::None;
+      }
+      for (int i = 0; i < 18; ++i) {
+        touchPulseUntil_ms[i] = 0;
+      }
+      touchShotModifier = TouchShotModifier::None;
+      touchLobThroughActive = false;
+      touchSkillMovePending = false;
+    }
+
     touchContext = ctx;
-    if (ctx != TouchGameplayContext::SetPieceFreeKick &&
-        ctx != TouchGameplayContext::SetPieceCorner &&
-        ctx != TouchGameplayContext::SetPiecePenalty) {
+    if (!nextSetPiece) {
       setPieceSwipeFinger = 0;
       setPieceSwipeTrail.clear();
       pendingSetPieceKick.pending = false;
@@ -1103,6 +1128,7 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
     if (bestBtn >= 0) {
       touchBtnFingers[bestBtn] = fid;
       touchBtnStates[bestBtn] = true;
+      touchBtnLockedUntilRelease[bestBtn] = false;
       touchBtnStartX[bestBtn] = fx;
       touchBtnStartY[bestBtn] = fy;
       touchBtnDownTicks_ms[bestBtn] = nowMs;
@@ -1158,7 +1184,7 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
       return;
     }
     for (int i = 0; i < 5; ++i) {
-      if (touchBtnFingers[i] == fid && touchBtnStates[i]) {
+      if (touchBtnFingers[i] == fid && touchBtnStates[i] && !touchBtnLockedUntilRelease[i]) {
         const TouchSwipeDir dir = classifySwipe(i, fx, fy);
         if (dir != TouchSwipeDir::None && dir != touchBtnSwipe[i]) {
           touchBtnSwipe[i] = dir;
@@ -1251,6 +1277,7 @@ void UserEventManager::HandleTouchEvent(const SDL_Event& event) {
       if (touchBtnFingers[i] == fid) {
         touchBtnFingers[i] = 0;
         touchBtnStates[i] = false;
+        touchBtnLockedUntilRelease[i] = false;
         touchBtnSwipe[i] = TouchSwipeDir::None;
       }
     }
@@ -1275,7 +1302,8 @@ bool UserEventManager::GetTouchButton(int buttonFunction) const {
     return true;
   }
   auto slotDown = [&](int slot) -> bool {
-    return touchBtnStates[slot] || touchBtnMinHoldUntil_ms[slot] > nowMs;
+    return !touchBtnLockedUntilRelease[slot] &&
+           (touchBtnStates[slot] || touchBtnMinHoldUntil_ms[slot] > nowMs);
   };
   const bool defense = (touchContext == TouchGameplayContext::Defense);
 
@@ -1379,6 +1407,7 @@ TouchVisualSnapshot UserEventManager::GetTouchVisualSnapshot() const {
   snap.stickY = touchStickY;
   for (int i = 0; i < 5; ++i) {
     snap.btnActive[i] = touchBtnStates[i];
+    snap.btnLocked[i] = touchBtnLockedUntilRelease[i];
     snap.btnSwipe[i] = touchBtnSwipe[i];
   }
   snap.swipeTrailActive = (setPieceSwipeFinger != 0 && !setPieceSwipeTrail.empty());
@@ -1402,6 +1431,10 @@ EMSCRIPTEN_KEEPALIVE void gf_inject_ime_text(const char* utf8) {
 EMSCRIPTEN_KEEPALIVE void gf_inject_ime_key(int sdlKey) {
   blunted::UserEventManager::GetInstance().InjectVirtualKeyTap(
       static_cast<SDL_Keycode>(sdlKey));
+}
+
+EMSCRIPTEN_KEEPALIVE void gf_notify_ime_state(int active) {
+  blunted::UserEventManager::GetInstance().SyncPlatformTextInputActive(active != 0);
 }
 }
 #endif

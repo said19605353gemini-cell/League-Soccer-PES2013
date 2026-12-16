@@ -12,7 +12,13 @@
 
 #include "../loaders/ktx2loader.hpp"
 #include "../main.hpp"
+#include "../online/online_session.hpp"
+#include "../systems/graphics/graphics_system.hpp"
+#include "../systems/graphics/rendering/r3d_messages.hpp"
 #include "base/sdl_surface.hpp"
+#include "utils/gui2/widgets/button.hpp"
+#include "utils/gui2/widgets/capturekey.hpp"
+#include "utils/localization.hpp"
 #include "utils/textrenderlock.hpp"
 
 namespace blunted {
@@ -1277,6 +1283,162 @@ void DrawSettingsScreen(SDL_Surface* dst, TTF_Font* font, const std::string& hea
                  true, true);
     DrawTextUTF8(dst, font, footerBack, bx + legR + 7, legY - legTxtH / 2, legTxtH,
                  {236, 242, 250, 255}, 140, false, true);
+  }
+}
+
+bool PollGui2Buttons(Gui2View* root, Gui2WindowManager* wm, ButtonMouseState& state) {
+  if (!root || !wm || !root->IsVisible()) {
+    return false;
+  }
+
+  // Advance edge detection even when modal input capture widgets have focus.
+  const MouseState mouse = PollMouse(wm, state.prevLeftDown);
+
+  Gui2View* curFocus = wm->GetFocus();
+  if (dynamic_cast<Gui2CaptureKey*>(curFocus) || dynamic_cast<Gui2CaptureJoy*>(curFocus)) {
+    return false;
+  }
+  if (!mouse.inBounds) {
+    return false;
+  }
+
+  const bool moved = (state.prevX >= 0.0f) &&
+                     (std::fabs(mouse.x - state.prevX) > 0.15f ||
+                      std::fabs(mouse.y - state.prevY) > 0.15f);
+  state.prevX = mouse.x;
+  state.prevY = mouse.y;
+
+  struct Candidate {
+    Gui2Button* btn;
+    int priority;
+    int order;
+  };
+  std::vector<Candidate> candidates;
+  int orderCounter = 0;
+
+  std::function<void(Gui2View*, bool)> collect = [&](Gui2View* view, bool inOverlay) {
+    if (!view || !view->IsVisible()) {
+      return;
+    }
+    const bool overlayHere = inOverlay || view->IsOverlay();
+    if (auto* btn = dynamic_cast<Gui2Button*>(view)) {
+      if (btn->IsSelectable() && btn->IsActive()) {
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+        btn->GetDerivedPosition(x, y);
+        btn->GetSize(w, h);
+        if (HitRect(mouse, x, y, w, h)) {
+          candidates.push_back(
+              {btn, btn->GetZPriority() + (overlayHere ? 10000 : 0), orderCounter++});
+        }
+      }
+    }
+    for (Gui2View* child : view->GetChildren()) {
+      collect(child, overlayHere);
+    }
+  };
+  collect(root, root->IsOverlay());
+
+  if (candidates.empty()) {
+    return false;
+  }
+
+  auto best = std::max_element(candidates.begin(), candidates.end(),
+                               [](const Candidate& a, const Candidate& b) {
+                                 if (a.priority != b.priority)
+                                   return a.priority < b.priority;
+                                 return a.order < b.order;
+                               });
+  Gui2Button* hitBtn = best->btn;
+  if (!hitBtn) {
+    return false;
+  }
+
+  if ((moved || mouse.clicked) && !hitBtn->IsFocussed()) {
+    hitBtn->SetFocus();
+  }
+  if (mouse.clicked) {
+    WindowingEvent activateEvent;
+    activateEvent.SetActivate();
+    hitBtn->ProcessWindowingEvent(&activateEvent);
+    return true;
+  }
+  return false;
+}
+
+std::string FormatDisplayModeCaption(bool fullscreen) {
+  const std::string label = TR("graphics_display_mode");
+  const std::string fs = TR("graphics_fullscreen");
+  const std::string win = TR("graphics_windowed");
+  return fullscreen ? (label + ": [" + fs + "] / " + win)
+                    : (label + ": " + fs + " / [" + win + "]");
+}
+
+void ApplyLiveDisplaySettings(int width, int height, bool fullscreen, bool vsync) {
+  int targetW = width;
+  int targetH = height;
+  if (targetW <= 0 || targetH <= 0) {
+    targetW = GetConfiguration()->GetInt("context_x", 0);
+    targetH = GetConfiguration()->GetInt("context_y", 0);
+  }
+  if ((targetW <= 0 || targetH <= 0) && GetScene2D()) {
+    int bpp = 32;
+    GetScene2D()->GetContextSize(targetW, targetH, bpp);
+  }
+
+  if (GetGraphicsSystem() && GetGraphicsSystem()->GetRenderer3D()) {
+    boost::intrusive_ptr<Renderer3DMessage_ApplyDisplaySettings> msg(
+        new Renderer3DMessage_ApplyDisplaySettings(targetW, targetH, fullscreen, vsync));
+    GetGraphicsSystem()->GetRenderer3D()->messageQueue.PushMessage(msg, true);
+    msg->Wait();
+  }
+}
+
+void ApplyOnlineRoomMatchSettings(const online::OnlineRoom& room, bool applyControllers) {
+  if (room.roomId.empty()) {
+    return;
+  }
+  if (auto menuTask = GetMenuTask()) {
+    menuTask->ClearPreMatchTeamData();
+    if (room.hostTeamId > 0 && room.guestTeamId > 0) {
+      menuTask->SetTeamIDs(std::to_string(room.hostTeamId), std::to_string(room.guestTeamId));
+    }
+    menuTask->SetTeamKitNum(0, std::clamp(room.homeKit, 1, 3));
+    menuTask->SetTeamKitNum(1, std::clamp(room.awayKit, 0, 3));
+
+    if (applyControllers) {
+      const auto& ctrls = GetControllers();
+      std::vector<SideSelection> setup;
+      const int mySide = online::OnlineSession::GetInstance().GetLocalSideSelection();
+      const int chosenIdx = online::OnlineSession::GetInstance().GetLocalControllerIndex();
+      for (int i = 0; i < static_cast<int>(ctrls.size()); ++i) {
+        SideSelection ss;
+        ss.controllerID = i;
+        ss.side = (i == chosenIdx && (mySide == -1 || mySide == 1)) ? mySide : 0;
+        setup.push_back(ss);
+      }
+      if (!setup.empty() && mySide == 0) {
+        setup[0].side = 0;
+      } else if (!setup.empty() &&
+                 std::none_of(setup.begin(), setup.end(),
+                              [](const SideSelection& s) { return s.side != 0; })) {
+        setup[0].side = (mySide == 1) ? 1 : -1;
+      }
+      menuTask->SetControllerSetup(setup);
+    }
+  }
+  if (Properties* cfg = GetConfiguration()) {
+    cfg->Set("match_duration_minutes",
+             std::clamp(static_cast<float>(room.matchDurationTenths) / 10.0f, 3.0f, 30.0f));
+    cfg->Set("match_difficulty",
+             std::clamp(static_cast<float>(room.matchDifficultyTenths) / 100.0f, 0.0f, 1.0f));
+    cfg->SetInt("match_stadium", std::clamp(room.matchStadium, 0, 17));
+    cfg->SetInt("match_ball", std::clamp(room.matchBall, 0, 4));
+    cfg->SetInt("match_timeofday", std::clamp(room.matchTimeOfDay, 0, 2));
+    cfg->SetInt("match_weather", std::clamp(room.matchWeather, 0, 2));
+    if (!room.roomKey.empty()) {
+      cfg->Set("online_last_room_key", room.roomKey);
+    }
+    cfg->SaveFile(GetConfigFilename());
   }
 }
 

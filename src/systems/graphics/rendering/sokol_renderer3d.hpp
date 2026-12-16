@@ -43,6 +43,7 @@ public:
 
   virtual bool CreateContext(int width, int height, int bpp, bool fullscreen, bool vsync = true,
                              int textureFiltering = 2, float maxAnisotropy = 8.0f) override;
+  virtual bool ApplyDisplaySettings(int width, int height, bool fullscreen, bool vsync) override;
   virtual void Exit() override;
 
   virtual int CreateView(float x_percent, float y_percent, float width_percent,

@@ -11,8 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 21
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.8.29"
+        versionCode = 34
+        versionName = "0.8.33"
         manifestPlaceholders["appName"] = "League Soccer"
 
         externalNativeBuild {

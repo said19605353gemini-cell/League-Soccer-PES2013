@@ -482,6 +482,33 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
     scoreboard->Hide();
   }
 
+  if (online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+    int savedScore0 = 0;
+    int savedScore1 = 0;
+    int64_t savedTimeMs = 0;
+    int savedPhase = 0;
+    if (online::OnlineSession::GetInstance().GetPendingRestoreMatchState(
+            savedScore0, savedScore1, savedTimeMs, savedPhase)) {
+      const int safeS0 = std::max(0, savedScore0);
+      const int safeS1 = std::max(0, savedScore1);
+      if (this->matchData) {
+        this->matchData->SetGoalCount(0, safeS0);
+        this->matchData->SetGoalCount(1, safeS1);
+      }
+      scoreboard->SetGoalCount(0, safeS0);
+      scoreboard->SetGoalCount(1, safeS1);
+      onlineLastSyncedScore_[0] = safeS0;
+      onlineLastSyncedScore_[1] = safeS1;
+      SetMatchPhase(static_cast<e_MatchPhase>(
+          clamp(savedPhase, 0, static_cast<int>(e_MatchPhase_Penalties))));
+      matchTime_ms = static_cast<unsigned long>(std::max<int64_t>(0, savedTimeMs));
+      matchTimeExact_ms = static_cast<double>(matchTime_ms);
+      if (savedTimeMs > 0 && referee) {
+        referee->ClearBufferForAcademy();
+      }
+    }
+  }
+
   playerHUD = std::make_unique<Gui2PlayerHUD>(menuTask->GetWindowManager(), this);
   root->AddView(playerHUD.get());
   playerHUD->Show();
@@ -586,6 +613,18 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   }
   if (Verbose())
     printf("loadingmatchpage closed\n");
+
+  auto& onlineSess = online::OnlineSession::GetInstance();
+  if (onlineSess.IsInOnlineMatch()) {
+    prevOnlineHost_ = onlineSess.IsHost();
+    onlineSess.NotifyMatchSceneLoaded();
+    const auto rm = onlineSess.GetCurrentRoom();
+    if (rm.roomId != "smoke_room" && !onlineSess.IsRemoteMatchSceneReady()) {
+      onlineWaitingKickoffSync_ = true;
+      Pause(true);
+      SpamMessage(TR("online_waiting_opponent_load"), 8000);
+    }
+  }
 }
 
 Match::~Match() {}
@@ -2057,6 +2096,49 @@ void Match::Process() {
     sig_OnGameOver(this);
   }
 
+  {
+    auto& onlineSess = online::OnlineSession::GetInstance();
+    if (onlineSess.IsInOnlineMatch()) {
+      if (onlineSess.IsHost() != prevOnlineHost_) {
+        prevOnlineHost_ = onlineSess.IsHost();
+        UpdateControllerSetup();
+        if (onlineSess.IsHost()) {
+          BroadcastOnlineMatchSnapshot();
+          SpamMessage(TR("online_host_migrated"), 5000);
+        }
+      }
+      if (onlineSess.ConsumeRemoteSceneJustJoined()) {
+        UpdateControllerSetup();
+        if (onlineSess.IsHost()) {
+          BroadcastOnlineMatchSnapshot();
+        }
+        SpamMessage(TR("online_peer_rejoined_ready"), 5000);
+      }
+      if (onlineWaitingKickoffSync_ && onlineSess.IsRemoteMatchSceneReady()) {
+        onlineWaitingKickoffSync_ = false;
+        bool snapPaused = false;
+        if (!onlineSess.IsHost()) {
+          online::OnlineMatchSnapshot initSnap;
+          if (onlineSess.GetLatestMatchSnapshot(initSnap)) {
+            snapPaused = (initSnap.flags & online::OnlineMatchSnapshot::kFlagPaused) != 0;
+          }
+        }
+        if (!snapPaused) {
+          Pause(false);
+        }
+        SpamMessage(TR("online_kickoff_ready"), 3000);
+      }
+      bool remotePaused = false;
+      if (onlineSess.ConsumeRemotePauseCommand(remotePaused)) {
+        if (remotePaused) {
+          Pause(true);
+        } else if (!onlineWaitingKickoffSync_) {
+          Pause(false);
+        }
+      }
+    }
+  }
+
   if (!pause) {
     const bool isOnlineMatch = online::OnlineSession::GetInstance().IsInOnlineMatch();
     const bool isOnlineGuest = isOnlineMatch && !online::OnlineSession::GetInstance().IsHost();
@@ -2462,11 +2544,19 @@ void Match::Process() {
     }
 
   } else {  // end if !pause
-    const bool isOnlineHost = online::OnlineSession::GetInstance().IsInOnlineMatch() &&
-                              online::OnlineSession::GetInstance().IsHost();
+    auto& onlineSess = online::OnlineSession::GetInstance();
+    const bool isOnlineMatch = onlineSess.IsInOnlineMatch();
+    const bool isOnlineHost = isOnlineMatch && onlineSess.IsHost();
     if (isOnlineHost && ++onlineSnapCounter_ >= 10) {
       onlineSnapCounter_ = 0;
       BroadcastOnlineMatchSnapshot();
+    } else if (isOnlineMatch && !isOnlineHost && !onlineWaitingKickoffSync_) {
+      online::OnlineMatchSnapshot latest;
+      if (onlineSess.GetLatestMatchSnapshot(latest) &&
+          (latest.flags & online::OnlineMatchSnapshot::kFlagPaused) == 0 &&
+          (!onlineHasAppliedFirstSnap_ || latest.sequence != onlineLastAppliedSnapSeq_)) {
+        Pause(false);
+      }
     }
   }
 
@@ -2682,6 +2772,9 @@ void Match::BroadcastOnlineMatchSnapshot() {
     }
   }
 
+  online::OnlineSession::GetInstance().ReportLiveMatchProgress(
+      static_cast<int>(snap.scoreHome), static_cast<int>(snap.scoreAway),
+      static_cast<int64_t>(snap.matchTime_ms), static_cast<int>(snap.matchPhase), false);
   online::OnlineSession::GetInstance().SendMatchSnapshot(snap);
 }
 
@@ -2711,12 +2804,25 @@ void Match::ApplyOnlineMatchSnapshot() {
     actualTime_ms = latest.actualTime_ms;
     lastGoalTeamID = latest.lastGoalTeamId;
 
+    if (!onlineWaitingKickoffSync_) {
+      const bool snapPaused = (latest.flags & online::OnlineMatchSnapshot::kFlagPaused) != 0;
+      if (snapPaused != pause) {
+        Pause(snapPaused);
+      }
+    }
+
     const int s0 = static_cast<int>(latest.scoreHome);
     const int s1 = static_cast<int>(latest.scoreAway);
+    online::OnlineSession::GetInstance().ReportLiveMatchProgress(
+        s0, s1, static_cast<int64_t>(latest.matchTime_ms), static_cast<int>(latest.matchPhase),
+        false);
     for (int t = 0; t < 2; ++t) {
       const int newScore = (t == 0) ? s0 : s1;
       if (matchData) {
         matchData->SetGoalCount(t, newScore);
+      }
+      if (scoreboard) {
+        scoreboard->SetGoalCount(t, newScore);
       }
       if (newScore > onlineLastSyncedScore_[t]) {
         AddExcitementBoost(1.0f, 5000);

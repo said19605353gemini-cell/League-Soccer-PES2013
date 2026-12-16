@@ -50,6 +50,20 @@ public:
   void MarkInOnlineMatch();
   void StartMatchAsync();
   void LeaveRoomAsync();
+  void PublishMatchOptions(int durationTenths, int difficultyTenths, int stadium, int ball,
+                           int timeOfDay, int weather, int homeKit, int awayKit);
+  bool GetPendingRestoreMatchState(int& outScore0, int& outScore1, int64_t& outMatchTimeMs,
+                                   int& outMatchPhase) const;
+  void NotifyMatchSceneLoaded();
+  bool IsRemoteMatchSceneReady() const { return remoteMatchSceneLoaded_.load(); }
+  bool ConsumeRemoteSceneJustJoined();
+  void SendMatchPauseControl(bool paused);
+  bool ConsumeRemotePauseCommand(bool& outPaused);
+  bool ConsumeOnlineDisconnectPause(std::string& outReason);
+  bool ConsumeForceReturnToOnlineLobby(std::string& outReason);
+  void ReportLiveMatchProgress(int score0, int score1, int64_t matchTimeMs, int matchPhase,
+                               bool forceUpload = false);
+  void HandleIntentionalMatchExit();
 
   // Game loop hooks
   void TickGameLoop(IHIDevice* localController);
@@ -115,6 +129,10 @@ private:
   void WorkerLoop();
   void SyncPeerEndpointFromRoomLocked(const OnlineRoom& room, const OnlineUser& user);
   void SendP2PControlPacket(uint8_t packetType, int32_t teamId = 0);
+  void HandlePeerDroppedInMatch(bool peerLeftGracefully);
+  void EvictGuestOnDropAsync(bool preMatchResetToWaiting);
+  void MigrateGuestToHostAsync(bool preMatchResetToWaiting);
+  void UploadLiveProgressAsync();
 
   mutable std::mutex mutex_;
   OnlineConfig config_;
@@ -149,6 +167,21 @@ private:
   std::atomic<bool> sideSyncDirty_{false};
   std::atomic<int> pingMs_{-1};
   std::atomic<bool> reconnecting_{false};
+  std::atomic<bool> localMatchSceneLoaded_{false};
+  std::atomic<bool> remoteMatchSceneLoaded_{false};
+  std::atomic<bool> remoteSceneJustJoined_{false};
+  std::atomic<bool> peerConnectedInMatch_{false};
+  std::atomic<bool> pendingDisconnectPause_{false};
+  std::atomic<bool> hasRemotePauseCmd_{false};
+  std::atomic<bool> remotePauseCmdValue_{false};
+  std::atomic<bool> forceReturnToLobby_{false};
+  std::string disconnectPauseReason_;
+  std::string forceReturnReason_;
+
+  int cachedScore0_ = 0;
+  int cachedScore1_ = 0;
+  int64_t cachedMatchTimeMs_ = 0;
+  int cachedMatchPhase_ = 0;
 
   int launchTeam1Id_ = 201;
   int launchTeam2Id_ = 202;
@@ -161,6 +194,9 @@ private:
   int64_t lastPeerRxMs_ = 0;
   int64_t lastPingSentMs_ = 0;
   int64_t lastReconnectProbeMs_ = 0;
+  int64_t lastReadyBroadcastMs_ = 0;
+  int64_t lastProgressUploadMs_ = 0;
+  int64_t matchLoadStartMs_ = 0;
 
   mutable std::mutex snapshotMutex_;
   OnlineMatchSnapshot latestSnapshot_{};

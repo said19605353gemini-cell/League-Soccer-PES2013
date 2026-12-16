@@ -3,6 +3,7 @@
 
 #include "../onthepitch/match.hpp"
 #include "../utils.hpp"
+#include "pes13_ui.hpp"
 #include "utils/gui2/widgets/button.hpp"
 #include "utils/gui2/widgets/capturekey.hpp"
 #include "utils/gui2/widgets/frame.hpp"
@@ -63,9 +64,20 @@ public:
   IntroPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~IntroPage();
 
-  virtual void ProcessWindowingEvent(WindowingEvent* event);
-  virtual void ProcessKeyboardEvent(KeyboardEvent* event);
-  virtual bool IsTapToActivate() const override { return true; }
+  virtual void Process() override;
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override;
+  virtual void ProcessKeyboardEvent(KeyboardEvent* event) override;
+
+protected:
+  void ContinueToMainMenu();
+  void OpenSettings();
+  void ToggleDisplayMode();
+  void RefreshDisplayModeButton();
+
+  Gui2Button* continueButton = nullptr;
+  Gui2Button* settingsButton = nullptr;
+  Gui2Button* displayModeButton = nullptr;
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class OutroPage : public Gui2Page {

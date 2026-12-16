@@ -90,33 +90,111 @@ IntroPage::IntroPage(Gui2WindowManager* windowManager, const Gui2PageData& pageD
   splashBg->AddView(subtitle);
   subtitle->Show();
 
-  Gui2Frame* promptPanel = new Gui2Frame(windowManager, "frame_intro_prompt", 30, 80, 40, 10, true);
+  Gui2Frame* promptPanel = new Gui2Frame(windowManager, "frame_intro_prompt", 18, 69, 64, 19, true);
   splashBg->AddView(promptPanel);
   promptPanel->Show();
+
+  continueButton =
+      new Gui2Button(windowManager, "button_intro_continue", 12, 2.2f, 40, 4.2f,
+                     TR("intro_btn_continue"));
+  continueButton->sig_OnClick.connect([this](...) { ContinueToMainMenu(); });
+  promptPanel->AddView(continueButton);
+  continueButton->Show();
+
+  settingsButton =
+      new Gui2Button(windowManager, "button_intro_settings", 2.5f, 8.2f, 28.5f, 3.8f,
+                     TR("intro_btn_settings"));
+  settingsButton->sig_OnClick.connect([this](...) { OpenSettings(); });
+  promptPanel->AddView(settingsButton);
+  settingsButton->Show();
+
+  displayModeButton =
+      new Gui2Button(windowManager, "button_intro_displaymode", 33.0f, 8.2f, 28.5f, 3.8f, "");
+  displayModeButton->sig_OnClick.connect([this](...) { ToggleDisplayMode(); });
+  promptPanel->AddView(displayModeButton);
+  displayModeButton->Show();
+  RefreshDisplayModeButton();
+
   Gui2Caption* prompt =
-      new Gui2Caption(windowManager, "caption_intro_prompt", 0, 3.5f, 40, 3, TR("intro_continue"));
-  prompt->SetPosition(20.0f - prompt->GetTextWidthPercent() * 0.5f, 3.5f);
-  prompt->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright1));
+      new Gui2Caption(windowManager, "caption_intro_prompt", 2, 14.0f, 60, 2.6f, TR("intro_continue"));
+  prompt->SetPosition(32.0f - prompt->GetTextWidthPercent() * 0.5f, 14.0f);
+  prompt->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));
   promptPanel->AddView(prompt);
   prompt->Show();
 
-  this->SetFocus();
+  continueButton->SetFocus();
 
   this->Show();
 }
 
 IntroPage::~IntroPage() {}
 
-void IntroPage::ProcessWindowingEvent(WindowingEvent* event) {
-  if (event->IsEscape() || event->IsActivate()) {
-    CreatePage((int)e_PageID_MainMenu, 0);
-    return;
+void IntroPage::ContinueToMainMenu() {
+  if (windowManager && windowManager->GetPagePath()) {
+    windowManager->GetPagePath()->Clear();
+  }
+  CreatePage((int)e_PageID_MainMenu, 0);
+}
+
+void IntroPage::OpenSettings() {
+  CreatePage((int)e_PageID_Settings, 0);
+}
+
+void IntroPage::RefreshDisplayModeButton() {
+  const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", true);
+  if (displayModeButton && displayModeButton->GetCaptionWidget()) {
+    displayModeButton->GetCaptionWidget()->SetCaption(pes13::FormatDisplayModeCaption(fullscreen));
   }
 }
 
+void IntroPage::ToggleDisplayMode() {
+  const bool nextFs = !GetConfiguration()->GetBool("context_fullscreen", true);
+  GetConfiguration()->SetBool("context_fullscreen", nextFs);
+  GetConfiguration()->SaveFile(GetConfigFilename());
+  const int w = GetConfiguration()->GetInt("context_x", 0);
+  const int h = GetConfiguration()->GetInt("context_y", 0);
+  const bool vsync = GetConfiguration()->GetBool("graphics_vsync", true);
+  pes13::ApplyLiveDisplaySettings(w, h, nextFs, vsync);
+  RefreshDisplayModeButton();
+}
+
+void IntroPage::Process() {
+  Gui2Page::Process();
+  pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+}
+
+void IntroPage::ProcessWindowingEvent(WindowingEvent* event) {
+  if (event->IsEscape()) {
+    ContinueToMainMenu();
+    return;
+  }
+  if (event->IsActivate()) {
+    Gui2Button* target = continueButton;
+    if (settingsButton && settingsButton->IsFocussed()) {
+      target = settingsButton;
+    } else if (displayModeButton && displayModeButton->IsFocussed()) {
+      target = displayModeButton;
+    }
+    if (target) {
+      WindowingEvent act;
+      act.SetActivate();
+      target->ProcessWindowingEvent(&act);
+      return;
+    }
+    ContinueToMainMenu();
+    return;
+  }
+  Gui2Page::ProcessWindowingEvent(event);
+}
+
 void IntroPage::ProcessKeyboardEvent(KeyboardEvent* event) {
-  if (event->GetKeyOnce(SDLK_RETURN) || event->GetKeyOnce(SDLK_KP_ENTER)) {
-    CreatePage((int)e_PageID_MainMenu, 0);
+  // Note: SDLK_RETURN is already mapped to WindowingEvent::SetActivate by Gui2Task;
+  // only handle keypad enter and space here so toggles don't double-fire.
+  if (event->GetKeyOnce(SDLK_KP_ENTER) || event->GetKeyOnce(SDLK_SPACE)) {
+    WindowingEvent act;
+    act.SetActivate();
+    ProcessWindowingEvent(&act);
+    event->Accept();
     return;
   }
   event->Ignore();
@@ -455,6 +533,10 @@ void MainMenuPage::Process() {
         needsRedraw = true;
       }
     } else if (act.type == RmlUiAction::Type::MainMenuActivate) {
+      if (act.intArg1 == -1) {
+        ActivateSelected();
+        return;
+      }
       if (act.intArg1 >= 0 && act.intArg1 < static_cast<int>(menuItems.size())) {
         selectedIndex = act.intArg1;
         ActivateSelected();
@@ -1437,6 +1519,11 @@ bool MainMenuPage::GoImportDB() {
 }
 
 void MainMenuPage::ProcessKeyboardEvent(KeyboardEvent* event) {
+  if (event->GetKeyOnce(SDLK_KP_ENTER) || event->GetKeyOnce(SDLK_SPACE)) {
+    ActivateSelected();
+    event->Accept();
+    return;
+  }
   if (event->GetKeyOnce(SDLK_M)) {
     windowManager->PlayClickSound();
     if (GetGameTask() && GetGameTask()->GetMenuScene())

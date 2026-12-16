@@ -343,6 +343,17 @@ void GamePage::Process() {
     }
 #endif
 
+    std::string onlineDropReason;
+    if (online::OnlineSession::GetInstance().ConsumeOnlineDisconnectPause(onlineDropReason)) {
+      match->Pause(true);
+      Properties properties;
+      properties.Set("teamID", 0);
+      properties.SetBool("onlineDisconnected", true);
+      properties.Set("onlineNotice", onlineDropReason);
+      CreatePage((int)e_PageID_Ingame, properties);
+      return;  // CreatePage deletes this page
+    }
+
     const int disconnectedSide = GetMenuTask()->ConsumeControllerDisconnect();
     if (disconnectedSide != 0) {
       Properties properties;

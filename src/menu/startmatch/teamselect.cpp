@@ -1126,8 +1126,15 @@ void TeamSelectPage::Process() {
       sess.PollCurrentRoomAsync();
     }
     const auto rm = sess.GetCurrentRoom();
-    if (rm.roomId.empty()) {
-      GoBack();
+    std::string dropReason;
+    if (sess.ConsumeForceReturnToOnlineLobby(dropReason) || rm.roomId.empty() ||
+        rm.status == "waiting") {
+      windowManager->PlayClickSound();
+      GetMenuTask()->ClearPreMatchTeamData();
+      this->Exit();
+      Properties properties;
+      windowManager->GetPageFactory()->CreatePage((int)e_PageID_Online, properties, 0);
+      delete this;
       return;
     }
     if ((rm.status == "match_options" || rm.status == "in_match") &&

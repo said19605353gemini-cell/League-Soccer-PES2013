@@ -45,7 +45,7 @@ protected:
   int prevMouseX = -9999;
   int prevMouseY = -9999;
   bool hoveredMusicPill = false;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
   bool needsRedraw = true;
   unsigned long pageCreatedTime_ms;
   unsigned long lastEqTick_ms = 0;
@@ -103,7 +103,7 @@ protected:
   Gui2Button* backButton = nullptr;
   std::vector<Gui2Slider*> allSliders;
   std::vector<Gui2Button*> bottomButtons;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
 
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;
@@ -113,6 +113,7 @@ class ControllerPage : public Gui2Page {
 public:
   ControllerPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~ControllerPage();
+  virtual void Process() override;
 
   void GoKeyboard();
   void GoGamepads();
@@ -120,12 +121,14 @@ public:
 
 protected:
   Gui2Button* buttonInputApi = nullptr;
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class KeyboardPage : public Gui2Page {
 public:
   KeyboardPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~KeyboardPage();
+  virtual void Process() override;
 
   void OnClose();
 
@@ -141,22 +144,26 @@ protected:
   Gui2Frame* bg;
   Gui2Caption* pressKeyCaption;
   Gui2CaptureKey* captureKey;
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class GamepadsPage : public Gui2Page {
 public:
   GamepadsPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~GamepadsPage();
+  virtual void Process() override;
 
   void GoGamepadSetup(int controllerID);
 
 protected:
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class GamepadSetupPage : public Gui2Page {
 public:
   GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~GamepadSetupPage();
+  virtual void Process() override;
 
   void GoGamepadCalibrationPage(int controllerID);
   void GoGamepadMappingPage(int controllerID);
@@ -164,6 +171,7 @@ public:
   void ResetToAutoDetectProfile(int controllerID);
 
 protected:
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class GamepadCalibrationPage : public Gui2Page {
@@ -186,12 +194,14 @@ protected:
 
   Gui2Frame* bg;
   Gui2Caption* captionExplanation[3];
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class GamepadMappingPage : public Gui2Page {
 public:
   GamepadMappingPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~GamepadMappingPage();
+  virtual void Process() override;
 
   void OnClose();
 
@@ -207,12 +217,14 @@ protected:
   Gui2Frame* bg;
   Gui2Caption* pressGpbuttonCaption;
   Gui2CaptureJoy* captureGpbutton;
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class GamepadFunctionPage : public Gui2Page {
 public:
   GamepadFunctionPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~GamepadFunctionPage();
+  virtual void Process() override;
 
   void OnClose();
 
@@ -228,6 +240,7 @@ protected:
   Gui2Button* modifierButtons[4];
   Gui2Button* onTheBallButtons[4];
   Gui2Button* offTheBallButtons[4];
+  pes13::ButtonMouseState buttonMouse;
 };
 
 struct Resolution {
@@ -242,7 +255,7 @@ class GraphicsPage : public Gui2Page {
 public:
   GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData);
   virtual ~GraphicsPage();
-  virtual void Process();
+  virtual void Process() override;
 
 protected:
   void OnCycleResolution();
@@ -297,6 +310,7 @@ protected:
 
   unsigned long pageCreatedTime_ms;
   bool autoAdvanceTriggered;
+  pes13::ButtonMouseState buttonMouse;
 };
 
 class AudioPage : public Gui2Page {
@@ -321,7 +335,7 @@ protected:
   int prevMouseX = -9999;
   int prevMouseY = -9999;
   bool hoveredMusicPill = false;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
   bool needsRedraw = true;
   unsigned long pageCreatedTime_ms;
   unsigned long lastEqTick_ms = 0;
@@ -348,7 +362,7 @@ protected:
   int prevMouseX = -9999;
   int prevMouseY = -9999;
   bool hoveredMusicPill = false;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
   bool needsRedraw = true;
   unsigned long lastEqTick_ms = 0;
 };
@@ -374,7 +388,7 @@ protected:
   int prevMouseX = -9999;
   int prevMouseY = -9999;
   bool hoveredMusicPill = false;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
   bool needsRedraw = true;
   unsigned long lastEqTick_ms = 0;
 };
@@ -401,7 +415,7 @@ protected:
   int prevMouseX = -9999;
   int prevMouseY = -9999;
   bool hoveredMusicPill = false;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
   bool needsRedraw = true;
   bool firstLaunchMode = false;
   unsigned long lastEqTick_ms = 0;
@@ -428,7 +442,7 @@ protected:
   int prevMouseX = -9999;
   int prevMouseY = -9999;
   bool hoveredMusicPill = false;
-  bool prevMouseDown = false;
+  bool prevMouseDown = true;
   bool needsRedraw = true;
   unsigned long lastEqTick_ms = 0;
 };

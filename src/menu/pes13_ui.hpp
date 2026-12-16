@@ -10,6 +10,7 @@
 
 #include "../data/playerdata.hpp"
 #include "../gamedefines.hpp"
+#include "../online/online_types.hpp"
 #include "utils/gui2/widgets/image.hpp"
 #include "utils/gui2/windowmanager.hpp"
 
@@ -38,6 +39,25 @@ MouseState PollMouse(Gui2WindowManager* wm, bool& prevLeftDown);
 inline bool HitRect(const MouseState& m, float x, float y, float w, float h) {
   return m.inBounds && m.x >= x && m.x <= (x + w) && m.y >= y && m.y <= (y + h);
 }
+
+struct ButtonMouseState {
+  bool prevLeftDown = true;
+  float prevX = -9999.0f;
+  float prevY = -9999.0f;
+};
+
+// Polls mouse hover & clicks for Gui2Button widgets inside `root`.
+// Returns true if a button was clicked (caller should return immediately in case the page navigated).
+bool PollGui2Buttons(Gui2View* root, Gui2WindowManager* wm, ButtonMouseState& state);
+
+// Formats a single toggle button caption displaying both modes clearly.
+std::string FormatDisplayModeCaption(bool fullscreen);
+
+// Applies display resolution, fullscreen/windowed mode, and VSync live across all platforms.
+void ApplyLiveDisplaySettings(int width, int height, bool fullscreen, bool vsync);
+
+// Applies persisted OnlineRoom teams, kits, stadium, difficulty, duration & controller assignment.
+void ApplyOnlineRoomMatchSettings(const online::OnlineRoom& room, bool applyControllers);
 
 // Resolves database image paths cleanly (active save first, then databases/default).
 std::string ResolveDbImage(const std::string& relativePath);
