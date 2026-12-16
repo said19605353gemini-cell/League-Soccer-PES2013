@@ -998,25 +998,20 @@ ControllerPage::ControllerPage(Gui2WindowManager* windowManager, const Gui2PageD
   Gui2Button* buttonGamepads =
       new Gui2Button(windowManager, "button_gamepads", 0, 0, 30, 4,
                      Localization::GetInstance().Translate("controller_gamepads"));
-  const bool useXInput = GetConfiguration()->GetBool("input_xinput_mode", true);
-  buttonInputApi = new Gui2Button(
-      windowManager, "button_controller_input_api", 0, 0, 30, 4,
-      TR("controller_api_mode") + ": " + (useXInput ? "XInput" : "DirectInput"));
+  buttonInputApi = nullptr;
   Gui2Button* buttonBack =
       new Gui2Button(windowManager, "button_settings_controller_back", 0, 0, 30, 4,
                      Localization::GetInstance().Translate("action_back"));
 
   buttonKeyboard->sig_OnClick.connect([this](...) { GoKeyboard(); });
   buttonGamepads->sig_OnClick.connect([this](...) { GoGamepads(); });
-  buttonInputApi->sig_OnClick.connect([this](...) { OnToggleInputApi(); });
   buttonBack->sig_OnClick.connect([this](...) { GoBack(); });
 
   Gui2Grid* grid = new Gui2Grid(windowManager, "controllersettingsgrid", 3, 10, 32, 60);
 
   grid->AddView(buttonKeyboard, 0, 0);
   grid->AddView(buttonGamepads, 1, 0);
-  grid->AddView(buttonInputApi, 2, 0);
-  grid->AddView(buttonBack, 3, 0);
+  grid->AddView(buttonBack, 2, 0);
 
   grid->UpdateLayout(0.6f);
   frame->AddView(grid);
@@ -1705,11 +1700,6 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
   };
   updatePreview();
 
-  Gui2Button* buttonCalibration =
-      new Gui2Button(windowManager, "button_gamepadsetupmenu_calibration", 0, 0, 38, 3.2f,
-                     TR("gamepad_axes_calibration"));
-  buttonCalibration->sig_OnClick.connect(
-      std::bind(&GamepadSetupPage::GoGamepadCalibrationPage, this, controllerID));
   Gui2Button* buttonMapping = new Gui2Button(windowManager, "button_gamepadsetupmenu_mapping", 0, 0,
                                              38, 3.2f, TR("gamepad_button_mapping"));
   buttonMapping->sig_OnClick.connect(
@@ -1777,10 +1767,9 @@ GamepadSetupPage::GamepadSetupPage(Gui2WindowManager* windowManager, const Gui2P
   grid->AddView(buttonInvert, 1, 0);
   grid->AddView(buttonDeadzone, 2, 0);
   grid->AddView(buttonRumble, 3, 0);
-  grid->AddView(buttonCalibration, 4, 0);
-  grid->AddView(buttonMapping, 5, 0);
-  grid->AddView(buttonFunction, 6, 0);
-  grid->AddView(buttonReset, 7, 0);
+  grid->AddView(buttonMapping, 4, 0);
+  grid->AddView(buttonFunction, 5, 0);
+  grid->AddView(buttonReset, 6, 0);
 
   grid->UpdateLayout(0.5);
   frame->AddView(grid);
@@ -2339,6 +2328,16 @@ void GamepadMappingPage::SetGpbuttonDone(int buttonID) {
     if (captureGpbutton->GetAxisSign() == 1)
       value -= 1;
     gpbuttonIDs[buttonID] = value;
+  }
+
+  // Apply and persist immediately so changes take effect right away even without closing.
+  if (HIDGamepad* controller = GetGamepadIfAvailable(controllerID)) {
+    controller->SetControllerMapping((e_ControllerButton)buttonID, gpbuttonIDs[buttonID]);
+    if (controllerID == 1 && GetMenuTask()) {
+      GetMenuTask()->SetEventJoyButtons(controller->GetControllerMapping(e_ControllerButton_A),
+                                        controller->GetControllerMapping(e_ControllerButton_B));
+    }
+    controller->SaveConfig();
   }
 
 cleanup:
