@@ -103,15 +103,10 @@ inline void ResolveUniversalGamepadRawDefaults(int instanceIdInt, const char* de
     outRaw[i] = base[i];
   }
 
-  const bool isGenericUsbDirectInput =
-      deviceName != nullptr &&
-      (std::string(deviceName).find("0079") != std::string::npos ||
-       std::string(deviceName).find("USB Joystick") != std::string::npos ||
-       std::string(deviceName).find("usb joystick") != std::string::npos ||
-       std::string(deviceName).find("DragonRise") != std::string::npos ||
-       std::string(deviceName).find("Twin USB") != std::string::npos);
-
-  if (forceDirectInput || isGenericUsbDirectInput || joyId == 0 || !SDL_IsGamepad(joyId)) {
+  // Always prefer SDL3's native per-controller hardware mapping (SDL_Gamepad) across
+  // all platforms (Windows, Android, iOS, macOS, Linux, Web) whenever SDL recognizes
+  // the controller, falling back to DirectInput/XInput raw defaults only for unknown pads.
+  if (forceDirectInput || joyId == 0 || !SDL_IsGamepad(joyId)) {
     return;
   }
 
