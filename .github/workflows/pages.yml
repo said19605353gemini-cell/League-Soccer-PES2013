@@ -42,9 +42,13 @@ jobs:
           python3 - <<'PY'
           import json, os
           cfg = {
-            "game_version": "0.8.35",
+            "game_version": "0.8.36",
             "firebase_project_id": os.environ.get("FIREBASE_PROJECT_ID", ""),
             "firebase_api_key": os.environ.get("FIREBASE_API_KEY", ""),
+            "signaling_worker_url": "wss://league-soccer-signaling.said-1960-53-53-gemini.workers.dev",
+            "turn_url": "turn:europe.relay.metered.ca:443",
+            "turn_username": "8cf015f737d14e8444bfddc4",
+            "turn_credential": "nk/uQlzcgJq/gzoV",
             "udp_port": 27450,
           }
           with open("data/online_config.json", "w", encoding="utf-8") as f:
