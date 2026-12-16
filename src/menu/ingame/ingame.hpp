@@ -51,6 +51,7 @@ protected:
   bool needsRedraw = true;
   bool disconnectNotice = false;
   bool onlineDisconnectNotice = false;
+  bool autoPausedForDisconnect = false;
   std::string onlineNoticeText;
   unsigned long long lastOnlineVer = 0;
   SDL_Rect musicPillHitPx{0, 0, 0, 0};

@@ -51,6 +51,7 @@ public:
   void BlackoutBackground(bool onOff);
 
   void MarkForDeletion(Gui2View* view);
+  void ClearPages(Gui2View* preserve = nullptr);
 
   void SetTimeStep_ms(unsigned long timeStep_ms) { this->timeStep_ms = timeStep_ms; };
   unsigned long GetTimeStep_ms() { return timeStep_ms; };

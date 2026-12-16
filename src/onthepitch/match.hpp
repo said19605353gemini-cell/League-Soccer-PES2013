@@ -570,6 +570,8 @@ protected:
   bool onlineWaitingKickoffSync_ = false;
   bool prevOnlineHost_ = false;
   bool onlinePausedBuffersDirty_ = false;
+  bool onlinePausedFetchDirty_ = false;
+  bool onlinePausedPutDirty_ = false;
 };
 
 #endif

@@ -528,11 +528,12 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
       puid = eos_.GetLocalPuidString();
     }
     FirebaseClient fb(cfg);
+    const std::string preOffer = room.hostSdpOffer;
     std::string answerSdp;
     RefreshWebRtcIceConfig(webrtc_, cfg);
-    if (!room.hostSdpOffer.empty() && room.hostUid != u.uid) {
+    if (!preOffer.empty() && room.hostUid != u.uid) {
       std::string rtcErr;
-      webrtc_.AcceptOfferAndCreateAnswer(room.hostSdpOffer, answerSdp, rtcErr);
+      webrtc_.AcceptOfferAndCreateAnswer(preOffer, answerSdp, rtcErr);
     }
     OnlineRoom joined;
     std::string err;
@@ -553,8 +554,11 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
           std::string updErr;
           fb.UpdateRoom(u, joined, updErr);
         }
-      } else if (!joined.hostSdpOffer.empty() && answerSdp.empty()) {
+      } else if (!joined.hostSdpOffer.empty() &&
+                 (answerSdp.empty() || joined.hostSdpOffer != preOffer)) {
         std::string rtcErr;
+        webrtc_.Close();
+        RefreshWebRtcIceConfig(webrtc_, cfg);
         if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
             !answerSdp.empty()) {
           joined.guestSdpAnswer = answerSdp;
@@ -677,6 +681,7 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
         }
       } else if (!joined.hostSdpOffer.empty()) {
         std::string rtcErr;
+        webrtc_.Close();
         RefreshWebRtcIceConfig(webrtc_, cfg);
         if (webrtc_.AcceptOfferAndCreateAnswer(joined.hostSdpOffer, answerSdp, rtcErr) &&
             !answerSdp.empty()) {
@@ -1744,9 +1749,9 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       reconnecting_ = false;
       if (inOnlineMatch_.load()) {
         peerConnectedInMatch_ = true;
-        if ((snap.flags & OnlineMatchSnapshot::kFlagPaused) == 0 &&
-            (snap.flags & OnlineMatchSnapshot::kFlagInPlay) != 0) {
+        if (!IsHost()) {
           remoteMatchSceneLoaded_ = true;
+          pendingDisconnectPause_ = false;
         }
       }
       if (fromUdp && !sender.empty() && !udp_.HasRemoteEndpoint()) {
@@ -1819,7 +1824,8 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       peerConnectedInMatch_ = true;
       reconnecting_ = false;
       pendingDisconnectPause_ = false;
-      if (!remoteMatchSceneLoaded_.exchange(true)) {
+      const bool wasRemoteReady = remoteMatchSceneLoaded_.exchange(true);
+      if (!wasRemoteReady || (IsHost() && pkt.teamId != 0)) {
         remoteSceneJustJoined_ = true;
         ++stateVersion_;
       }
@@ -1832,6 +1838,15 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
         }
         if (guestEmpty) {
           lastPollMs_ = 0;
+        }
+      } else {
+        bool haveSnap = false;
+        {
+          std::lock_guard<std::mutex> slock(snapshotMutex_);
+          haveSnap = hasLatestSnapshot_;
+        }
+        if (!haveSnap) {
+          SendP2PControlPacket(OnlineInputPacket::kTypeLateJoinSync);
         }
       }
     } else if (pkt.type == OnlineInputPacket::kTypePauseMatch) {
@@ -1848,6 +1863,11 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       PollCurrentRoomAsync();
     } else if (pkt.type == OnlineInputPacket::kTypeLateJoinSync) {
       SendP2PControlPacket(OnlineInputPacket::kTypeHandshake);
+      if (inOnlineMatch_.load() && IsHost() && localMatchSceneLoaded_.load()) {
+        peerConnectedInMatch_ = true;
+        remoteSceneJustJoined_ = true;
+        SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
+      }
     } else if (pkt.type == OnlineInputPacket::kTypePhaseSync) {
       lastPollMs_ = 0;
       PollCurrentRoomAsync();
@@ -1930,7 +1950,7 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
     if (localMatchSceneLoaded_.load() && !remoteMatchSceneLoaded_.load() &&
         (now - lastReadyBroadcastMs_ >= 500)) {
       lastReadyBroadcastMs_ = now;
-      SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
+      SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady, 1);
     }
     if (now - lastPingSentMs_ >= 1000) {
       lastPingSentMs_ = now;
@@ -2253,7 +2273,11 @@ void OnlineSession::NotifyMatchSceneLoaded() {
       peerConnectedInMatch_ = true;
     }
   }
-  SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
+  SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady, 1);
+  if (!IsHost()) {
+    SendP2PControlPacket(OnlineInputPacket::kTypeLateJoinSync);
+  }
+  PollCurrentRoomAsync();
 }
 
 bool OnlineSession::ConsumeRemoteSceneJustJoined() {

@@ -54,7 +54,7 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
   UserEventManager::GetInstance().ReleaseAllInputs();
 
   Gui2Caption* betaSign =
-      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.12");
+      new Gui2Caption(windowManager, "caption_betasign", 0, 0, 0, 2, "League-Soccer v0.8.35");
   betaSign->SetColor(Vector3(180, 180, 180));
   betaSign->SetTransparency(0.65f);
   this->AddView(betaSign);
@@ -201,6 +201,9 @@ void GamePage::UpdateTelemetryOverlay() {
 
 void GamePage::Process() {
   Gui2Page::Process();
+  if (windowManager && windowManager->GetFocus() != this) {
+    this->SetFocus();
+  }
 
   ++telemetryFrameCounter;
   const unsigned long now_ms = EnvironmentManager::GetInstance().GetTime_ms();
@@ -450,10 +453,47 @@ void GamePage::GoGameOverPage() {
 
 void GamePage::OnCreatedMatch() {}
 
+bool GamePage::OpenPauseMenu(int preferredTeamId) {
+  if (EnvironmentManager::GetInstance().GetTime_ms() < createdAt_ms + 600) {
+    return false;
+  }
+  int teamID = preferredTeamId;
+  if (teamID < 0) {
+    int controllerID = 0;
+    const std::vector<IHIDevice*>& controllers = GetControllers();
+    for (unsigned int c = 0; c < controllers.size(); c++) {
+      if (controllers.at(c)->GetDeviceType() == e_HIDeviceType_Keyboard) {
+        controllerID = c;
+        break;
+      }
+    }
+    teamID = 0;
+    const std::vector<SideSelection> sides = GetMenuTask()->GetControllerSetup();
+    for (unsigned int s = 0; s < sides.size(); s++) {
+      if (sides.at(s).controllerID == (signed int)controllerID) {
+        teamID = int(round(sides.at(s).side * 0.5 + 0.5));
+        break;
+      }
+    }
+  }
+  Properties properties;
+  properties.Set("teamID", teamID);
+  CreatePage((int)e_PageID_Ingame, properties);
+  return true;
+}
+
 void GamePage::ProcessWindowingEvent(WindowingEvent* event) {
-  if (Verbose())
-    if (event->IsEscape())
+  if (event->IsEscape()) {
+    if (Verbose())
       printf("escape!\n");
+    if (EnvironmentManager::GetInstance().GetTime_ms() >= createdAt_ms + 600) {
+      event->Accept();
+      OpenPauseMenu(-1);
+    } else {
+      event->Ignore();
+    }
+    return;
+  }
   event->Ignore();
 }
 
@@ -493,38 +533,12 @@ void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   }
 
   if (event->GetKeyOnce(SDLK_ESCAPE)) {
-    if (EnvironmentManager::GetInstance().GetTime_ms() < createdAt_ms + 600) {
+    if (EnvironmentManager::GetInstance().GetTime_ms() >= createdAt_ms + 600) {
+      event->Accept();
+      OpenPauseMenu(-1);
+    } else {
       event->Ignore();
-      return;
     }
-    // check which team the keyboard belongs to
-    int controllerID = 0;
-    const std::vector<IHIDevice*>& controllers = GetControllers();
-    for (unsigned int c = 0; c < controllers.size(); c++) {
-      if (controllers.at(c)->GetDeviceType() == e_HIDeviceType_Keyboard) {
-        controllerID = c;
-        break;
-      }
-    }
-
-    if (Verbose())
-      printf("controller index %i (keyboard) pressed start\n", controllerID);
-
-    int teamID = 0;
-    const std::vector<SideSelection> sides = GetMenuTask()->GetControllerSetup();
-    for (unsigned int s = 0; s < sides.size(); s++) {
-      if (sides.at(s).controllerID == (signed int)controllerID) {
-        teamID = int(round(sides.at(s).side * 0.5 + 0.5));
-        break;
-      }
-    }
-
-    if (Verbose())
-      printf("team belonging to this controller seems to be %i\n", teamID);
-
-    Properties properties;
-    properties.Set("teamID", teamID);
-    CreatePage((int)e_PageID_Ingame, properties);
     return;
   }
 

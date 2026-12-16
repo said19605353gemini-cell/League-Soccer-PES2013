@@ -117,8 +117,11 @@ void Gui2Task::ProcessEvents() {
   // todo: stop making objects every process(); this is terribly inefficient. find out if they are
   // needed in the first place.
 
-  if (!windowManager->GetFocus())
-    return;
+  if (!windowManager->GetFocus()) {
+    windowManager->SetFocus(windowManager->GetRoot());
+    if (!windowManager->GetFocus())
+      return;
+  }
   Gui2View* currentFocus = windowManager->GetFocus();
 
   // some buttons need to be sent through a windowing event (escape, enter, directional controls)

@@ -5,6 +5,11 @@ if (typeof window === "undefined") {
 
   self.addEventListener("fetch", (event) => {
     const req = event.request;
+    try {
+      if (new URL(req.url).origin !== self.location.origin) {
+        return;
+      }
+    } catch (_) {}
     if (req.cache === "only-if-cached" && req.mode !== "same-origin") {
       return;
     }

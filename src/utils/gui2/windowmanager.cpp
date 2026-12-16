@@ -266,6 +266,29 @@ void Gui2WindowManager::MarkForDeletion(Gui2View* view) {
   pendingDelete.push_back(view);
 }
 
+void Gui2WindowManager::ClearPages(Gui2View* preserve) {
+  if (!root)
+    return;
+  const std::vector<Gui2View*> kids = root->GetChildren();
+  for (Gui2View* child : kids) {
+    if (!child || child == preserve)
+      continue;
+    auto* page = dynamic_cast<Gui2Page*>(child);
+    if (!page)
+      continue;
+    pendingDelete.erase(std::remove(pendingDelete.begin(), pendingDelete.end(), child),
+                        pendingDelete.end());
+    for (Gui2View* v = focus; v != nullptr; v = v->GetParent()) {
+      if (v == child) {
+        SetFocus(root);
+        break;
+      }
+    }
+    page->Exit();
+    delete page;
+  }
+}
+
 void Gui2WindowManager::Show(Gui2View* view) {
   std::vector<boost::intrusive_ptr<Image2D>> images;
   view->GetImages(images);

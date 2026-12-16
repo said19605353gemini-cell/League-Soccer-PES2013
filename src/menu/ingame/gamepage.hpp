@@ -26,6 +26,8 @@ public:
   virtual void ProcessKeyboardEvent(KeyboardEvent* event);
   virtual void ProcessJoystickEvent(JoystickEvent* event);
 
+  bool OpenPauseMenu(int preferredTeamId);
+
   void GoShortReplayPage();
   void GoExtendedReplayPage();
   void GoMatchPhasePage();

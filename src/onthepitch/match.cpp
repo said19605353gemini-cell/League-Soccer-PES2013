@@ -2549,7 +2549,7 @@ void Match::Process() {
     auto& onlineSess = online::OnlineSession::GetInstance();
     const bool isOnlineMatch = onlineSess.IsInOnlineMatch();
     const bool isOnlineHost = isOnlineMatch && onlineSess.IsHost();
-    if (GetIterations() == 0) {
+    if (GetIterations() <= 2) {
       onlinePausedBuffersDirty_ = true;
     }
     if (isOnlineHost) {
@@ -2815,8 +2815,11 @@ void Match::ApplyOnlineMatchSnapshot() {
     actualTime_ms = latest.actualTime_ms;
     lastGoalTeamID = latest.lastGoalTeamId;
 
-    if (!onlineWaitingKickoffSync_) {
+    if (!onlineWaitingKickoffSync_ || (latest.flags & online::OnlineMatchSnapshot::kFlagPaused) == 0) {
       const bool snapPaused = (latest.flags & online::OnlineMatchSnapshot::kFlagPaused) != 0;
+      if (!snapPaused) {
+        onlineWaitingKickoffSync_ = false;
+      }
       if (snapPaused != pause) {
         Pause(snapPaused);
       }
@@ -2954,7 +2957,10 @@ void Match::PreparePutBuffers() {
   // %lu\n", time_ms, snapshotTime_ms, actualTime_ms);
 
   if (!GetPause() || onlinePausedBuffersDirty_) {
-    onlinePausedBuffersDirty_ = false;
+    if (onlinePausedBuffersDirty_) {
+      onlinePausedFetchDirty_ = true;
+      onlinePausedBuffersDirty_ = false;
+    }
     ball->PreparePutBuffers(snapshotTime_ms);
     teams[0]->PreparePutBuffers(snapshotTime_ms);
     teams[1]->PreparePutBuffers(snapshotTime_ms);
@@ -3008,7 +3014,11 @@ void Match::FetchPutBuffers() {
   fetchedbuf_cameraNearCap = buf_cameraNearCap;
   fetchedbuf_cameraFarCap = buf_cameraFarCap;
 
-  if (!GetPause()) {
+  if (!GetPause() || onlinePausedFetchDirty_) {
+    if (onlinePausedFetchDirty_) {
+      onlinePausedPutDirty_ = true;
+      onlinePausedFetchDirty_ = false;
+    }
     ball->FetchPutBuffers(putTime_ms);
     teams[0]->FetchPutBuffers(putTime_ms);
     teams[1]->FetchPutBuffers(putTime_ms);
@@ -3063,7 +3073,12 @@ void Match::Put() {
   }
 #endif
 
-  if (!GetPause()) {
+  const bool renderPausedUpdate = GetPause() && onlinePausedPutDirty_;
+  if (renderPausedUpdate) {
+    onlinePausedPutDirty_ = false;
+  }
+
+  if (!GetPause() || renderPausedUpdate) {
     if (GetDebugMode() == e_DebugMode_AI && GetDebugOverlay()) {
       int contextW, contextH, bpp;  // context
       GetScene2D()->GetContextSize(contextW, contextH, bpp);
@@ -3100,7 +3115,7 @@ void Match::Put() {
 
   GetDynamicNode()->RecursiveUpdateSpatialData(e_SpatialDataType_Both);
 
-  if (!pause) {
+  if (!pause || renderPausedUpdate) {
     teams[0]->Put2D();
     teams[1]->Put2D();
 

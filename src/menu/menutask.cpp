@@ -230,6 +230,7 @@ void MenuTask::ProcessPhase() {
 
   if (menuAction == e_MenuAction_Menu) {
     windowManager->GetPagePath()->Clear();
+    windowManager->ClearPages();
 
     GetGameTask()->Action(e_GameTaskMessage_StopMatch);
     if (!GetGameTask()->GetMenuScene()) {
@@ -264,6 +265,7 @@ void MenuTask::ProcessPhase() {
     }
 
   } else if (menuAction == e_MenuAction_Game) {
+    windowManager->ClearPages(windowManager->GetPageFactory()->GetMostRecentlyCreatedPage());
     menuBackground->Hide();
     GetGameTask()->Action(e_GameTaskMessage_StopMenuScene);
     if (GetGameTask()->GetMatch() != nullptr) {

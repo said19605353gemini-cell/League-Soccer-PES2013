@@ -83,6 +83,7 @@ IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
     }
   } else if (pageData.properties->GetBool("onlineDisconnected", false)) {
     onlineDisconnectNotice = true;
+    autoPausedForDisconnect = true;
     onlineNoticeText = pageData.properties->Get("onlineNotice", "");
     selectedRow = 0;
   } else {
@@ -346,9 +347,24 @@ void IngamePage::Process() {
     const unsigned long long ver = static_cast<unsigned long long>(onlineSess.GetStateVersion());
     const bool peerNowLive =
         onlineSess.IsPeerConnected() || onlineSess.IsRemoteMatchSceneReady();
-    if (ver != lastOnlineVer || (onlineDisconnectNotice && peerNowLive)) {
+    if (ver != lastOnlineVer || (onlineDisconnectNotice && peerNowLive) ||
+        (autoPausedForDisconnect && peerNowLive)) {
       lastOnlineVer = ver;
       const auto rm = onlineSess.GetCurrentRoom();
+      if (autoPausedForDisconnect && onlineSess.IsRemoteMatchSceneReady() &&
+          onlineSess.IsPeerConnected()) {
+        bool hostStillPaused = false;
+        if (!onlineSess.IsHost()) {
+          online::OnlineMatchSnapshot snap;
+          hostStillPaused = onlineSess.GetLatestMatchSnapshot(snap) &&
+                            (snap.flags & online::OnlineMatchSnapshot::kFlagPaused) != 0;
+        }
+        if (!hostStillPaused) {
+          ResumeMatch();
+          GoBack();
+          return;
+        }
+      }
       if (peerNowLive || (!rm.guestUid.empty() && onlineSess.IsRemoteMatchSceneReady())) {
         onlineDisconnectNotice = false;
         onlineNoticeText = TR("online_peer_rejoined_ready");
@@ -556,4 +572,6 @@ void PreQuitPage::GoMenu() {
   LeagueClearPendingFixture();
   GetGameTask()->Action(e_GameTaskMessage_StopMatch);
   GetMenuTask()->SetMenuAction(e_MenuAction_Menu);
+  this->Hide();
+  windowManager->MarkForDeletion(this);
 }
