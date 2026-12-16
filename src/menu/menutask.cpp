@@ -173,10 +173,13 @@ void MenuTask::ProcessPhase() {
       const int targetFps = ResolveTargetFps(*GetConfiguration());
       const int desiredFrameMs = TargetFpsToFrameTimeMs(targetFps);
       int schedulerFrameMs = desiredFrameMs;
-#if defined(__ANDROID__)
+#if defined(GF_ANDROID_LITE)
+      if (targetFps == 60) {
+        // Non-blocking EGL swap + 16ms scheduler pacing hits a steady 60 FPS on Android Lite.
+        schedulerFrameMs = 16;
+      }
+#elif defined(__ANDROID__)
       if (targetFps >= 60) {
-        // Let EGL VSync pace 60 FPS directly without integer-ms scheduler sleep jitter
-        // that otherwise causes 52 FPS misses on Android.
         schedulerFrameMs = 0;
       }
 #endif

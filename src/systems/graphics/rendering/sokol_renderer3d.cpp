@@ -2981,7 +2981,12 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   drawable_height = std::max(1, drawableH);
 #endif
 
-#ifndef __EMSCRIPTEN__
+#if defined(GF_ANDROID_LITE)
+  // Android SurfaceFlinger already composites on VSync (no tearing); disabling
+  // blocking eglSwapBuffers avoids the ~2.5ms scheduler bubble that caps FPS at 52.
+  (void)vsync;
+  SDL_GL_SetSwapInterval(0);
+#elif !defined(__EMSCRIPTEN__)
   if (vsync) {
     if (!SDL_GL_SetSwapInterval(-1)) {
       SDL_GL_SetSwapInterval(1);
