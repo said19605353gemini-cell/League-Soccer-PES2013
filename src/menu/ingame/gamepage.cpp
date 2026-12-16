@@ -270,7 +270,11 @@ void GamePage::Process() {
           Team* oppTeam = match->GetTeam(1 - localTeamId);
           TeamAIController* tc = localTeam->GetController();
           if (match->IsInSetPiece()) {
-            if (tc && tc->GetPieceTaker() && localTeam->IsHumanControlled(tc->GetPieceTaker()->GetID())) {
+            const bool localTakesPiece =
+                tc && tc->GetPieceTaker() &&
+                (tc->GetPieceTaker()->GetTeamID() == localTeamId ||
+                 localTeam->IsHumanControlled(tc->GetPieceTaker()->GetID()));
+            if (localTakesPiece) {
               const e_SetPiece sp = tc->GetSetPieceType();
               if (sp == e_SetPiece_FreeKick) {
                 desiredCtx = TouchGameplayContext::SetPieceFreeKick;
@@ -287,10 +291,26 @@ void GamePage::Process() {
           } else {
             Player* dp = match->GetDesignatedPossessionPlayer();
             Player* retainer = match->GetBallRetainer();
+            bool localGkHasBall = false;
+            if (match->GetBall()) {
+              const Vector3 ballPos = match->GetBall()->Predict(0);
+              std::vector<Player*> localPlayers;
+              localTeam->GetActivePlayers(localPlayers);
+              for (Player* p : localPlayers) {
+                if (p && p->GetFormationEntry().role == e_PlayerRole_GK) {
+                  const float gkDist = (ballPos - p->GetPosition()).GetLength();
+                  if (p->HasPossession() || retainer == p || gkDist < 2.4f) {
+                    localGkHasBall = true;
+                  }
+                  break;
+                }
+              }
+            }
             const bool localHas =
-                localTeam->HasPossession() || (retainer && retainer->GetTeamID() == localTeamId);
+                localTeam->HasPossession() || localGkHasBall ||
+                (retainer && retainer->GetTeamID() == localTeamId);
             const bool oppHas =
-                oppTeam &&
+                !localGkHasBall && oppTeam &&
                 (oppTeam->HasPossession() || (retainer && retainer->GetTeamID() == (1 - localTeamId)));
             const int localTtb = localTeam->GetTimeNeededToGetToBall_ms();
             const int oppTtb = oppTeam ? oppTeam->GetTimeNeededToGetToBall_ms() : 100000;
