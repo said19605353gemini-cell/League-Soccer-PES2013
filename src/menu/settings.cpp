@@ -3268,7 +3268,7 @@ void GraphicsPage::RefreshFilterCaptions() {
                                    : (int_to_str(r.x) + " x " + int_to_str(r.y));
     resolutionButton->GetCaptionWidget()->SetCaption(TR("graphics_resolution") + ": " + resVal);
   }
-  const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", false);
+  const bool fullscreen = GetConfiguration()->GetBool("context_fullscreen", true);
   if (displayModeButton && displayModeButton->GetCaptionWidget()) {
     displayModeButton->GetCaptionWidget()->SetCaption(
         TR("graphics_display_mode") + ": " +
@@ -3430,7 +3430,7 @@ void GraphicsPage::OnCycleResolution() {
 }
 
 void GraphicsPage::OnToggleDisplayMode() {
-  const bool nextFs = !GetConfiguration()->GetBool("context_fullscreen", false);
+  const bool nextFs = !GetConfiguration()->GetBool("context_fullscreen", true);
   GetConfiguration()->SetBool("context_fullscreen", nextFs);
   GetConfiguration()->SaveFile(GetConfigFilename());
 #ifdef __EMSCRIPTEN__

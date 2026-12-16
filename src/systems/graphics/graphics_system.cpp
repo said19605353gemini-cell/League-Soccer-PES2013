@@ -1,5 +1,11 @@
 #include "graphics_system.hpp"
 
+#include <SDL3/SDL.h>
+#include <algorithm>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #include "base/log.hpp"
 #include "base/utils.hpp"
 #include "graphics_scene.hpp"
@@ -31,10 +37,30 @@ void GraphicsSystem::Initialize(const Properties& config) {
 
   // start thread for renderer
   renderer3DTask = new SokolRenderer3D();
-  width = config.GetInt("context_x", 1280);
-  height = config.GetInt("context_y", 720);
+  width = config.GetInt("context_x", 0);
+  height = config.GetInt("context_y", 0);
+  if (width <= 0 || height <= 0) {
+    int nativeW = 1920;
+    int nativeH = 1080;
+    if ((SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) == 0) {
+      SDL_InitSubSystem(SDL_INIT_VIDEO);
+    }
+    const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    const SDL_DisplayMode* dm = primary ? SDL_GetDesktopDisplayMode(primary) : nullptr;
+    if (dm && dm->w > 0 && dm->h > 0) {
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+      nativeW = std::max(dm->w, dm->h);
+      nativeH = std::min(dm->w, dm->h);
+#else
+      nativeW = dm->w;
+      nativeH = dm->h;
+#endif
+    }
+    width = (width > 0) ? width : nativeW;
+    height = (height > 0) ? height : nativeH;
+  }
   bpp = config.GetInt("context_bpp", 32);
-  bool fullscreen = config.GetBool("context_fullscreen", false);
+  bool fullscreen = config.GetBool("context_fullscreen", true);
   bool vsync = config.GetBool("graphics_vsync", true);
   int textureFiltering = config.GetInt("graphics_texture_filtering", 2);
   float maxAnisotropy = static_cast<float>(config.GetReal("graphics_anisotropy", 8.0f));
