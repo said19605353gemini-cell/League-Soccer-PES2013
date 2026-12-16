@@ -270,12 +270,22 @@ void GamePage::Process() {
           Team* oppTeam = match->GetTeam(1 - localTeamId);
           TeamAIController* tc = localTeam->GetController();
           if (match->IsInSetPiece()) {
+            Player* retainer = match->GetBallRetainer();
+            TeamAIController* oppTc = oppTeam ? oppTeam->GetController() : nullptr;
+            const bool refSaysLocal =
+                match->GetReferee() && match->GetReferee()->GetBuffer().active &&
+                match->GetReferee()->GetBuffer().teamID == localTeamId;
+            const bool localHasSetPiece =
+                (tc && tc->GetSetPieceType() != e_SetPiece_None) &&
+                (!oppTc || oppTc->GetSetPieceType() == e_SetPiece_None);
             const bool localTakesPiece =
-                tc && tc->GetPieceTaker() &&
-                (tc->GetPieceTaker()->GetTeamID() == localTeamId ||
-                 localTeam->IsHumanControlled(tc->GetPieceTaker()->GetID()));
+                refSaysLocal || localHasSetPiece || localTeam->HasPossession() ||
+                (retainer && retainer->GetTeamID() == localTeamId) ||
+                (tc && tc->GetPieceTaker() &&
+                 (tc->GetPieceTaker()->GetTeamID() == localTeamId ||
+                  localTeam->IsHumanControlled(tc->GetPieceTaker()->GetID())));
             if (localTakesPiece) {
-              const e_SetPiece sp = tc->GetSetPieceType();
+              const e_SetPiece sp = tc ? tc->GetSetPieceType() : e_SetPiece_None;
               if (sp == e_SetPiece_FreeKick) {
                 desiredCtx = TouchGameplayContext::SetPieceFreeKick;
               } else if (sp == e_SetPiece_Corner) {
