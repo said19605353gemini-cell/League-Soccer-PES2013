@@ -11,8 +11,8 @@ android {
         applicationId = "com.leaguesoccer.game"
         minSdk = 21
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.8.28"
+        versionCode = 33
+        versionName = "0.8.29"
         manifestPlaceholders["appName"] = "League Soccer"
 
         externalNativeBuild {
@@ -73,7 +73,7 @@ android {
             versionNameSuffix = "-lite"
             manifestPlaceholders["appName"] = "League Soccer Lite"
             ndk {
-                abiFilters += listOf("armeabi-v7a")
+                abiFilters += if (targetAbiProp.isNotEmpty()) resolvedPhoneAbis else listOf("armeabi-v7a")
             }
             externalNativeBuild {
                 cmake {
