@@ -598,7 +598,8 @@ void ControllerSelectPage::Process() {
   if (onlineFlow) {
     auto& sess = online::OnlineSession::GetInstance();
     PublishLocalChoiceIfChanged();
-    if (now_ms >= lastOnlinePoll_ms + 1000) {
+    const unsigned long pollInterval = localSideConfirmed ? 500 : 1000;
+    if (now_ms >= lastOnlinePoll_ms + pollInterval) {
       lastOnlinePoll_ms = now_ms;
       sess.PollCurrentRoomAsync();
     }
@@ -611,7 +612,9 @@ void ControllerSelectPage::Process() {
       CreatePage((int)e_PageID_Online, properties);
       return;
     }
-    if (!inGame && (rm.status == "team_select" || rm.status == "match_options")) {
+    if (!inGame &&
+        (rm.status == "team_select" || rm.status == "match_options" || rm.status == "in_match" ||
+         (rm.hostSideReady && rm.guestSideReady))) {
       GetMenuTask()->SetControllerSetup(sides);
       AdvanceToTeamSelect();
       return;
