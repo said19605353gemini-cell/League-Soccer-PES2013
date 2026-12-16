@@ -4107,11 +4107,7 @@ void GameSpeedPage::AdjustSpeed(int delta) {
   GetConfiguration()->SetInt("match_game_speed", gameSpeed);
   GetConfiguration()->SaveFile(GetConfigFilename());
   if (GetScheduler() && GetGameTask() && GetGameTask()->GetMatch()) {
-#ifdef GF_ANDROID_LITE
-    GetScheduler()->SetTaskSequenceTime("game", clamp(13 - gameSpeed, 11, 15));
-#else
     GetScheduler()->SetTaskSequenceTime("game", clamp(10 - gameSpeed, 8, 12));
-#endif
   }
   windowManager->PlayHoverSound();
   needsRedraw = true;
