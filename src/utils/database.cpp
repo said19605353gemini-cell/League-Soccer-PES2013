@@ -24,6 +24,11 @@ bool Database::Load(const std::string& filename) {
     db = nullptr;
     return false;
   }
+#ifdef __EMSCRIPTEN__
+  // Avoid MEMFS/IDBFS journal file locking 'disk I/O error' on UPDATE queries in WebAssembly.
+  sqlite3_exec(db, "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; PRAGMA locking_mode=EXCLUSIVE;",
+               nullptr, nullptr, nullptr);
+#endif
   return true;
 }
 

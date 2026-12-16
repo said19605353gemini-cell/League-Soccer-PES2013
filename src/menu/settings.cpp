@@ -1,4 +1,5 @@
 #include "settings.hpp"
+#include "../online/online_session.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -4097,6 +4098,11 @@ void GameSpeedPage::RenderCanvas() {
 }
 
 void GameSpeedPage::AdjustSpeed(int delta) {
+  auto& onlineSess = online::OnlineSession::GetInstance();
+  if (onlineSess.IsInOnlineMatch() && !onlineSess.IsHost()) {
+    windowManager->PlayHoverSound();
+    return;
+  }
   gameSpeed = clamp(gameSpeed + delta, -2, 2);
   GetConfiguration()->SetInt("match_game_speed", gameSpeed);
   GetConfiguration()->SaveFile(GetConfigFilename());
