@@ -2085,13 +2085,23 @@ void Match::Process() {
       ball->Process();
 
     // create mental images for the AI to use
-
+#ifdef GF_ANDROID_LITE
+    if (mentalImages.empty() || ((actualTime_ms / 10) & 1u) == 0u) {
+      auto mentalImage = std::make_shared<MentalImage>(this);
+      mentalImage->TakeSnapshot();
+      mentalImages.insert(mentalImages.begin(), mentalImage);
+      if (mentalImages.size() > 30) {
+        mentalImages.pop_back();
+      }
+    }
+#else
     auto mentalImage = std::make_shared<MentalImage>(this);
     mentalImage->TakeSnapshot();
     mentalImages.insert(mentalImages.begin(), mentalImage);
     if (mentalImages.size() > 30) {
       mentalImages.pop_back();
     }
+#endif
 
     // obvious
 
@@ -3161,6 +3171,10 @@ void Match::GetReplaySpatials(std::list<boost::intrusive_ptr<Spatial>>& spatials
 }
 
 void Match::CaptureReplayFrame(unsigned long replayTime_ms) {
+#ifdef GF_ANDROID_LITE
+  (void)replayTime_ms;
+  return;
+#endif
   for (unsigned int i = 0; i < replay.size(); i++) {
     Vector3 pos = replay.at(i)->spatial->GetPosition();
     Quaternion orient = replay.at(i)->spatial->GetRotation();
