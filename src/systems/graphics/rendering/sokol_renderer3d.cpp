@@ -152,6 +152,63 @@ void BuildCpuMipChainRgba8(int baseW, int baseH, const unsigned char* basePixels
   }
 }
 
+struct FrustumPlane {
+  float a = 0.0f;
+  float b = 0.0f;
+  float c = 0.0f;
+  float d = 0.0f;
+};
+
+void ExtractFrustumPlanes(const Matrix4& vp, FrustumPlane out[6]) {
+  auto makePlane = [](float a, float b, float c, float d) -> FrustumPlane {
+    const float len = std::sqrt(a * a + b * b + c * c);
+    if (len > 1e-6f) {
+      return {a / len, b / len, c / len, d / len};
+    }
+    return {0.0f, 0.0f, 0.0f, 1.0f};
+  };
+  const real* m = vp.elements;
+  // Left: row3 + row0
+  out[0] = makePlane(static_cast<float>(m[12] + m[0]), static_cast<float>(m[13] + m[1]),
+                     static_cast<float>(m[14] + m[2]), static_cast<float>(m[15] + m[3]));
+  // Right: row3 - row0
+  out[1] = makePlane(static_cast<float>(m[12] - m[0]), static_cast<float>(m[13] - m[1]),
+                     static_cast<float>(m[14] - m[2]), static_cast<float>(m[15] - m[3]));
+  // Bottom: row3 + row1
+  out[2] = makePlane(static_cast<float>(m[12] + m[4]), static_cast<float>(m[13] + m[5]),
+                     static_cast<float>(m[14] + m[6]), static_cast<float>(m[15] + m[7]));
+  // Top: row3 - row1
+  out[3] = makePlane(static_cast<float>(m[12] - m[4]), static_cast<float>(m[13] - m[5]),
+                     static_cast<float>(m[14] - m[6]), static_cast<float>(m[15] - m[7]));
+  // Near: row3 + row2
+  out[4] = makePlane(static_cast<float>(m[12] + m[8]), static_cast<float>(m[13] + m[9]),
+                     static_cast<float>(m[14] + m[10]), static_cast<float>(m[15] + m[11]));
+  // Far: row3 - row2
+  out[5] = makePlane(static_cast<float>(m[12] - m[8]), static_cast<float>(m[13] - m[9]),
+                     static_cast<float>(m[14] - m[10]), static_cast<float>(m[15] - m[11]));
+}
+
+bool IsWorldAabbVisible(const FrustumPlane planes[6], const AABB& box, float pad) {
+  const float minX = static_cast<float>(box.minxyz.coords[0]);
+  const float minY = static_cast<float>(box.minxyz.coords[1]);
+  const float minZ = static_cast<float>(box.minxyz.coords[2]);
+  const float maxX = static_cast<float>(box.maxxyz.coords[0]);
+  const float maxY = static_cast<float>(box.maxxyz.coords[1]);
+  const float maxZ = static_cast<float>(box.maxxyz.coords[2]);
+  if (minX > maxX || minY > maxY || minZ > maxZ) {
+    return true;
+  }
+  for (int i = 0; i < 6; ++i) {
+    const float px = (planes[i].a >= 0.0f) ? maxX : minX;
+    const float py = (planes[i].b >= 0.0f) ? maxY : minY;
+    const float pz = (planes[i].c >= 0.0f) ? maxZ : minZ;
+    if (planes[i].a * px + planes[i].b * py + planes[i].c * pz + planes[i].d < -pad) {
+      return false;
+    }
+  }
+  return true;
+}
+
 struct OverlayVsUniforms {
   float mvp[16];
 };
@@ -1644,9 +1701,20 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 
   const float aspect = (vh > 0) ? (static_cast<float>(vw) / static_cast<float>(vh)) : 1.777f;
   FOV = buffer.cameraFOV;
+#ifdef GF_ANDROID_LITE
+  const float effectiveFarCap = std::min(buffer.cameraFarCap, 115.0f);
+#else
+  const float effectiveFarCap = buffer.cameraFarCap;
+#endif
   const Matrix4 projMat =
-      CreatePerspectiveMatrix(aspect, buffer.cameraNearCap, buffer.cameraFarCap);
+      CreatePerspectiveMatrix(aspect, buffer.cameraNearCap, effectiveFarCap);
   const Matrix4& viewMat = buffer.cameraMatrix;
+  FrustumPlane frustumPlanes[6];
+  ExtractFrustumPlanes(projMat * viewMat, frustumPlanes);
+#ifndef GF_ANDROID_LITE
+  (void)frustumPlanes;
+  (void)IsWorldAabbVisible;
+#endif
   const Vector3 camPos = viewMat.GetInverse().GetTranslation();
 
   // Compute main directional light from scene lights (or sensible sunlight fallback)
@@ -1738,6 +1806,9 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
     }
   };
 
+#ifdef __EMSCRIPTEN__
+  std::string firstWhiteChunk = "none";
+#endif
   auto drawQueue = [&](const std::deque<VertexBufferQueueEntry>& queue, bool skyboxPass) -> int {
     int drawnChunks = 0;
 #ifdef __EMSCRIPTEN__
@@ -1774,6 +1845,22 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 
       const bool useSkin = !skyboxPass && !entry.skinMatrices.empty() && vbEntry.hasSkinning &&
                            vbEntry.skinVb.id != SG_INVALID_ID;
+#ifdef GF_ANDROID_LITE
+      if (!skyboxPass) {
+        if (useSkin) {
+          AABB playerBox;
+          playerBox.SetMinXYZ(entry.position + Vector3(-1.35f, -1.35f, -0.2f));
+          playerBox.SetMaxXYZ(entry.position + Vector3(1.35f, 1.35f, 2.35f));
+          if (!IsWorldAabbVisible(frustumPlanes, playerBox, 0.5f)) {
+            continue;
+          }
+        } else {
+          if (!IsWorldAabbVisible(frustumPlanes, entry.aabb, 0.6f)) {
+            continue;
+          }
+        }
+      }
+#endif
       sg_pipeline pip = skyboxPass
                             ? sgState->pipSkybox
                             : (useSkin ? sgState->pipSceneSkinnedCull : sgState->pipSceneStaticCull);
@@ -1815,6 +1902,15 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
         if (idxChunk.size <= 0) {
           continue;
         }
+#ifdef GF_ANDROID_LITE
+        if (!skyboxPass && !useSkin && idxChunk.hasLocalAabb &&
+            entry.vertexBufferIndices.size() > 1) {
+          const AABB chunkWorldAabb = (idxChunk.localAabb * entry.rotation) + entry.position;
+          if (!IsWorldAabbVisible(frustumPlanes, chunkWorldAabb, 0.75f)) {
+            continue;
+          }
+        }
+#endif
         int texId = 0;
         bool isGoalNet = false;
         if (idxChunk.material.diffuseTexture) {
@@ -1856,6 +1952,28 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 
         ++drawnChunks;
         sg_draw(idxChunk.startIndex, idxChunk.size, 1);
+#ifdef __EMSCRIPTEN__
+        if (!s_loggedFirstMatch3D && !skyboxPass && queue.size() >= 10 &&
+            firstWhiteChunk == "none" && drawable_width > 1 && drawable_height > 1) {
+          unsigned char chk[4] = {0, 0, 0, 0};
+          glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                       chk);
+          if (chk[0] >= 250 && chk[1] >= 250 && chk[2] >= 250) {
+            const std::string ident = idxChunk.material.diffuseTexture
+                                          ? idxChunk.material.diffuseTexture->GetIdentString()
+                                          : std::string("<null>");
+            auto tit = sgState->textures.find(texId);
+            const int tw = (tit != sgState->textures.end()) ? tit->second.width : 0;
+            const int th = (tit != sgState->textures.end()) ? tit->second.height : 0;
+            const int tm = (tit != sgState->textures.end() && tit->second.hasMipData) ? 1 : 0;
+            firstWhiteChunk = ident + "(id=" + std::to_string(texId) + "," + std::to_string(tw) +
+                              "x" + std::to_string(th) + ",mip=" + std::to_string(tm) +
+                              ",skin=" + std::to_string(useSkin ? 1 : 0) +
+                              ",si=" + std::to_string(fsU.materialParams[1]) +
+                              ",sp=" + std::to_string(fsU.groundAmbientAndSpec[3]) + ")";
+          }
+        }
+#endif
       }
     }
     return drawnChunks;
@@ -1869,6 +1987,15 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
     drawnChunksTotal += drawQueue(buffer.visibleGeometry, false);
   }
   (void)drawnChunksTotal;
+
+#ifdef __EMSCRIPTEN__
+  unsigned char pxAfterGeom[4] = {0, 0, 0, 0};
+  if (!s_loggedFirstMatch3D && buffer.visibleGeometry.size() >= 10 && drawable_width > 1 &&
+      drawable_height > 1) {
+    glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                 pxAfterGeom);
+  }
+#endif
 
   RenderInstancedCrowd(
       projMat, viewMat,
@@ -1943,6 +2070,12 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
             " pxClear=(" + std::to_string(pxAfterClear[0]) + "," +
             std::to_string(pxAfterClear[1]) + "," + std::to_string(pxAfterClear[2]) + "," +
             std::to_string(pxAfterClear[3]) + ")" +
+            " pxGeom=(" + std::to_string(pxAfterGeom[0]) + "," +
+            std::to_string(pxAfterGeom[1]) + "," + std::to_string(pxAfterGeom[2]) + "," +
+            std::to_string(pxAfterGeom[3]) + ")" +
+            " lightCol=(" + std::to_string(lightColor.coords[0]) + "," +
+            std::to_string(lightColor.coords[1]) + "," + std::to_string(lightColor.coords[2]) + ")" +
+            " whiteBy=" + firstWhiteChunk +
             " pxCenter=(" + std::to_string(px[0]) + "," + std::to_string(px[1]) + "," +
             std::to_string(px[2]) + "," + std::to_string(px[3]) + ")" +
             " px200=(" + std::to_string(px200[0]) + "," + std::to_string(px200[1]) + "," +
