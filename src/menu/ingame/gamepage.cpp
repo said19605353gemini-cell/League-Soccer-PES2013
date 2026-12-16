@@ -283,16 +283,22 @@ void GamePage::Process() {
             }
           } else {
             Player* dp = match->GetDesignatedPossessionPlayer();
+            Player* retainer = match->GetBallRetainer();
             const bool localHas =
-                localTeam->HasPossession() || (dp && dp->GetTeamID() == localTeamId);
+                localTeam->HasPossession() || (retainer && retainer->GetTeamID() == localTeamId);
             const bool oppHas =
-                oppTeam && (oppTeam->HasPossession() || (dp && dp->GetTeamID() == (1 - localTeamId)));
-            if (localHas && !oppHas) {
+                oppTeam &&
+                (oppTeam->HasPossession() || (retainer && retainer->GetTeamID() == (1 - localTeamId)));
+            const int localTtb = localTeam->GetTimeNeededToGetToBall_ms();
+            const int oppTtb = oppTeam ? oppTeam->GetTimeNeededToGetToBall_ms() : 100000;
+            const bool clearlyHeadingToLocal =
+                !oppHas && (localTtb + 120 < oppTtb || (dp && dp->GetTeamID() == localTeamId));
+            if (localHas || clearlyHeadingToLocal) {
               desiredCtx = TouchGameplayContext::Attack;
-              looseBallSwitchCooldownUntil_ms = now_ms + 240;
-            } else if (oppHas && !localHas) {
+              looseBallSwitchCooldownUntil_ms = now_ms + 180;
+            } else if (oppHas) {
               desiredCtx = TouchGameplayContext::Defense;
-              looseBallSwitchCooldownUntil_ms = now_ms + 240;
+              looseBallSwitchCooldownUntil_ms = now_ms + 180;
             } else if (now_ms >= looseBallSwitchCooldownUntil_ms) {
               const int bestTeam = match->GetBestPossessionTeamID();
               if (bestTeam >= 0) {

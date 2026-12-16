@@ -1299,11 +1299,11 @@ bool UserEventManager::GetTouchButton(int buttonFunction) const {
   switch (buttonFunction) {
     case 6:   // e_ButtonFunction_ShortPass (PAS)
       return slotDown(0) && touchBtnSwipe[0] != TouchSwipeDir::Up;
-    case 5:   // e_ButtonFunction_HighPass (Lob Pass / Lob Through)
-      return (slotDown(0) && touchBtnSwipe[0] == TouchSwipeDir::Up) ||
-             (slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up);
-    case 4:   // e_ButtonFunction_LongPass (ARA)
-      return slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up;
+    case 5:   // e_ButtonFunction_HighPass (ORTA / Cross on tap, or PAS swipe UP)
+      return (slotDown(1) && touchBtnSwipe[1] != TouchSwipeDir::Up) ||
+             (slotDown(0) && touchBtnSwipe[0] == TouchSwipeDir::Up);
+    case 4:   // e_ButtonFunction_LongPass (ARA PAS on ORTA swipe UP)
+      return slotDown(1) && touchBtnSwipe[1] == TouchSwipeDir::Up;
     case 7:   // e_ButtonFunction_Shot (SUT)
       return slotDown(2);
     case 12:  // e_ButtonFunction_Switch (Chip Shot modifier when SUT swiped UP)

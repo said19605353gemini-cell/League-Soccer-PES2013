@@ -3011,9 +3011,11 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     int targetW = landW;
     int targetH = landH;
 #ifdef GF_ANDROID_LITE
-    constexpr int kDefaultCapH = 720;
-    constexpr int kThresholdH = 760;
-    constexpr int kMinUserH = 360;
+    // Default to native fullscreen on Android Lite so there are no black borders
+    // and projected 2D overhead names align 1:1 with 3D players.
+    constexpr int kDefaultCapH = 4096;
+    constexpr int kThresholdH = 4096;
+    constexpr int kMinUserH = 270;
 #else
     constexpr int kDefaultCapH = 720;
     constexpr int kThresholdH = 760;

@@ -683,18 +683,25 @@ void Team::UpdateSwitch() {
     }
   }
 
-  // autoswitch on proximity
-
-  /* recently disabled
-    if (match->IsInPlay() && humanGamers.size() > 0) {
-      if (!IsHumanControlled(designatedTeamPossessionPlayer->GetID()) &&
-          designatedTeamPossessionPlayer->GetTimeNeededToGetToBall_ms() < 2000 && // proximity
-          designatedTeamPossessionPlayer->GetTimeNeededToGetToBall_ms() <=
-    this->GetTimeNeededToGetToBall_ms() && // sometimes, the designated team possession player is
-    not the player quickest to ball. don't autoswitch then GetTeamPossessionAmount() > 1.3f)
-    SelectPlayer(designatedTeamPossessionPlayer);
+  // Smart auto-switch to teammate closest to the ball's predicted position when defending
+  // or chasing a loose ball that moved decisively away from the currently controlled player.
+  if (match->IsInPlay() && !match->IsInSetPiece() && humanGamers.size() == 1 && !HasPossession()) {
+    const Vector3 predictedBall2D = match->GetBall()->Predict(220).Get2D();
+    Player* closest = AI_GetClosestPlayer(this, predictedBall2D, true);
+    if (closest && closest->IsActive() && closest != GetGoalie() &&
+        !IsHumanControlled(closest->GetID())) {
+      const int curId = humanGamers.at(0)->GetSelectedPlayerID();
+      Player* curPlayer = (curId >= 0) ? GetPlayer(curId) : nullptr;
+      const float closestDist = (closest->GetPosition().Get2D() - predictedBall2D).GetLength();
+      const float curDist =
+          (curPlayer && curPlayer->IsActive())
+              ? (curPlayer->GetPosition().Get2D() - predictedBall2D).GetLength()
+              : 1000.0f;
+      if (!curPlayer || !curPlayer->IsActive() || closestDist + 3.5f < curDist) {
+        SelectPlayer(closest);
+      }
     }
-  */
+  }
 
   // if (GetID() == 0) printf("teamposs %f\n", GetTeamPossessionAmount());
 

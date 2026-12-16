@@ -2950,10 +2950,11 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   };
 #if defined(__ANDROID__)
 #ifdef GF_ANDROID_LITE
-  const ScalePreset scales[4] = {
-      {0.85f, "graphics_scale_native", 85},
-      {0.70f, "graphics_scale_balanced", 70},
-      {0.55f, "graphics_scale_performance", 55},
+  const ScalePreset scales[5] = {
+      {1.00f, "graphics_scale_native", 100},
+      {0.85f, "graphics_scale_balanced", 85},
+      {0.70f, "graphics_scale_performance", 70},
+      {0.55f, "graphics_scale_battery", 55},
       {0.45f, "graphics_scale_battery", 45},
   };
 #else

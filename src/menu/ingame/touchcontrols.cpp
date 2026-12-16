@@ -279,7 +279,7 @@ void Gui2TouchControls::UpdateVisuals(bool isAcademyMode) {
         "media/ui/touch/icon_sprint.png",
     };
   } else {
-    labels = {TR("touch_pass"), TR("touch_through"), TR("touch_shoot"), TR("touch_sprint_skill")};
+    labels = {TR("touch_pass"), TR("btn_highpass"), TR("touch_shoot"), TR("touch_sprint_skill")};
     icons = {
         "media/ui/touch/icon_pass.png",
         "media/ui/touch/icon_through.png",
