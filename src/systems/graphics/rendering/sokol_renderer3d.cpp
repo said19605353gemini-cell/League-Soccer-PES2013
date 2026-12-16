@@ -1611,7 +1611,20 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       static_cast<float>(atmo.skyColor.coords[2]),
       1.0f,
   };
+#ifdef __EMSCRIPTEN__
+  static bool s_loggedFirstMatch3D = false;
+  const bool wasPassOpenBefore3D = framePassOpen;
+  const size_t deferredViewCount = deferredViews_.size();
+#endif
   EnsureFramePassOpen(clearColor);
+#ifdef __EMSCRIPTEN__
+  unsigned char pxAfterClear[4] = {0, 0, 0, 0};
+  if (!s_loggedFirstMatch3D && buffer.visibleGeometry.size() >= 10 && drawable_width > 1 &&
+      drawable_height > 1) {
+    glReadPixels(drawable_width / 2, drawable_height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                 pxAfterClear);
+  }
+#endif
   int vx = 0;
   int vy = 0;
   int vw = drawable_width;
@@ -1862,7 +1875,6 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
       static_cast<float>(EnvironmentManager::GetInstance().GetTime_ms() % 1000000) * 0.001f);
 
 #ifdef __EMSCRIPTEN__
-  static bool s_loggedFirstMatch3D = false;
   if (!s_loggedFirstMatch3D && buffer.visibleGeometry.size() >= 10 && drawable_width > 1 &&
       drawable_height > 1) {
     s_loggedFirstMatch3D = true;
@@ -1926,6 +1938,11 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
             " exp=" + std::to_string(fsU.materialParams[2]) +
             " clear=(" + std::to_string(clearColor[0]) + "," + std::to_string(clearColor[1]) +
             "," + std::to_string(clearColor[2]) + ")" +
+            " wasOpen=" + std::to_string(wasPassOpenBefore3D ? 1 : 0) +
+            " views=" + std::to_string(deferredViewCount) +
+            " pxClear=(" + std::to_string(pxAfterClear[0]) + "," +
+            std::to_string(pxAfterClear[1]) + "," + std::to_string(pxAfterClear[2]) + "," +
+            std::to_string(pxAfterClear[3]) + ")" +
             " pxCenter=(" + std::to_string(px[0]) + "," + std::to_string(px[1]) + "," +
             std::to_string(px[2]) + "," + std::to_string(px[3]) + ")" +
             " px200=(" + std::to_string(px200[0]) + "," + std::to_string(px200[1]) + "," +
@@ -2619,9 +2636,8 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
