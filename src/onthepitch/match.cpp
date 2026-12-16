@@ -245,7 +245,11 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
 
   std::list<boost::intrusive_ptr<Geometry>>::iterator iter = stadiumGeoms.begin();
   while (iter != stadiumGeoms.end()) {
+#ifdef GF_ANDROID_LITE
+    boost::intrusive_ptr<Node> tmpNode = SplitGeometry(GetScene3D(), *iter, 14.0f, true);
+#else
     boost::intrusive_ptr<Node> tmpNode = SplitGeometry(GetScene3D(), *iter, 24);
+#endif
     tmpNode->SetLocalMode(e_LocalMode_Absolute);
     stadiumNode->AddNode(tmpNode);
 

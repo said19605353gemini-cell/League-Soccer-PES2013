@@ -1,6 +1,10 @@
 #include "splitgeometry.hpp"
 
 #include <atomic>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <utility>
 
 #include "base/geometry/trianglemeshutils.hpp"
 #include "base/utils.hpp"
@@ -62,7 +66,8 @@ boost::intrusive_ptr<Resource<GeometryData>> GetGridGeom(const std::string& name
 }
 
 boost::intrusive_ptr<Node> SplitGeometry(std::shared_ptr<Scene3D> scene3D,
-                                         boost::intrusive_ptr<Geometry> source, float gridSize) {
+                                         boost::intrusive_ptr<Geometry> source, float gridSize,
+                                         bool splitTriangles) {
   static std::atomic<uint64_t> sSplitGeomGeneration{0};
   const uint64_t splitGen = ++sSplitGeomGeneration;
 
@@ -76,20 +81,81 @@ boost::intrusive_ptr<Node> SplitGeometry(std::shared_ptr<Scene3D> scene3D,
   geomData->resourceMutex.lock();  // lock all the time, else triangle meshes might get altered
 
   std::vector<MaterializedTriangleMesh> tmeshes = geomData->GetResource()->GetTriangleMeshes();
+  const int elemCount = GetTriangleMeshElementCount();
 
   // printf("%i subgeoms found\n", tmeshes.size());
   for (int i = 0; i < (signed int)tmeshes.size(); i++) {
+    const auto& tm = tmeshes.at(i);
+    if (splitTriangles && tm.vertices && tm.verticesDataSize > 0 && gridSize > 0.1f) {
+      const int planeFloats = tm.verticesDataSize / elemCount;
+      const int vertCount = planeFloats / 3;
+      const int triCount =
+          tm.indices.empty() ? (vertCount / 3) : (static_cast<int>(tm.indices.size()) / 3);
+      std::map<std::pair<int, int>, std::vector<int>> buckets;
+      for (int t = 0; t < triCount; ++t) {
+        const int i0 = tm.indices.empty() ? (t * 3 + 0) : static_cast<int>(tm.indices[t * 3 + 0]);
+        const int i1 = tm.indices.empty() ? (t * 3 + 1) : static_cast<int>(tm.indices[t * 3 + 1]);
+        const int i2 = tm.indices.empty() ? (t * 3 + 2) : static_cast<int>(tm.indices[t * 3 + 2]);
+        if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= vertCount || i1 >= vertCount || i2 >= vertCount) {
+          continue;
+        }
+        const float cx = (tm.vertices[i0 * 3 + 0] + tm.vertices[i1 * 3 + 0] + tm.vertices[i2 * 3 + 0]) /
+                         3.0f;
+        const float cy = (tm.vertices[i0 * 3 + 1] + tm.vertices[i1 * 3 + 1] + tm.vertices[i2 * 3 + 1]) /
+                         3.0f;
+        const int gx = static_cast<int>(std::lround(cx / gridSize));
+        const int gy = static_cast<int>(std::lround(cy / gridSize));
+        auto& b = buckets[{gx, gy}];
+        b.push_back(i0);
+        b.push_back(i1);
+        b.push_back(i2);
+      }
+      std::vector<unsigned int> emptyIndices;
+      for (const auto& kv : buckets) {
+        const auto& vertsIdx = kv.second;
+        const int bVertCount = static_cast<int>(vertsIdx.size());
+        if (bVertCount <= 0) {
+          continue;
+        }
+        const int bPlaneFloats = bVertCount * 3;
+        const int bTotalFloats = bPlaneFloats * elemCount;
+        float* bucketVerts = new float[bTotalFloats];
+        for (int e = 0; e < elemCount; ++e) {
+          float* dstPlane = bucketVerts + e * bPlaneFloats;
+          const float* srcPlane = tm.vertices + e * planeFloats;
+          for (int k = 0; k < bVertCount; ++k) {
+            const int vi = vertsIdx[k];
+            dstPlane[k * 3 + 0] = srcPlane[vi * 3 + 0];
+            dstPlane[k * 3 + 1] = srcPlane[vi * 3 + 1];
+            dstPlane[k * 3 + 2] = srcPlane[vi * 3 + 2];
+          }
+        }
+        AABB cellAabb;
+        const float cellX = static_cast<float>(kv.first.first) * gridSize;
+        const float cellY = static_cast<float>(kv.first.second) * gridSize;
+        cellAabb.SetMinXYZ(Vector3(cellX - gridSize * 0.5f, cellY - gridSize * 0.5f, 0.0f));
+        cellAabb.SetMaxXYZ(Vector3(cellX + gridSize * 0.5f, cellY + gridSize * 0.5f, 0.0f));
+        boost::intrusive_ptr<Resource<GeometryData>> subGeomData =
+            GetGridGeom(source->GetName(), scene3D, geomVec, cellAabb, gridSize, splitGen);
+        subGeomData->resourceMutex.lock();
+        subGeomData->GetResource()->AddTriangleMesh(tm.material, bucketVerts, bTotalFloats,
+                                                    emptyIndices);
+        subGeomData->resourceMutex.unlock();
+      }
+      continue;
+    }
+
     std::vector<unsigned int> indices;  // empty == don't use indices
     AABB aabb =
-        GetTriangleMeshAABB(tmeshes.at(i).vertices, tmeshes.at(i).verticesDataSize, indices);
+        GetTriangleMeshAABB(tm.vertices, tm.verticesDataSize, indices);
     boost::intrusive_ptr<Resource<GeometryData>> subGeomData =
         GetGridGeom(source->GetName(), scene3D, geomVec, aabb, gridSize, splitGen);
 
-    float* newTMesh = new float[tmeshes.at(i).verticesDataSize];
-    memcpy(newTMesh, tmeshes.at(i).vertices, tmeshes.at(i).verticesDataSize * sizeof(float));
+    float* newTMesh = new float[tm.verticesDataSize];
+    memcpy(newTMesh, tm.vertices, tm.verticesDataSize * sizeof(float));
     subGeomData->resourceMutex.lock();
-    subGeomData->GetResource()->AddTriangleMesh(tmeshes.at(i).material, newTMesh,
-                                                tmeshes.at(i).verticesDataSize, indices);
+    subGeomData->GetResource()->AddTriangleMesh(tm.material, newTMesh,
+                                                tm.verticesDataSize, indices);
     subGeomData->resourceMutex.unlock();
   }
 

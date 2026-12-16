@@ -260,6 +260,12 @@ void GraphicsGeometry_GeometryInterpreter::OnLoad(boost::intrusive_ptr<Geometry>
     }
 
     vbIndex.material = r3dMaterial;
+    if (triangleMeshes[i].vertices && triangleMeshes[i].verticesDataSize > 0) {
+      vbIndex.localAabb = GetTriangleMeshAABB(triangleMeshes[i].vertices,
+                                              triangleMeshes[i].verticesDataSize,
+                                              triangleMeshes[i].indices);
+      vbIndex.hasLocalAabb = true;
+    }
     caller->vertexBufferIndices.push_back(vbIndex);
   }
 
@@ -415,6 +421,13 @@ void GraphicsGeometry_GeometryInterpreter::OnUpdateGeometry(boost::intrusive_ptr
       }
 
       startIndicesIndex += triangleMeshes[i].indices.size();
+
+      if (triangleMeshes[i].vertices && triangleMeshes[i].verticesDataSize > 0) {
+        vbIndex.localAabb = GetTriangleMeshAABB(triangleMeshes[i].vertices,
+                                                triangleMeshes[i].verticesDataSize,
+                                                triangleMeshes[i].indices);
+        vbIndex.hasLocalAabb = true;
+      }
 
       // printf("st %i VS %i\n", (indices.size() - triangleMeshes[i].indices.size()), startIndex /
       // 3); printf("si %i VS %i\n", triangleMeshes[i].indices.size(), currentSize / 3);

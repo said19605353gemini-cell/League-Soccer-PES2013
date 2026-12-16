@@ -10,7 +10,8 @@ namespace blunted {
 
 boost::intrusive_ptr<Node> SplitGeometry(std::shared_ptr<Scene3D> scene3D,
                                          boost::intrusive_ptr<Geometry> source,
-                                         float gridSize = 1.0);
+                                         float gridSize = 1.0,
+                                         bool splitTriangles = false);
 
 }
 

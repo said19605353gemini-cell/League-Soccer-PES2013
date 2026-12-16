@@ -40,6 +40,8 @@ struct VertexBufferIndex {
   int startIndex;
   int size;
   Renderer3DMaterial material;
+  AABB localAabb;
+  bool hasLocalAabb = false;
 };
 
 struct VertexBufferQueueEntry {

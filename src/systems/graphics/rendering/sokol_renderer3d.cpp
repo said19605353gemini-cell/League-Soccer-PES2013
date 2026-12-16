@@ -209,6 +209,63 @@ bool IsWorldAabbVisible(const FrustumPlane planes[6], const AABB& box, float pad
   return true;
 }
 
+struct FrustumPlane {
+  float a = 0.0f;
+  float b = 0.0f;
+  float c = 0.0f;
+  float d = 0.0f;
+};
+
+void ExtractFrustumPlanes(const Matrix4& vp, FrustumPlane out[6]) {
+  auto makePlane = [](float a, float b, float c, float d) -> FrustumPlane {
+    const float len = std::sqrt(a * a + b * b + c * c);
+    if (len > 1e-6f) {
+      return {a / len, b / len, c / len, d / len};
+    }
+    return {0.0f, 0.0f, 0.0f, 1.0f};
+  };
+  const real* m = vp.elements;
+  // Left: row3 + row0
+  out[0] = makePlane(static_cast<float>(m[12] + m[0]), static_cast<float>(m[13] + m[1]),
+                     static_cast<float>(m[14] + m[2]), static_cast<float>(m[15] + m[3]));
+  // Right: row3 - row0
+  out[1] = makePlane(static_cast<float>(m[12] - m[0]), static_cast<float>(m[13] - m[1]),
+                     static_cast<float>(m[14] - m[2]), static_cast<float>(m[15] - m[3]));
+  // Bottom: row3 + row1
+  out[2] = makePlane(static_cast<float>(m[12] + m[4]), static_cast<float>(m[13] + m[5]),
+                     static_cast<float>(m[14] + m[6]), static_cast<float>(m[15] + m[7]));
+  // Top: row3 - row1
+  out[3] = makePlane(static_cast<float>(m[12] - m[4]), static_cast<float>(m[13] - m[5]),
+                     static_cast<float>(m[14] - m[6]), static_cast<float>(m[15] - m[7]));
+  // Near: row3 + row2
+  out[4] = makePlane(static_cast<float>(m[12] + m[8]), static_cast<float>(m[13] + m[9]),
+                     static_cast<float>(m[14] + m[10]), static_cast<float>(m[15] + m[11]));
+  // Far: row3 - row2
+  out[5] = makePlane(static_cast<float>(m[12] - m[8]), static_cast<float>(m[13] - m[9]),
+                     static_cast<float>(m[14] - m[10]), static_cast<float>(m[15] - m[11]));
+}
+
+[[maybe_unused]] bool IsWorldAabbVisible(const FrustumPlane planes[6], const AABB& box, float pad) {
+  const float minX = static_cast<float>(box.minxyz.coords[0]);
+  const float minY = static_cast<float>(box.minxyz.coords[1]);
+  const float minZ = static_cast<float>(box.minxyz.coords[2]);
+  const float maxX = static_cast<float>(box.maxxyz.coords[0]);
+  const float maxY = static_cast<float>(box.maxxyz.coords[1]);
+  const float maxZ = static_cast<float>(box.maxxyz.coords[2]);
+  if (minX > maxX || minY > maxY || minZ > maxZ) {
+    return true;
+  }
+  for (int i = 0; i < 6; ++i) {
+    const float px = (planes[i].a >= 0.0f) ? maxX : minX;
+    const float py = (planes[i].b >= 0.0f) ? maxY : minY;
+    const float pz = (planes[i].c >= 0.0f) ? maxZ : minZ;
+    if (planes[i].a * px + planes[i].b * py + planes[i].c * pz + planes[i].d < -pad) {
+      return false;
+    }
+  }
+  return true;
+}
+
 struct OverlayVsUniforms {
   float mvp[16];
 };
@@ -1715,6 +1772,11 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
   (void)frustumPlanes;
   (void)IsWorldAabbVisible;
 #endif
+  FrustumPlane frustumPlanes[6];
+  ExtractFrustumPlanes(projMat * viewMat, frustumPlanes);
+#ifndef GF_ANDROID_LITE
+  (void)frustumPlanes;
+#endif
   const Vector3 camPos = viewMat.GetInverse().GetTranslation();
 
   // Compute main directional light from scene lights (or sensible sunlight fallback)
@@ -2070,6 +2132,11 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
             " pxClear=(" + std::to_string(pxAfterClear[0]) + "," +
             std::to_string(pxAfterClear[1]) + "," + std::to_string(pxAfterClear[2]) + "," +
             std::to_string(pxAfterClear[3]) + ")" +
+            " pxGeom=(" + std::to_string(pxAfterGeom[0]) + "," +
+            std::to_string(pxAfterGeom[1]) + "," + std::to_string(pxAfterGeom[2]) + "," +
+            std::to_string(pxAfterGeom[3]) + ")" +
+            " lightCol=(" + std::to_string(lightColor.coords[0]) + "," +
+            std::to_string(lightColor.coords[1]) + "," + std::to_string(lightColor.coords[2]) + ")" +
             " pxGeom=(" + std::to_string(pxAfterGeom[0]) + "," +
             std::to_string(pxAfterGeom[1]) + "," + std::to_string(pxAfterGeom[2]) + "," +
             std::to_string(pxAfterGeom[3]) + ")" +

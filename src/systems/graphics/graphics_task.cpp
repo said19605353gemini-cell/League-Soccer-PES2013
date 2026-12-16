@@ -1,5 +1,8 @@
 #include "graphics_task.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include "base/log.hpp"
 #include "base/utils.hpp"
 #include "graphics_system.hpp"
@@ -224,6 +227,26 @@ bool GraphicsTaskCommand_EnqueueView::Execute(void* caller) {
     Quaternion cameraRot = camera->GetDerivedRotation();
     float nearCap, farCap;
     camera->GetCapping(nearCap, farCap);
+#ifdef GF_ANDROID_LITE
+    farCap = std::min(farCap, 115.0f);
+    const float fovRad = std::clamp(camera->GetFOV(), 15.0f, 120.0f) * (pi / 180.0f);
+    const float halfV = std::tan(fovRad * 0.5f) * 1.12f;
+    const float halfH = halfV * 2.35f;
+    vector_Planes bounding;
+    bounding.reserve(6);
+    bounding.emplace_back(cameraPos + cameraRot * Vector3(0, 0, -nearCap),
+                          (cameraRot * Vector3(0, 0, -1)).GetNormalized());
+    bounding.emplace_back(cameraPos + cameraRot * Vector3(0, 0, -farCap),
+                          (cameraRot * Vector3(0, 0, 1)).GetNormalized());
+    bounding.emplace_back(cameraPos,
+                          (cameraRot * Vector3(-1.0f, 0.0f, -halfH)).GetNormalized());
+    bounding.emplace_back(cameraPos,
+                          (cameraRot * Vector3(1.0f, 0.0f, -halfH)).GetNormalized());
+    bounding.emplace_back(cameraPos,
+                          (cameraRot * Vector3(0.0f, -1.0f, -halfV)).GetNormalized());
+    bounding.emplace_back(cameraPos,
+                          (cameraRot * Vector3(0.0f, 1.0f, -halfV)).GetNormalized());
+#else
     // todo
     float fov = camera->GetFOV() * 2.0f;
     float wideScreenMultiplier = 2.5f;
@@ -246,6 +269,7 @@ bool GraphicsTaskCommand_EnqueueView::Execute(void* caller) {
     plane.Set(cameraPos + cameraRot * Vector3(0, 0, -farCap),
               cameraRot * Vector3(0, 0, 1).GetNormalized());
     bounding.push_back(plane);
+#endif
 
     //(cameraRot * Vector3(0, 1, 0).GetNormalized()).Print();
 
