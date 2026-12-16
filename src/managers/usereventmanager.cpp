@@ -257,6 +257,18 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       keyPressedMutex.unlock();
       break;
     }
+    case SDL_EVENT_MOUSE_MOTION:
+      if (event.motion.which == SDL_TOUCH_MOUSEID)
+        break;
+      {
+        std::lock_guard<std::mutex> lock(touchMutex);
+        const float w = static_cast<float>(std::max(1, windowMetricsW));
+        const float h = static_cast<float>(std::max(1, windowMetricsH));
+        lastMouseNormX = std::clamp(event.motion.x / w, 0.0f, 1.0f);
+        lastMouseNormY = std::clamp(event.motion.y / h, 0.0f, 1.0f);
+        hasLastMouseNorm = true;
+      }
+      break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
       if (event.button.which == SDL_TOUCH_MOUSEID)
         break;
@@ -264,6 +276,21 @@ void UserEventManager::InputSDLEvent(const SDL_Event& event) {
       if (event.button.button >= 0 && event.button.button < 32)
         mousePressed[event.button.button] = true;
       mousePressedMutex.unlock();
+      if (event.button.button == SDL_BUTTON_LEFT) {
+        std::lock_guard<std::mutex> lock(touchMutex);
+        const float w = static_cast<float>(std::max(1, windowMetricsW));
+        const float h = static_cast<float>(std::max(1, windowMetricsH));
+        const float nx = std::clamp(event.button.x / w, 0.0f, 1.0f);
+        const float ny = std::clamp(event.button.y / h, 0.0f, 1.0f);
+        lastMouseNormX = nx;
+        lastMouseNormY = ny;
+        hasLastMouseNorm = true;
+        if (pendingMenuMouseClicks.size() >= 8) {
+          pendingMenuMouseClicks.pop_front();
+        }
+        pendingMenuMouseClicks.push_back(
+            PendingMenuTap{nx, ny, SDL_GetTicks(), ++nextMenuMouseClickSeq});
+      }
       break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
       if (event.button.which == SDL_TOUCH_MOUSEID)
@@ -531,6 +558,7 @@ void UserEventManager::ReleaseAllInputs() {
     setPieceSwipeTrail.clear();
     pendingSetPieceKick = TouchSetPieceKick{};
     pendingMenuTaps.clear();
+    pendingMenuMouseClicks.clear();
   }
 }
 
@@ -707,6 +735,7 @@ void UserEventManager::SetTouchGameplayActive(bool active) {
     setPieceSwipeTrail.clear();
     pendingSetPieceKick = TouchSetPieceKick{};
     pendingMenuTaps.clear();
+    pendingMenuMouseClicks.clear();
   }
 }
 
@@ -919,6 +948,65 @@ void UserEventManager::ClearPendingMenuTouchTap(uint64_t maxSeq) {
   while (!pendingMenuTaps.empty() && pendingMenuTaps.front().seq <= maxSeq) {
     pendingMenuTaps.pop_front();
   }
+}
+
+bool UserEventManager::PeekMenuMouseClick(float& outNormX, float& outNormY,
+                                            uint64_t* outSeq) const {
+  const uint64_t nowMs = SDL_GetTicks();
+  std::lock_guard<std::mutex> lock(touchMutex);
+  while (!pendingMenuMouseClicks.empty() &&
+         (nowMs - pendingMenuMouseClicks.front().ticksMs) > 400) {
+    pendingMenuMouseClicks.pop_front();
+  }
+  if (pendingMenuMouseClicks.empty())
+    return false;
+  outNormX = pendingMenuMouseClicks.front().x;
+  outNormY = pendingMenuMouseClicks.front().y;
+  if (outSeq != nullptr) {
+    *outSeq = pendingMenuMouseClicks.front().seq;
+  }
+  return true;
+}
+
+bool UserEventManager::ConsumeMenuMouseClick(float& outNormX, float& outNormY) {
+  const uint64_t nowMs = SDL_GetTicks();
+  std::lock_guard<std::mutex> lock(touchMutex);
+  while (!pendingMenuMouseClicks.empty() &&
+         (nowMs - pendingMenuMouseClicks.front().ticksMs) > 400) {
+    pendingMenuMouseClicks.pop_front();
+  }
+  if (pendingMenuMouseClicks.empty())
+    return false;
+  outNormX = pendingMenuMouseClicks.front().x;
+  outNormY = pendingMenuMouseClicks.front().y;
+  pendingMenuMouseClicks.pop_front();
+  return true;
+}
+
+void UserEventManager::ClearPendingMenuMouseClick(uint64_t maxSeq) {
+  const uint64_t nowMs = SDL_GetTicks();
+  std::lock_guard<std::mutex> lock(touchMutex);
+  while (!pendingMenuMouseClicks.empty() &&
+         (nowMs - pendingMenuMouseClicks.front().ticksMs) > 400) {
+    pendingMenuMouseClicks.pop_front();
+  }
+  while (!pendingMenuMouseClicks.empty() && pendingMenuMouseClicks.front().seq <= maxSeq) {
+    pendingMenuMouseClicks.pop_front();
+  }
+}
+
+bool UserEventManager::GetMouseWindowPosNormalized(float& outNormX, float& outNormY,
+                                                   bool& outLeftDown) const {
+  outLeftDown = GetMouseButtonState(SDL_BUTTON_LEFT);
+  {
+    std::lock_guard<std::mutex> lock(touchMutex);
+    if (hasLastMouseNorm) {
+      outNormX = lastMouseNormX;
+      outNormY = lastMouseNormY;
+      return true;
+    }
+  }
+  return false;
 }
 
 void UserEventManager::UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW,

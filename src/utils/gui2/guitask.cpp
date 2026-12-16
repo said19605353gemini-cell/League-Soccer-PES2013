@@ -17,6 +17,7 @@
 #include "managers/environmentmanager.hpp"
 #include "managers/usereventmanager.hpp"
 #include "widgets/button.hpp"
+#include "widgets/capturekey.hpp"
 #include "widgets/editline.hpp"
 #include "widgets/slider.hpp"
 
@@ -96,10 +97,17 @@ void Gui2Task::ProcessPhase() {
   uint64_t tapSeqBeforeFrame = 0;
   float dummyTapX = 0.0f, dummyTapY = 0.0f;
   UserEventManager::GetInstance().PeekMenuTouchTap(dummyTapX, dummyTapY, &tapSeqBeforeFrame);
+  uint64_t mouseSeqBeforeFrame = 0;
+  float dummyMouseX = 0.0f, dummyMouseY = 0.0f;
+  UserEventManager::GetInstance().PeekMenuMouseClick(dummyMouseX, dummyMouseY,
+                                                     &mouseSeqBeforeFrame);
   ProcessEvents();
   windowManager->Process();
   if (tapSeqBeforeFrame != 0) {
     UserEventManager::GetInstance().ClearPendingMenuTouchTap(tapSeqBeforeFrame);
+  }
+  if (mouseSeqBeforeFrame != 0) {
+    UserEventManager::GetInstance().ClearPendingMenuMouseClick(mouseSeqBeforeFrame);
   }
 }
 
@@ -255,9 +263,11 @@ void Gui2Task::ProcessEvents() {
   delete event;
 
   // Direct touch tap routing for standard Gui2 widgets (Buttons, Sliders, EditLines, IntroPage)
+  bool handledPointerThisFrame = false;
   float tapNormX = 0.0f;
   float tapNormY = 0.0f;
   if (UserEventManager::GetInstance().PeekMenuTouchTap(tapNormX, tapNormY)) {
+    handledPointerThisFrame = true;
     int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
     windowManager->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
     const int logicalW = 2 * x0 + w0;
@@ -301,6 +311,120 @@ void Gui2Task::ProcessEvents() {
         needsWindowingEvent = true;
       }
     }
+  }
+
+  // Global desktop mouse hover + click routing for all Gui2Button/Gui2Slider/Gui2EditLine widgets.
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IOS)
+  const bool suppressDesktopMouse = UserEventManager::GetInstance().HasSeenTouchInput();
+#else
+  const bool suppressDesktopMouse = false;
+#endif
+  if (!handledPointerThisFrame && !suppressDesktopMouse) {
+    Gui2View* curFocusView = windowManager->GetFocus();
+    const bool captureModalActive = dynamic_cast<Gui2CaptureKey*>(curFocusView) != nullptr ||
+                                    dynamic_cast<Gui2CaptureJoy*>(curFocusView) != nullptr;
+    float clickNormX = 0.0f;
+    float clickNormY = 0.0f;
+    const bool hasQueuedClick =
+        UserEventManager::GetInstance().PeekMenuMouseClick(clickNormX, clickNormY);
+    float normX = clickNormX;
+    float normY = clickNormY;
+    bool leftDown = hasQueuedClick;
+    bool hasPos = hasQueuedClick;
+    if (!hasQueuedClick) {
+      if (UserEventManager::GetInstance().GetMouseWindowPosNormalized(normX, normY, leftDown)) {
+        hasPos = true;
+      } else {
+        float mxPx = 0.0f, myPx = 0.0f;
+        const SDL_MouseButtonFlags btns = SDL_GetMouseState(&mxPx, &myPx);
+        leftDown = (btns & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
+        SDL_Window* win = SDL_GetMouseFocus();
+        if (!win)
+          win = SDL_GetKeyboardFocus();
+        if (!win) {
+          int winCount = 0;
+          SDL_Window** wins = SDL_GetWindows(&winCount);
+          if (wins && winCount > 0)
+            win = wins[0];
+          if (wins)
+            SDL_free(wins);
+        }
+        if (win) {
+          int winW = 0, winH = 0;
+          SDL_GetWindowSize(win, &winW, &winH);
+          if (winW > 0 && winH > 0) {
+            normX = std::clamp(mxPx / static_cast<float>(winW), 0.0f, 1.0f);
+            normY = std::clamp(myPx / static_cast<float>(winH), 0.0f, 1.0f);
+            hasPos = true;
+          }
+        }
+      }
+    }
+
+    const bool leftClicked = hasQueuedClick || (leftDown && !prevMouseLeftDown);
+    if (hasPos && !captureModalActive) {
+      int x0 = 0, y0 = 0, w0 = 1, h0 = 1;
+      windowManager->GetCoordinates(0.0f, 0.0f, 100.0f, 100.0f, x0, y0, w0, h0);
+      const int logicalW = 2 * x0 + w0;
+      const int logicalH = 2 * y0 + h0;
+      if (w0 > 0 && h0 > 0 && logicalW > 0 && logicalH > 0) {
+        const float px =
+            (normX * static_cast<float>(logicalW) - static_cast<float>(x0)) * 100.0f /
+            static_cast<float>(w0);
+        const float py =
+            (normY * static_cast<float>(logicalH) - static_cast<float>(y0)) * 100.0f /
+            static_cast<float>(h0);
+        const bool mouseMoved = (prevMouseX >= 0.0f) &&
+                                (std::fabs(px - prevMouseX) > 0.15f ||
+                                 std::fabs(py - prevMouseY) > 0.15f);
+        prevMouseX = px;
+        prevMouseY = py;
+
+        Gui2View* hitView = nullptr;
+        int hitZ = -1000000;
+        FindInteractiveWidgetAt(windowManager->GetRoot(), px, py, hitView, hitZ);
+        if (hitView != nullptr) {
+          if ((mouseMoved || leftClicked) && !hitView->IsFocussed()) {
+            windowManager->SetFocus(hitView);
+            currentFocus = hitView;
+          }
+          if (leftClicked) {
+            if (hasQueuedClick) {
+              UserEventManager::GetInstance().ConsumeMenuMouseClick(clickNormX, clickNormY);
+            }
+            if (auto* btn = dynamic_cast<Gui2Button*>(hitView)) {
+              UserEventManager::GetInstance().RequestTextInput(false);
+              windowManager->SetFocus(btn);
+              currentFocus = btn;
+              wEvent->SetActivate();
+              needsWindowingEvent = true;
+            } else if (auto* slider = dynamic_cast<Gui2Slider*>(hitView)) {
+              UserEventManager::GetInstance().RequestTextInput(false);
+              windowManager->SetFocus(slider);
+              currentFocus = slider;
+              float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
+              slider->GetDerivedPosition(sx, sy);
+              slider->GetSize(sw, sh);
+              const float norm = std::clamp((px - sx) / std::max(0.01f, sw), 0.0f, 1.0f);
+              slider->SetValueFromPointer(norm);
+            } else if (auto* edit = dynamic_cast<Gui2EditLine*>(hitView)) {
+              windowManager->SetFocus(edit);
+              currentFocus = edit;
+              UserEventManager::GetInstance().RequestTextInput(true);
+            }
+          } else if (leftDown && prevMouseLeftDown) {
+            if (auto* slider = dynamic_cast<Gui2Slider*>(hitView)) {
+              float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
+              slider->GetDerivedPosition(sx, sy);
+              slider->GetSize(sw, sh);
+              const float norm = std::clamp((px - sx) / std::max(0.01f, sw), 0.0f, 1.0f);
+              slider->SetValueFromPointer(norm);
+            }
+          }
+        }
+      }
+    }
+    prevMouseLeftDown = leftDown;
   }
 
   // joystick events

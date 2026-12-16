@@ -29,6 +29,7 @@ public:
 
   void GetCoordinates(float x_percent, float y_percent, float width_percent, float height_percent,
                       int& x, int& y, int& width, int& height) const;
+  void RefreshContextMetrics() const;
   int GetWidthPixels(float percentage);
   int GetHeightPixels(float percentage);
   float GetWidthPercent(int pixels);
@@ -91,8 +92,10 @@ protected:
   std::shared_ptr<Scene2D> scene2D;
   float aspectRatio;
   float margin;
-  float effectiveW;
-  float effectiveH;
+  mutable float effectiveW = 1.0f;
+  mutable float effectiveH = 1.0f;
+  mutable int cachedContextW = 0;
+  mutable int cachedContextH = 0;
 
   boost::intrusive_ptr<Image2D> blackoutBackground;
 

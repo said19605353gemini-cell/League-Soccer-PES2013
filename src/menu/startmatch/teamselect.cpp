@@ -857,10 +857,12 @@ void TeamSelectPage::RenderCanvas() {
       }
     }
 
-    // Bottom legend: (A) Onayla   (B) Geri   (X) Rastgele (matching screenshots)
+    // Bottom legend: (A) Onayla   (B) Geri   (X) Rastgele — framed as clickable buttons
     const int legY = static_cast<int>(H * 0.955f);
     const int legR = std::max(8, static_cast<int>(H * 0.015f));
     const int legTxtH = std::max(12, static_cast<int>(H * 0.026f));
+    const float legXFracs[3] = {0.125f, 0.240f, 0.340f};
+    const float legWFracs[3] = {0.105f, 0.090f, 0.115f};
     struct LegendEntry {
       const char* btn;
       const char* text;
@@ -870,9 +872,13 @@ void TeamSelectPage::RenderCanvas() {
     const LegendEntry legend[3] = {
         {"A", "Onayla", {62, 198, 72, 255}, static_cast<int>(W * 0.140f)},
         {"B", "Geri", {228, 58, 58, 255}, static_cast<int>(W * 0.255f)},
-        {"X", "Rastgele", {46, 146, 245, 255}, static_cast<int>(W * 0.345f)},
+        {"X", "Rastgele", {46, 146, 245, 255}, static_cast<int>(W * 0.355f)},
     };
     for (int i = 0; i < 3; ++i) {
+      const SDL_Rect pillRect{static_cast<int>(W * legXFracs[i]), static_cast<int>(H * 0.928f),
+                              static_cast<int>(W * legWFracs[i]), static_cast<int>(H * 0.058f)};
+      pes13::DrawBevelPill(dst, pillRect, {22, 42, 74, 215}, {10, 20, 40, 230},
+                           SDL_Color{legend[i].col.r, legend[i].col.g, legend[i].col.b, 200}, 1);
       pes13::DrawCircleFilled(dst, legend[i].xPx, legY, legR, legend[i].col);
       pes13::DrawTextUTF8(dst, font, legend[i].btn, legend[i].xPx, legY - legR + 1, legR * 2 - 3,
                           {255, 255, 255, 255}, legR * 2, true, true);
@@ -1064,15 +1070,15 @@ void TeamSelectPage::Process() {
 
     // Bottom legend buttons clickable with mouse: Onayla / Geri / Rastgele
     const int targetSide = onlineFlow ? myOnlineSide : (dualLocalMode ? 0 : singleSideFocus);
-    if (pes13::HitRect(mouse, 12.5f, 93.0f, 9.5f, 5.5f)) {
+    if (pes13::HitRect(mouse, 12.5f, 92.8f, 10.5f, 5.8f)) {
       ConfirmSide(targetSide);
       return;
     }
-    if (pes13::HitRect(mouse, 24.0f, 93.0f, 8.5f, 5.5f)) {
+    if (pes13::HitRect(mouse, 24.0f, 92.8f, 9.0f, 5.8f)) {
       StepBackForSide(targetSide);
       return;
     }
-    if (pes13::HitRect(mouse, 33.0f, 93.0f, 11.0f, 5.5f)) {
+    if (pes13::HitRect(mouse, 34.0f, 92.8f, 11.5f, 5.8f)) {
       RandomizeSide(targetSide);
       return;
     }

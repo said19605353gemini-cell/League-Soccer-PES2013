@@ -1,5 +1,7 @@
 #include "windowmanager.hpp"
 
+#include <algorithm>
+
 #include "managers/resourcemanagerpool.hpp"
 #include "scene/objectfactory.hpp"
 #include "widgets/root.hpp"
@@ -120,9 +122,32 @@ void Gui2WindowManager::Process() {
   root->Process();
 }
 
+void Gui2WindowManager::RefreshContextMetrics() const {
+  int contextW = 0, contextH = 0, bpp = 0;
+  scene2D->GetContextSize(contextW, contextH, bpp);
+  if (contextW == cachedContextW && contextH == cachedContextH && contextW > 0 && contextH > 0) {
+    return;
+  }
+  cachedContextW = contextW;
+  cachedContextH = contextH;
+  const int usableW = std::max(1, contextW - static_cast<int>(margin * 2.0f));
+  const int usableH = std::max(1, contextH - static_cast<int>(margin * 2.0f));
+  const float contextAspectRatio = static_cast<float>(usableW) / static_cast<float>(usableH);
+  if (contextAspectRatio > aspectRatio) {
+    effectiveW = static_cast<float>(usableH) * aspectRatio;
+    effectiveH = static_cast<float>(usableH);
+  } else {
+    effectiveW = static_cast<float>(usableW);
+    effectiveH = static_cast<float>(usableW) / aspectRatio;
+  }
+  effectiveW = std::clamp(effectiveW, 1.0f, static_cast<float>(usableW));
+  effectiveH = std::clamp(effectiveH, 1.0f, static_cast<float>(usableH));
+}
+
 void Gui2WindowManager::GetCoordinates(float x_percent, float y_percent, float width_percent,
                                        float height_percent, int& x, int& y, int& width,
                                        int& height) const {
+  RefreshContextMetrics();
   int contextW, contextH, bpp;  // context
   scene2D->GetContextSize(contextW, contextH, bpp);
 
@@ -154,6 +179,7 @@ void Gui2WindowManager::GetCoordinates(float x_percent, float y_percent, float w
 }
 
 int Gui2WindowManager::GetWidthPixels(float percentage) {
+  RefreshContextMetrics();
   int width = int(round(effectiveW * percentage * 0.01f));
   if (width < 1)
     width = 1;
@@ -161,6 +187,7 @@ int Gui2WindowManager::GetWidthPixels(float percentage) {
 }
 
 int Gui2WindowManager::GetHeightPixels(float percentage) {
+  RefreshContextMetrics();
   int height = int(round(effectiveH * percentage * 0.01f));
   if (height < 1)
     height = 1;
@@ -168,10 +195,12 @@ int Gui2WindowManager::GetHeightPixels(float percentage) {
 }
 
 float Gui2WindowManager::GetWidthPercent(int pixels) {
+  RefreshContextMetrics();
   return pixels / (effectiveW * 0.01f);
 }
 
 float Gui2WindowManager::GetHeightPercent(int pixels) {
+  RefreshContextMetrics();
   return pixels / (effectiveH * 0.01f);
 }
 

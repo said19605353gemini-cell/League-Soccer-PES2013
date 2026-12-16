@@ -836,8 +836,14 @@ void OnlineSession::PollCurrentRoomAsync() {
             changed = true;
           }
 
-          if (iAmHost && !latest.guestUid.empty() && latest.guestHeartbeatMs > 0 &&
-              (now - latest.guestHeartbeatMs) > 12000) {
+          const bool activeP2P =
+              webrtc_.IsConnected() ||
+              (inOnlineMatch_.load() && lastPeerRxMs_ > 0 && (now - lastPeerRxMs_) < 12000);
+          const int64_t guestStaleWindowMs = (latest.status == "in_match") ? 45000 : 12000;
+          const int64_t hostStaleWindowMs = (latest.status == "in_match") ? 45000 : 12000;
+
+          if (iAmHost && !activeP2P && !latest.guestUid.empty() && latest.guestHeartbeatMs > 0 &&
+              (now - latest.guestHeartbeatMs) > guestStaleWindowMs) {
             // Evict dropped/timed-out guest immediately so lobby count returns to 1/2
             latest.guestUid.clear();
             latest.guestName.clear();
@@ -888,8 +894,8 @@ void OnlineSession::PollCurrentRoomAsync() {
             forceReturnReason_ = "Rakip odadan ayrildi (1/2).";
             forceReturnToLobby_ = true;
             changed = true;
-          } else if (iAmGuest && latest.hostHeartbeatMs > 0 &&
-                     (now - latest.hostHeartbeatMs) > 12000) {
+          } else if (iAmGuest && !activeP2P && latest.hostHeartbeatMs > 0 &&
+                     (now - latest.hostHeartbeatMs) > hostStaleWindowMs) {
             // Host dropped! Promote surviving Guest to Host without altering room settings/score.
             int mySide = (latest.guestSide != 0) ? latest.guestSide : -1;
             const std::string encoded = EncodeControllerList(localCtrls);
@@ -1384,6 +1390,7 @@ void OnlineSession::MarkInOnlineMatch() {
   hasRemotePauseCmd_ = false;
   reconnecting_ = false;
   lastPeerRxMs_ = 0;
+  matchLoadStartMs_ = CurrentEpochMs();
   if (remoteHid_)
     remoteHid_->ResetInput();
   ++stateVersion_;
@@ -1810,17 +1817,30 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       }
     } else if (pkt.type == OnlineInputPacket::kTypeMatchSceneReady) {
       peerConnectedInMatch_ = true;
+      reconnecting_ = false;
+      pendingDisconnectPause_ = false;
       if (!remoteMatchSceneLoaded_.exchange(true)) {
         remoteSceneJustJoined_ = true;
         ++stateVersion_;
       }
       if (IsHost()) {
         SendP2PControlPacket(OnlineInputPacket::kTypeMatchSceneReady);
+        bool guestEmpty = false;
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          guestEmpty = currentRoom_.guestUid.empty();
+        }
+        if (guestEmpty) {
+          lastPollMs_ = 0;
+        }
       }
     } else if (pkt.type == OnlineInputPacket::kTypePauseMatch) {
       remotePauseCmdValue_ = true;
       hasRemotePauseCmd_ = true;
     } else if (pkt.type == OnlineInputPacket::kTypeResumeMatch) {
+      peerConnectedInMatch_ = true;
+      reconnecting_ = false;
+      pendingDisconnectPause_ = false;
       remotePauseCmdValue_ = false;
       hasRemotePauseCmd_ = true;
     } else if (pkt.type == OnlineInputPacket::kTypeHostMigrated) {
@@ -1933,7 +1953,9 @@ void OnlineSession::TickGameLoop(IHIDevice* localController) {
       webrtc_.Send(bytes.data(), bytes.size());
       udp_.Send(bytes.data(), bytes.size());
     }
-    if (peerConnectedInMatch_.load() && lastPeerRxMs_ > 0 && (now - lastPeerRxMs_ > 4200)) {
+    if (remoteMatchSceneLoaded_.load() && peerConnectedInMatch_.load() && lastPeerRxMs_ > 0 &&
+        (now - lastPeerRxMs_ > 9000) &&
+        (matchLoadStartMs_ <= 0 || (now - matchLoadStartMs_) > 15000)) {
       HandlePeerDroppedInMatch(false);
     }
     if (now - lastPollMs_ >= 2500) {
@@ -2085,10 +2107,12 @@ bool OnlineSession::IsHost() const {
 }
 
 bool OnlineSession::IsPeerConnected() const {
+  if (webrtc_.IsConnected())
+    return true;
   std::lock_guard<std::mutex> lock(mutex_);
   if (lastPeerRxMs_ <= 0)
     return false;
-  return (CurrentEpochMs() - lastPeerRxMs_) < 5000;
+  return (CurrentEpochMs() - lastPeerRxMs_) < 6000;
 }
 
 OnlineConfig OnlineSession::GetConfig() const {
@@ -2220,6 +2244,8 @@ void OnlineSession::NotifyMatchSceneLoaded() {
   localMatchSceneLoaded_ = true;
   matchLoadStartMs_ = CurrentEpochMs();
   lastReadyBroadcastMs_ = matchLoadStartMs_;
+  lastPollMs_ = 0;
+  lastHeartbeatMs_ = 0;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (currentRoom_.roomId == "smoke_room") {

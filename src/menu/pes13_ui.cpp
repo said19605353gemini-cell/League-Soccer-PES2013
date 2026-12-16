@@ -140,29 +140,50 @@ MouseState PollMouse(Gui2WindowManager* wm, bool& prevLeftDown) {
   }
 #endif
 
-  float mxPx = 0.0f, myPx = 0.0f;
-  const SDL_MouseButtonFlags btns = SDL_GetMouseState(&mxPx, &myPx);
-  const bool leftDown = (btns & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
-
-  SDL_Window* win = SDL_GetMouseFocus();
-  if (!win)
-    win = SDL_GetKeyboardFocus();
-  if (!win) {
-    int winCount = 0;
-    SDL_Window** wins = SDL_GetWindows(&winCount);
-    if (wins && winCount > 0)
-      win = wins[0];
-    if (wins)
-      SDL_free(wins);
+  float clickNormX = 0.0f;
+  float clickNormY = 0.0f;
+  if (UserEventManager::GetInstance().ConsumeMenuMouseClick(clickNormX, clickNormY) && w0 > 0 &&
+      h0 > 0 && logicalW > 0 && logicalH > 0) {
+    const float mxPx = clickNormX * static_cast<float>(logicalW);
+    const float myPx = clickNormY * static_cast<float>(logicalH);
+    m.x = (mxPx - static_cast<float>(x0)) * 100.0f / static_cast<float>(w0);
+    m.y = (myPx - static_cast<float>(y0)) * 100.0f / static_cast<float>(h0);
+    m.inBounds = (m.x >= 0.0f && m.x <= 100.0f && m.y >= 0.0f && m.y <= 100.0f);
+    m.leftDown = true;
+    m.clicked = m.inBounds;
+    prevLeftDown = true;
+    return m;
   }
-  if (win) {
-    int winW = 0, winH = 0;
-    SDL_GetWindowSize(win, &winW, &winH);
-    const int logicalW = 2 * x0 + w0;
-    const int logicalH = 2 * y0 + h0;
-    if (winW > 0 && winH > 0 && logicalW > 0 && logicalH > 0) {
-      mxPx *= static_cast<float>(logicalW) / static_cast<float>(winW);
-      myPx *= static_cast<float>(logicalH) / static_cast<float>(winH);
+
+  float normX = 0.0f, normY = 0.0f;
+  bool leftDown = false;
+  float mxPx = 0.0f, myPx = 0.0f;
+  if (UserEventManager::GetInstance().GetMouseWindowPosNormalized(normX, normY, leftDown) &&
+      logicalW > 0 && logicalH > 0) {
+    mxPx = normX * static_cast<float>(logicalW);
+    myPx = normY * static_cast<float>(logicalH);
+  } else {
+    const SDL_MouseButtonFlags btns = SDL_GetMouseState(&mxPx, &myPx);
+    leftDown = (btns & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
+
+    SDL_Window* win = SDL_GetMouseFocus();
+    if (!win)
+      win = SDL_GetKeyboardFocus();
+    if (!win) {
+      int winCount = 0;
+      SDL_Window** wins = SDL_GetWindows(&winCount);
+      if (wins && winCount > 0)
+        win = wins[0];
+      if (wins)
+        SDL_free(wins);
+    }
+    if (win) {
+      int winW = 0, winH = 0;
+      SDL_GetWindowSize(win, &winW, &winH);
+      if (winW > 0 && winH > 0 && logicalW > 0 && logicalH > 0) {
+        mxPx *= static_cast<float>(logicalW) / static_cast<float>(winW);
+        myPx *= static_cast<float>(logicalH) / static_cast<float>(winH);
+      }
     }
   }
   if (w0 > 0 && h0 > 0) {
@@ -1287,81 +1308,10 @@ void DrawSettingsScreen(SDL_Surface* dst, TTF_Font* font, const std::string& hea
 }
 
 bool PollGui2Buttons(Gui2View* root, Gui2WindowManager* wm, ButtonMouseState& state) {
-  if (!root || !wm || !root->IsVisible()) {
-    return false;
-  }
-
-  // Advance edge detection even when modal input capture widgets have focus.
-  const MouseState mouse = PollMouse(wm, state.prevLeftDown);
-
-  Gui2View* curFocus = wm->GetFocus();
-  if (dynamic_cast<Gui2CaptureKey*>(curFocus) || dynamic_cast<Gui2CaptureJoy*>(curFocus)) {
-    return false;
-  }
-  if (!mouse.inBounds) {
-    return false;
-  }
-
-  const bool moved = (state.prevX >= 0.0f) &&
-                     (std::fabs(mouse.x - state.prevX) > 0.15f ||
-                      std::fabs(mouse.y - state.prevY) > 0.15f);
-  state.prevX = mouse.x;
-  state.prevY = mouse.y;
-
-  struct Candidate {
-    Gui2Button* btn;
-    int priority;
-    int order;
-  };
-  std::vector<Candidate> candidates;
-  int orderCounter = 0;
-
-  std::function<void(Gui2View*, bool)> collect = [&](Gui2View* view, bool inOverlay) {
-    if (!view || !view->IsVisible()) {
-      return;
-    }
-    const bool overlayHere = inOverlay || view->IsOverlay();
-    if (auto* btn = dynamic_cast<Gui2Button*>(view)) {
-      if (btn->IsSelectable() && btn->IsActive()) {
-        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
-        btn->GetDerivedPosition(x, y);
-        btn->GetSize(w, h);
-        if (HitRect(mouse, x, y, w, h)) {
-          candidates.push_back(
-              {btn, btn->GetZPriority() + (overlayHere ? 10000 : 0), orderCounter++});
-        }
-      }
-    }
-    for (Gui2View* child : view->GetChildren()) {
-      collect(child, overlayHere);
-    }
-  };
-  collect(root, root->IsOverlay());
-
-  if (candidates.empty()) {
-    return false;
-  }
-
-  auto best = std::max_element(candidates.begin(), candidates.end(),
-                               [](const Candidate& a, const Candidate& b) {
-                                 if (a.priority != b.priority)
-                                   return a.priority < b.priority;
-                                 return a.order < b.order;
-                               });
-  Gui2Button* hitBtn = best->btn;
-  if (!hitBtn) {
-    return false;
-  }
-
-  if ((moved || mouse.clicked) && !hitBtn->IsFocussed()) {
-    hitBtn->SetFocus();
-  }
-  if (mouse.clicked) {
-    WindowingEvent activateEvent;
-    activateEvent.SetActivate();
-    hitBtn->ProcessWindowingEvent(&activateEvent);
-    return true;
-  }
+  (void)root;
+  (void)wm;
+  (void)state;
+  // Handled centrally per-frame in Gui2Task::ProcessEvents() across all Gui2Button pages.
   return false;
 }
 

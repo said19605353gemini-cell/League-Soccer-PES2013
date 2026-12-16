@@ -179,6 +179,10 @@ public:
   bool PeekMenuTouchTap(float& outNormX, float& outNormY, uint64_t* outSeq = nullptr) const;
   bool ConsumeMenuTouchTap(float& outNormX, float& outNormY);
   void ClearPendingMenuTouchTap(uint64_t maxSeq = UINT64_MAX);
+  bool PeekMenuMouseClick(float& outNormX, float& outNormY, uint64_t* outSeq = nullptr) const;
+  bool ConsumeMenuMouseClick(float& outNormX, float& outNormY);
+  void ClearPendingMenuMouseClick(uint64_t maxSeq = UINT64_MAX);
+  bool GetMouseWindowPosNormalized(float& outNormX, float& outNormY, bool& outLeftDown) const;
   void UpdateWindowMetrics(int winW, int winH, int safeX, int safeY, int safeW, int safeH);
   TouchControlLayout GetTouchControlLayout() const;
   void SetTouchGameplayContext(TouchGameplayContext ctx);
@@ -278,6 +282,11 @@ protected:
   };
   mutable std::deque<PendingMenuTap> pendingMenuTaps;
   uint64_t nextMenuTapSeq = 0;
+  mutable std::deque<PendingMenuTap> pendingMenuMouseClicks;
+  uint64_t nextMenuMouseClickSeq = 0;
+  float lastMouseNormX = -1.0f;
+  float lastMouseNormY = -1.0f;
+  bool hasLastMouseNorm = false;
   int windowMetricsW = 1280;
   int windowMetricsH = 720;
   int safeAreaX = 0;

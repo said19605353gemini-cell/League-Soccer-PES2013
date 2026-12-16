@@ -618,6 +618,7 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   if (onlineSess.IsInOnlineMatch()) {
     prevOnlineHost_ = onlineSess.IsHost();
     onlineSess.NotifyMatchSceneLoaded();
+    onlinePausedBuffersDirty_ = true;
     const auto rm = onlineSess.GetCurrentRoom();
     if (rm.roomId != "smoke_room" && !onlineSess.IsRemoteMatchSceneReady()) {
       onlineWaitingKickoffSync_ = true;
@@ -2132,7 +2133,8 @@ void Match::Process() {
       if (onlineSess.ConsumeRemotePauseCommand(remotePaused)) {
         if (remotePaused) {
           Pause(true);
-        } else if (!onlineWaitingKickoffSync_) {
+        } else {
+          onlineWaitingKickoffSync_ = false;
           Pause(false);
         }
       }
@@ -2547,15 +2549,23 @@ void Match::Process() {
     auto& onlineSess = online::OnlineSession::GetInstance();
     const bool isOnlineMatch = onlineSess.IsInOnlineMatch();
     const bool isOnlineHost = isOnlineMatch && onlineSess.IsHost();
-    if (isOnlineHost && ++onlineSnapCounter_ >= 10) {
-      onlineSnapCounter_ = 0;
-      BroadcastOnlineMatchSnapshot();
-    } else if (isOnlineMatch && !isOnlineHost && !onlineWaitingKickoffSync_) {
-      online::OnlineMatchSnapshot latest;
-      if (onlineSess.GetLatestMatchSnapshot(latest) &&
-          (latest.flags & online::OnlineMatchSnapshot::kFlagPaused) == 0 &&
-          (!onlineHasAppliedFirstSnap_ || latest.sequence != onlineLastAppliedSnapSeq_)) {
-        Pause(false);
+    if (GetIterations() == 0) {
+      onlinePausedBuffersDirty_ = true;
+    }
+    if (isOnlineHost) {
+      if (++onlineSnapCounter_ >= 10) {
+        onlineSnapCounter_ = 0;
+        BroadcastOnlineMatchSnapshot();
+      }
+    } else if (isOnlineMatch) {
+      ApplyOnlineMatchSnapshot();
+      if (!onlineWaitingKickoffSync_) {
+        online::OnlineMatchSnapshot latest;
+        if (onlineSess.GetLatestMatchSnapshot(latest) &&
+            (latest.flags & online::OnlineMatchSnapshot::kFlagPaused) == 0 &&
+            (!onlineHasAppliedFirstSnap_ || latest.sequence != onlineLastAppliedSnapSeq_)) {
+          Pause(false);
+        }
       }
     }
   }
@@ -2791,6 +2801,7 @@ void Match::ApplyOnlineMatchSnapshot() {
     onlineCachedSnap_ = latest;
     onlineLastAppliedSnapSeq_ = latest.sequence;
     onlineHasAppliedFirstSnap_ = true;
+    onlinePausedBuffersDirty_ = true;
 
     inPlay = (latest.flags & online::OnlineMatchSnapshot::kFlagInPlay) != 0;
     inSetPiece = (latest.flags & online::OnlineMatchSnapshot::kFlagInSetPiece) != 0;
@@ -2942,7 +2953,8 @@ void Match::PreparePutBuffers() {
   // gameSequenceInfo.sequenceTime_ms); printf("PREP time: %lu, snapshot time: %lu, actual time:
   // %lu\n", time_ms, snapshotTime_ms, actualTime_ms);
 
-  if (!GetPause()) {
+  if (!GetPause() || onlinePausedBuffersDirty_) {
+    onlinePausedBuffersDirty_ = false;
     ball->PreparePutBuffers(snapshotTime_ms);
     teams[0]->PreparePutBuffers(snapshotTime_ms);
     teams[1]->PreparePutBuffers(snapshotTime_ms);

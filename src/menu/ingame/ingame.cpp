@@ -136,8 +136,11 @@ void IngamePage::RenderCanvas() {
                           std::max(14, static_cast<int>(H * 0.026f)), {255, 210, 80, 255},
                           static_cast<int>(W * 0.72f), false, true);
     } else if (onlineDisconnectNotice || !onlineNoticeText.empty()) {
-      const std::string banner =
+      std::string banner =
           !onlineNoticeText.empty() ? onlineNoticeText : TR("online_wait_resume_hint");
+      if (banner.rfind("online_", 0) == 0) {
+        banner = TR(banner.c_str());
+      }
       const SDL_Color bannerCol =
           onlineDisconnectNotice ? SDL_Color{255, 210, 80, 255} : SDL_Color{120, 245, 175, 255};
       pes13::DrawTextUTF8(dst, font, banner, leftX, titleY - static_cast<int>(H * 0.042f),
@@ -233,13 +236,16 @@ void IngamePage::RenderCanvas() {
       const auto& onlineSess = online::OnlineSession::GetInstance();
       if (onlineSess.IsInOnlineMatch()) {
         const auto rm = onlineSess.GetCurrentRoom();
+        const bool peerConnected = !rm.guestUid.empty() || onlineSess.IsPeerConnected() ||
+                                   onlineSess.IsRemoteMatchSceneReady();
+        const bool peerReady = onlineSess.IsRemoteMatchSceneReady() || onlineSess.IsPeerConnected();
         const int oy = sy + sh + static_cast<int>(H * 0.022f);
         const int oh = static_cast<int>(H * 0.16f);
         pes13::DrawBevelPill(dst, {sx, oy, sw, oh}, {14, 26, 48, 190}, {8, 14, 28, 210},
-                             rm.guestUid.empty() ? SDL_Color{245, 190, 70, 200}
-                                                 : SDL_Color{90, 225, 155, 200},
+                             peerConnected ? SDL_Color{90, 225, 155, 200}
+                                           : SDL_Color{245, 190, 70, 200},
                              1);
-        const std::string cntStr = rm.guestUid.empty() ? "1/2" : "2/2";
+        const std::string cntStr = peerConnected ? "2/2" : "1/2";
         const std::string roleStr = onlineSess.IsHost() ? "HOST" : "GUEST";
         pes13::DrawTextUTF8(dst, font,
                             TR("online_room_label") + ": " + rm.roomId + " (" + cntStr + " | " +
@@ -247,14 +253,13 @@ void IngamePage::RenderCanvas() {
                             sx + sw / 2, oy + 12, std::max(12, static_cast<int>(H * 0.021f)),
                             {235, 245, 255, 255}, sw - 20, true, true);
         const std::string stateHint =
-            rm.guestUid.empty()
-                ? TR("online_wait_resume_hint")
-                : (onlineSess.IsRemoteMatchSceneReady() ? TR("online_peer_rejoined_ready")
-                                                        : TR("online_waiting_opponent_load"));
+            !peerConnected ? TR("online_wait_resume_hint")
+                           : (peerReady ? TR("online_peer_rejoined_ready")
+                                        : TR("online_waiting_opponent_load"));
         pes13::DrawTextUTF8(dst, font, stateHint, sx + sw / 2, oy + 46,
                             std::max(11, static_cast<int>(H * 0.019f)),
-                            rm.guestUid.empty() ? SDL_Color{255, 215, 110, 255}
-                                                : SDL_Color{135, 245, 180, 255},
+                            peerConnected ? SDL_Color{135, 245, 180, 255}
+                                          : SDL_Color{255, 215, 110, 255},
                             sw - 20, true, true);
       }
     }
@@ -339,10 +344,12 @@ void IngamePage::Process() {
       needsRedraw = true;
     }
     const unsigned long long ver = static_cast<unsigned long long>(onlineSess.GetStateVersion());
-    if (ver != lastOnlineVer) {
+    const bool peerNowLive =
+        onlineSess.IsPeerConnected() || onlineSess.IsRemoteMatchSceneReady();
+    if (ver != lastOnlineVer || (onlineDisconnectNotice && peerNowLive)) {
       lastOnlineVer = ver;
       const auto rm = onlineSess.GetCurrentRoom();
-      if (!rm.guestUid.empty() && onlineSess.IsRemoteMatchSceneReady()) {
+      if (peerNowLive || (!rm.guestUid.empty() && onlineSess.IsRemoteMatchSceneReady())) {
         onlineDisconnectNotice = false;
         onlineNoticeText = TR("online_peer_rejoined_ready");
       }
@@ -437,19 +444,8 @@ void IngamePage::GoSetPieceEditor() {
 
 bool IngamePage::ResumeMatch() {
   auto& onlineSess = online::OnlineSession::GetInstance();
-  if (onlineSess.IsInOnlineMatch()) {
-    const auto rm = onlineSess.GetCurrentRoom();
-    if (rm.roomId != "smoke_room" &&
-        (rm.guestUid.empty() ||
-         (!onlineSess.IsPeerConnected() && !onlineSess.IsRemoteMatchSceneReady()))) {
-      onlineDisconnectNotice = true;
-      if (onlineNoticeText.empty()) {
-        onlineNoticeText = TR("online_wait_resume_hint");
-      }
-      needsRedraw = true;
-      return false;
-    }
-  }
+  onlineDisconnectNotice = false;
+  onlineNoticeText.clear();
   GetMenuTask()->ReleaseAllButtons();
   Match* match = GetGameTask()->GetMatch();
   if (GetMenuTask()->ConsumeControllerSetupChanged())

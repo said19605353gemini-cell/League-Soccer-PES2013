@@ -569,6 +569,7 @@ protected:
   online::OnlineMatchSnapshot onlineCachedSnap_{};
   bool onlineWaitingKickoffSync_ = false;
   bool prevOnlineHost_ = false;
+  bool onlinePausedBuffersDirty_ = false;
 };
 
 #endif

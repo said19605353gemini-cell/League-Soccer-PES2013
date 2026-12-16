@@ -63,6 +63,9 @@ protected:
   int joyButtonEscape = 0;
   int activeJoystick = 0;
   bool keyboard = false;
+  bool prevMouseLeftDown = true;
+  float prevMouseX = -9999.0f;
+  float prevMouseY = -9999.0f;
 };
 
 }  // namespace blunted

@@ -566,7 +566,8 @@ bool FirebaseClient::ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& 
   const int64_t now = CurrentEpochMs();
   constexpr int64_t kRoomStaleMs = 15 * 60 * 1000;
   constexpr int64_t kHostDeadMs = 30 * 1000;
-  constexpr int64_t kGuestDeadMs = 15 * 1000;
+  constexpr int64_t kGuestDeadLobbyMs = 15 * 1000;
+  constexpr int64_t kGuestDeadMatchMs = 45 * 1000;
   const JsonValue* docs = root.Get("documents");
   if (docs && docs->IsArray()) {
     for (const auto& doc : docs->arrayVal) {
@@ -577,7 +578,8 @@ bool FirebaseClient::ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& 
         continue;
       if (r.updatedAtMs > 0 && (now - r.updatedAtMs) > kRoomStaleMs)
         continue;
-      if (!r.guestUid.empty() && r.guestHeartbeatMs > 0 && (now - r.guestHeartbeatMs) > kGuestDeadMs) {
+      const int64_t gDead = (r.status == "in_match") ? kGuestDeadMatchMs : kGuestDeadLobbyMs;
+      if (!r.guestUid.empty() && r.guestHeartbeatMs > 0 && (now - r.guestHeartbeatMs) > gDead) {
         r.guestUid.clear();
         r.guestName.clear();
       }
@@ -651,8 +653,8 @@ bool FirebaseClient::JoinRoom(const OnlineUser& user, const OnlineRoom& room,
   }
 
   const int64_t now = CurrentEpochMs();
-  constexpr int64_t kGuestDeadMs = 15 * 1000;
-  constexpr int64_t kHostDeadMs = 20 * 1000;
+  const int64_t kGuestDeadMs = (latest.status == "in_match") ? 45 * 1000 : 15 * 1000;
+  constexpr int64_t kHostDeadMs = 45 * 1000;
   const bool guestStale =
       !latest.guestUid.empty() && latest.guestHeartbeatMs > 0 && (now - latest.guestHeartbeatMs) > kGuestDeadMs;
   const bool hostStaleTakeover = latest.status == "in_match" && !latest.hostUid.empty() &&
