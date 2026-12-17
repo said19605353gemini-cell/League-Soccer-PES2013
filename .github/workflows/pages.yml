@@ -21,12 +21,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install ninja, ffmpeg, PIL, and KTX-Software (BasisLZ)
+      - name: Cache staged WebAssembly assets & lazy audio
+        id: cache-web-assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-wasm/web_assets
+            build-wasm/web_lazy_audio
+          key: wasm-assets-v1-${{ hashFiles('tools/stage_web_assets.py', 'data/media/**', 'data/locale/**', 'data/ui/**', 'data/databases/**') }}
+
+      - name: Install ninja, ccache (and ffmpeg/KTX-Software on cache miss)
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg python3 python3-pil curl
-          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb -o /tmp/ktx.deb
-          sudo apt-get install -y /tmp/ktx.deb
-          rm -f /tmp/ktx.deb
+          sudo apt-get update && sudo apt-get install -y ninja-build ccache python3 curl
+          if [ "${{ steps.cache-web-assets.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get install -y ffmpeg python3-pil
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb -o /tmp/ktx.deb
+            sudo apt-get install -y /tmp/ktx.deb
+            rm -f /tmp/ktx.deb
+          fi
 
       - name: Setup Emscripten SDK
         uses: mymindstorm/setup-emsdk@v14
@@ -56,23 +68,37 @@ jobs:
           PY
 
       - name: Stage compact WebAssembly assets & lazy audio
-        run: python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
+        run: |
+          if [ "${{ steps.cache-web-assets.outputs.cache-hit }}" != "true" ]; then
+            python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
+          else
+            cp data/online_config.json build-wasm/web_assets/online_config.json
+            mkdir -p build-wasm/web_assets/data
+            cp data/online_config.json build-wasm/web_assets/data/online_config.json
+          fi
 
-      - name: Cache SDL3 & WASM CMake build
+      - name: Cache SDL3 & ccache for Emscripten
         uses: actions/cache@v4
         with:
           path: |
             build-wasm/_deps
-          key: wasm-sdl3-${{ hashFiles('CMakeLists.txt') }}
-          restore-keys: wasm-sdl3-
+            ~/.ccache
+          key: wasm-ccache-${{ hashFiles('CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            wasm-ccache-${{ hashFiles('CMakeLists.txt') }}-
+            wasm-ccache-
 
       - name: Configure & Build Emscripten WebAssembly
         run: |
+          ccache --max-size=1G
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DGAMEPLAYFOOTBALL_USE_RMLUI=ON \
             -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-wasm/web_assets"
           cmake --build build-wasm --target gameplayfootball --parallel $(nproc)
+          ccache -s
 
       - name: Assemble GitHub Pages directory
         run: |
