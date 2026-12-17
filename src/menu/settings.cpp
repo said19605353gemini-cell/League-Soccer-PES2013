@@ -2287,7 +2287,7 @@ void GamepadMappingPage::Process() {
 
   // Live PES 2013 config.exe feedback: pressing any button/axis on the physical
   // gamepad immediately highlights its mapped row and lights up the controller diagram.
-  if (captureGpbutton && captureGpbutton->IsVisible()) {
+  if (captureGpbutton != nullptr) {
     return;
   }
   HIDGamepad* pad = GetGamepadIfAvailable(controllerID);
@@ -2411,10 +2411,13 @@ cleanup:
 
   bg->Exit();
   delete bg;
+  bg = nullptr;
   pressGpbuttonCaption->Exit();
   delete pressGpbuttonCaption;
+  pressGpbuttonCaption = nullptr;
   captureGpbutton->Exit();
   delete captureGpbutton;
+  captureGpbutton = nullptr;
 }
 
 // GAMEPAD BUTTON FUNCTION

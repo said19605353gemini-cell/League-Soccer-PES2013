@@ -214,9 +214,9 @@ protected:
   signed int gpbuttonIDs[e_ControllerButton_Size];
   Gui2Button* gpbuttonButtons[e_ControllerButton_Size];  // lol
 
-  Gui2Frame* bg;
-  Gui2Caption* pressGpbuttonCaption;
-  Gui2CaptureJoy* captureGpbutton;
+  Gui2Frame* bg = nullptr;
+  Gui2Caption* pressGpbuttonCaption = nullptr;
+  Gui2CaptureJoy* captureGpbutton = nullptr;
   pes13::ButtonMouseState buttonMouse;
 };
 
