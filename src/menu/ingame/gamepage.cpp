@@ -363,6 +363,19 @@ void GamePage::Process() {
       CreatePage((int)e_PageID_Ingame, properties);
       return;
     }
+    if (EnvironmentManager::GetInstance().GetTime_ms() >= createdAt_ms + 600) {
+      const std::vector<IHIDevice*>& controllers = GetControllers();
+      for (IHIDevice* dev : controllers) {
+        if (dev && dev->GetDeviceType() == e_HIDeviceType_Gamepad &&
+            dev->GetButton(e_ButtonFunction_Start) &&
+            !dev->GetPreviousButtonState(e_ButtonFunction_Start)) {
+          Properties properties;
+          properties.Set("teamID", 0);
+          CreatePage((int)e_PageID_Ingame, properties);
+          return;
+        }
+      }
+    }
 #ifdef GF_USE_RMLUI
     for (const auto& act : RmlUiManager::GetInstance().PopGameplayHudActions()) {
       if (act.type == RmlUiAction::Type::GameplayToggleGk && match->IsAcademyMode()) {

@@ -208,8 +208,11 @@ void HIDGamepad::Process() {
       else
         rawVal = 0.0f;
     }
-    const float stdVal = useStandard ? uem.GetStandardGamepadValue(gamepadID, i) : 0.0f;
-    controllerButtonState[i] = (stdVal > rawVal) ? stdVal : rawVal;
+    // Do NOT OR rawVal with GetStandardGamepadValue(): controllerMapping[i] is already
+    // initialized from SDL3's native gamepad bindings, and OR-ing with standard values
+    // causes remapped axes (e.g. Up/Down) to cancel out and remapped buttons to double-fire.
+    (void)useStandard;
+    controllerButtonState[i] = rawVal;
   }
 }
 
