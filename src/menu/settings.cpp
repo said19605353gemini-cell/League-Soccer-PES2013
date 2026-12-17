@@ -2296,7 +2296,9 @@ void GamepadMappingPage::Process() {
   }
   const int gpId = pad->GetGamepadID();
   UserEventManager& uem = UserEventManager::GetInstance();
-  for (int i = 0; i < e_ControllerButton_Size; ++i) {
+  // Only auto-highlight non-directional buttons (i >= 4) so joystick D-pad/stick
+  // navigation up/down through the rows never gets stuck on Yukarı/Aşağı.
+  for (int i = 4; i < e_ControllerButton_Size; ++i) {
     if (!gpbuttonButtons[i]) {
       continue;
     }

@@ -369,6 +369,11 @@ void GamePage::Process() {
         if (dev && dev->GetDeviceType() == e_HIDeviceType_Gamepad &&
             dev->GetButton(e_ButtonFunction_Start) &&
             !dev->GetPreviousButtonState(e_ButtonFunction_Start)) {
+          if (match && match->IsGoalScored()) {
+            // Skip goal celebration directly to kick-off on Start button
+            match->SetGoalScored(false);
+            return;
+          }
           Properties properties;
           properties.Set("teamID", 0);
           CreatePage((int)e_PageID_Ingame, properties);
@@ -527,10 +532,20 @@ bool GamePage::OpenPauseMenu(int preferredTeamId) {
 
 void GamePage::ProcessWindowingEvent(WindowingEvent* event) {
   if (event->IsEscape()) {
+    // Only keyboard ESC may trigger pause/skip during live gameplay; ignore
+    // gamepad B/Cancel which is mapped to Cross (Orta) during matches.
+    if (!UserEventManager::GetInstance().GetKeyboardState(SDLK_ESCAPE)) {
+      event->Ignore();
+      return;
+    }
     if (Verbose())
       printf("escape!\n");
     if (EnvironmentManager::GetInstance().GetTime_ms() >= createdAt_ms + 600) {
       event->Accept();
+      if (match && match->IsGoalScored()) {
+        match->SetGoalScored(false);
+        return;
+      }
       OpenPauseMenu(-1);
     } else {
       event->Ignore();
