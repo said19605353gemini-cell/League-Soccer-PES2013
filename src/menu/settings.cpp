@@ -1,4 +1,6 @@
 #include "settings.hpp"
+#include "../hid/stickinput.hpp"
+#include "../hid/universal_pad.hpp"
 #include "../online/online_session.hpp"
 
 #include <algorithm>
@@ -2237,7 +2239,39 @@ GamepadMappingPage::GamepadMappingPage(Gui2WindowManager* windowManager,
   this->AddView(wrapperGrid);
   wrapperGrid->Show();
 
-  AddSettingsBackButton(this, windowManager, "button_gamepadmapping_back");
+  Gui2Button* resetDefaultsBtn = new Gui2Button(
+      windowManager, "button_gamepadmapping_reset", 24, 83, 24, 3.6f,
+      Localization::GetInstance().Translate("settings_reset_defaults"));
+  resetDefaultsBtn->sig_OnClick.connect([this](...) {
+    if (HIDGamepad* pad = GetGamepadIfAvailable(controllerID)) {
+      int universalRaw[e_ControllerButton_Size] = {};
+      universalpad::ResolveUniversalGamepadRawDefaults(
+          pad->GetGamepadID(), pad->GetDisplayName().c_str(), 0, 0, universalRaw, false);
+      for (int i = 0; i < e_ControllerButton_Size; ++i) {
+        gpbuttonIDs[i] = universalRaw[i];
+        pad->SetControllerMapping((e_ControllerButton)i, gpbuttonIDs[i]);
+        if (gpbuttonButtons[i] && gpbuttonButtons[i]->GetCaptionWidget()) {
+          int ax = 0, sign = 0;
+          if (stickinput::DecodeAxisBinding(gpbuttonIDs[i], &ax, &sign)) {
+            gpbuttonButtons[i]->GetCaptionWidget()->SetCaption(
+                "A" + int_to_str(ax) + (sign < 0 ? "-" : "+"));
+          } else {
+            gpbuttonButtons[i]->GetCaptionWidget()->SetCaption(int_to_str(gpbuttonIDs[i]));
+          }
+        }
+      }
+      if (controllerID == 1 && GetMenuTask()) {
+        GetMenuTask()->SetEventJoyButtons(pad->GetControllerMapping(e_ControllerButton_A),
+                                          pad->GetControllerMapping(e_ControllerButton_B));
+      }
+      pad->SaveConfig();
+      this->windowManager->PlayHoverSound();
+    }
+  });
+  this->AddView(resetDefaultsBtn);
+  resetDefaultsBtn->Show();
+
+  AddSettingsBackButton(this, windowManager, "button_gamepadmapping_back", 88.0f);
   gpbuttonButtons[8]->SetFocus();
 
   this->Show();
@@ -2250,6 +2284,38 @@ GamepadMappingPage::~GamepadMappingPage() {}
 void GamepadMappingPage::Process() {
   Gui2Page::Process();
   pes13::PollGui2Buttons(this, windowManager, buttonMouse);
+
+  // Live PES 2013 config.exe feedback: pressing any button/axis on the physical
+  // gamepad immediately highlights its mapped row and lights up the controller diagram.
+  if (captureGpbutton && captureGpbutton->IsVisible()) {
+    return;
+  }
+  HIDGamepad* pad = GetGamepadIfAvailable(controllerID);
+  if (!pad) {
+    return;
+  }
+  const int gpId = pad->GetGamepadID();
+  UserEventManager& uem = UserEventManager::GetInstance();
+  for (int i = 0; i < e_ControllerButton_Size; ++i) {
+    if (!gpbuttonButtons[i]) {
+      continue;
+    }
+    const int raw = gpbuttonIDs[i];
+    bool pressed = false;
+    int ax = 0, sign = 0;
+    if (stickinput::DecodeAxisBinding(raw, &ax, &sign)) {
+      const float v = uem.GetJoystickAxis(gpId, ax, true);
+      pressed = (sign < 0) ? (v < -0.55f) : (v > 0.55f);
+    } else if (raw >= 0) {
+      pressed = uem.GetJoyButtonState(gpId, raw);
+    }
+    if (pressed) {
+      if (windowManager->GetFocus() != gpbuttonButtons[i]) {
+        gpbuttonButtons[i]->SetFocus();
+      }
+      break;
+    }
+  }
 }
 
 void GamepadMappingPage::OnClose() {
