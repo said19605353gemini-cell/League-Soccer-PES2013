@@ -422,26 +422,56 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install tools & KTX-Software (BasisLZ)
+      - name: Cache staged WebAssembly assets & lazy audio
+        id: cache-web-assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-wasm/web_assets
+            build-wasm/web_lazy_audio
+          key: wasm-assets-v1-${{ hashFiles('tools/stage_web_assets.py', 'data/media/**', 'data/locale/**', 'data/ui/**', 'data/databases/**') }}
+      - name: Install tools & ccache (KTX-Software on cache miss)
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg zip python3 python3-pil curl
-          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb -o /tmp/ktx.deb
-          sudo apt-get install -y /tmp/ktx.deb
-          rm -f /tmp/ktx.deb
+          sudo apt-get update && sudo apt-get install -y ninja-build ccache zip python3 curl
+          if [ "${{ steps.cache-web-assets.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get install -y ffmpeg python3-pil
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb -o /tmp/ktx.deb
+            sudo apt-get install -y /tmp/ktx.deb
+            rm -f /tmp/ktx.deb
+          fi
       - name: Setup Emscripten SDK
         uses: mymindstorm/setup-emsdk@v14
         with:
           version: 3.1.73
           actions-cache-folder: emsdk-cache
+      - name: Cache SDL3 & ccache for Emscripten
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-wasm/_deps
+            ~/.ccache
+          key: wasm-ccache-${{ hashFiles('CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            wasm-ccache-${{ hashFiles('CMakeLists.txt') }}-
+            wasm-ccache-
       - name: Configure & Build WebAssembly
         env:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
           python3 -c "import json,os; json.dump({'game_version':'0.8.43','firebase_project_id':os.environ.get('FIREBASE_PROJECT_ID',''),'firebase_api_key':os.environ.get('FIREBASE_API_KEY',''),'udp_port':27450,'signaling_worker_url':'wss://league-soccer-signaling.said-1960-53-53-gemini.workers.dev','turn_url':'turn:europe.relay.metered.ca:443','turn_username':'8cf015f737d14e8444bfddc4','turn_credential':'nk/uQlzcgJq/gzoV'}, open('data/online_config.json','w'), indent=2)"
-          python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
+          if [ "${{ steps.cache-web-assets.outputs.cache-hit }}" != "true" ]; then
+            python3 tools/stage_web_assets.py --out build-wasm/web_assets --lazy-audio-out build-wasm/web_lazy_audio
+          else
+            cp data/online_config.json build-wasm/web_assets/online_config.json
+            mkdir -p build-wasm/web_assets/data
+            cp data/online_config.json build-wasm/web_assets/data/online_config.json
+          fi
+          ccache --max-size=1G
           emcmake cmake -S . -B build-wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DGAMEPLAYFOOTBALL_WEB_ASSETS_DIR="$PWD/build-wasm/web_assets"
           cmake --build build-wasm --target gameplayfootball --parallel $(nproc)
       - name: Package WebAssembly bundle
