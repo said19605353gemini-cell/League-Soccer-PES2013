@@ -1256,7 +1256,7 @@ void HumanoidBase::PreparePutBuffers(unsigned long snapshotTime_ms) {
 
   // display humanoids farther away from action at half FPS
   buf_LowDetailMode = false;
-  if (!player->GetExternalController() && !match->GetPause()) {
+  if (!player->GetExternalController() && !player->IsGoalkeeper() && !match->GetPause()) {
     Vector3 focusPos = match->GetBall()->Predict(100).Get2D();
     if (match->GetDesignatedPossessionPlayer()) {
       focusPos = focusPos * 0.5f + match->GetDesignatedPossessionPlayer()->GetPosition() * 0.5f;
@@ -1294,7 +1294,7 @@ void HumanoidBase::Put() {
 #ifdef GF_ANDROID_LITE
   const bool forceFullUpdate =
       match->GetPause() || !usesGpuSkinning || player->GetExternalController() != nullptr ||
-      match->GetDesignatedPossessionPlayer() == player;
+      player->IsGoalkeeper() || match->GetDesignatedPossessionPlayer() == player;
   if (!forceFullUpdate && !match->IsWorldPosNearCamera(fetchedbuf_animApplyBuffer.position, 6.5f)) {
     inCameraView = false;
     lastBlendTimestamp_ms = fetchedbuf_animApplyBuffer.snapshotTime_ms;

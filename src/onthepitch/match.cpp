@@ -2168,24 +2168,13 @@ void Match::Process() {
       previousBallPos = ball->Predict(0);
       ball->Process();
 
-    // create mental images for the AI to use
-#ifdef GF_ANDROID_LITE
-    if (mentalImages.empty() || ((actualTime_ms / 10) & 1u) == 0u) {
-      auto mentalImage = std::make_shared<MentalImage>(this);
-      mentalImage->TakeSnapshot();
-      mentalImages.insert(mentalImages.begin(), mentalImage);
-      if (mentalImages.size() > 30) {
-        mentalImages.pop_back();
-      }
-    }
-#else
+    // create mental images for the AI to use (must stay 10ms-spaced so GK/AI reaction times match)
     auto mentalImage = std::make_shared<MentalImage>(this);
     mentalImage->TakeSnapshot();
     mentalImages.insert(mentalImages.begin(), mentalImage);
     if (mentalImages.size() > 30) {
       mentalImages.pop_back();
     }
-#endif
 
     // obvious
 

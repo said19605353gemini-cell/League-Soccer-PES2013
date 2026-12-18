@@ -48,6 +48,8 @@ public:
                                  isNewSnapshot);
   }
 
+  virtual bool IsGoalkeeper() const { return false; }
+
   void ResetPosition(const Vector3& newPos, const Vector3& focusPos) {
     humanoid->ResetPosition(newPos, focusPos);
   }

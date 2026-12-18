@@ -48,6 +48,7 @@ public:
   inline e_FunctionType GetCurrentFunctionType() {
     return CastHumanoid()->GetCurrentFunctionType();
   }
+  bool IsGoalkeeper() const override { return dynamicFormationEntry.role == e_PlayerRole_GK; }
   FormationEntry GetFormationEntry();
   inline void SetDynamicFormationEntry(FormationEntry entry) { dynamicFormationEntry = entry; }
   inline FormationEntry GetDynamicFormationEntry() { return dynamicFormationEntry; }
