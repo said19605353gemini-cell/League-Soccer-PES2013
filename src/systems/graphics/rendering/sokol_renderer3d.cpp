@@ -3088,8 +3088,9 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     constexpr int kThresholdH = 4096;
     constexpr int kMinUserH = 270;
 #else
-    constexpr int kDefaultCapH = 720;
-    constexpr int kThresholdH = 760;
+    const int cfgCapH = GetConfiguration()->GetInt("graphics_res_cap", 720);
+    const int kDefaultCapH = (cfgCapH > 0) ? cfgCapH : 4096;
+    const int kThresholdH = kDefaultCapH + 40;
     constexpr int kMinUserH = 400;
 #endif
     if (landH > kThresholdH) {

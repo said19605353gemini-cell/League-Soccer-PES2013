@@ -20,7 +20,7 @@ void GetVertexColors(std::map<Vector3, Vector3>& colorCoords) {
   char line[32767];
   std::ifstream file;
 
-  std::string filename = "media/objects/players/models/fullbody.ase";
+  std::string filename = "media/objects/players/models/fullbody.glb";
 
   file.open(filename.c_str(), std::ios::in);
 

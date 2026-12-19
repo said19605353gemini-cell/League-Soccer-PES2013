@@ -17,7 +17,7 @@ Gui2Grid::Gui2Grid(Gui2WindowManager* windowManager, const std::string& name, fl
   selectedRow = 0;
   selectedCol = 0;
 
-  minSwitchDelay_ms = 180;
+  minSwitchDelay_ms = 260;
   switchDelay_ms = minSwitchDelay_ms;
 
   offsetRows = 0;

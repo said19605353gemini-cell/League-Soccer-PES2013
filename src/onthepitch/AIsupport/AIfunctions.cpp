@@ -1279,9 +1279,9 @@ void AI_GetAutoPass(e_FunctionType passType, const Vector3& vector, Vector3& res
   float powerFactor = 2.26f;
   float distanceExp = 1.28f;
   if (passType == e_FunctionType_HighPass) {
-    heightOffset = 0.43f - NormalizedClamp(vector.GetLength(), 0.0f, 60.0f) * 0.14f;  // 0.36f
-    powerFactor = 1.32f;
-    distanceExp = 1.36f;
+    heightOffset = 0.40f - NormalizedClamp(vector.GetLength(), 0.0f, 60.0f) * 0.12f;
+    powerFactor = 1.05f;
+    distanceExp = 1.32f;
   } else if (passType == e_FunctionType_LongPass) {
     heightOffset = 0.10f;
     powerFactor = 2.34f;
@@ -1433,7 +1433,7 @@ void AI_GetPass(Player* player, e_FunctionType passType, const Vector3& inputDir
     float targetDistance = autoTargetRel.GetLength() * adaptedAutoDirectionBias +
                            manualTargetRel.GetLength() * (1.0f - adaptedAutoDirectionBias);
     const int attackSide = -player->GetTeam()->GetSide();
-    const float forwardLead = clamp(targetDistance * 0.08f, 0.9f, 3.2f);
+    const float forwardLead = clamp(targetDistance * 0.045f, 0.45f, 1.8f);
     offset = Vector3(static_cast<float>(attackSide) * forwardLead, 0, 0);
     // Steer long through-ball slightly ahead & away from the closest marking defender
     // so the forward can step across in front of the center-back to collect it.
@@ -1448,9 +1448,9 @@ void AI_GetPass(Player* player, e_FunctionType passType, const Vector3& inputDir
           if (markerDist < 5.5f) {
             const Vector3 lat = Vector3(0.0f,
                                         (awayFromMarker.coords[1] >= 0.0f ? 1.0f : -1.0f) *
-                                            (0.7f + (5.5f - markerDist) * 0.12f),
+                                            (0.5f + (5.5f - markerDist) * 0.08f),
                                         0.0f);
-            offset += lat + Vector3(static_cast<float>(attackSide) * 0.45f, 0.0f, 0.0f);
+            offset += lat + Vector3(static_cast<float>(attackSide) * 0.25f, 0.0f, 0.0f);
           }
         }
       }

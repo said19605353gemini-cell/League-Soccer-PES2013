@@ -227,7 +227,7 @@ MenuScene::MenuScene() {
   boost::intrusive_ptr<Resource<GeometryData>> geometryData =
       ResourceManagerPool::GetInstance()
           .GetManager<GeometryData>(e_ResourceType_GeometryData)
-          ->Fetch("media/objects/menu/background01.ase", true);
+          ->Fetch("media/objects/menu/background01.glb", true);
   geom = boost::static_pointer_cast<Geometry>(
       ObjectFactory::GetInstance().CreateObject("geometry_menuscene", e_ObjectType_Geometry));
   GetScene3D()->CreateSystemObjects(geom);

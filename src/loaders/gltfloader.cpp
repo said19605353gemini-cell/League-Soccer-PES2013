@@ -1,4 +1,7 @@
 #include "gltfloader.hpp"
+#include "aseloader.hpp"
+#define CGLTF_IMPLEMENTATION
+#include "cgltf.h"
 
 #include <algorithm>
 #include <cctype>
@@ -707,6 +710,65 @@ const GltfModel* GetCachedGlbModel(const std::string& filename) {
   const GltfModel* ptr = model.get();
   cache[filename] = std::move(model);
   return ptr;
+}
+
+void GltfGeometryLoader::Load(const std::string& filename,
+                              boost::intrusive_ptr<Resource<GeometryData>> resource) {
+  if (filename.find("fullbody") != std::string::npos ||
+      filename.find("hair") != std::string::npos) {
+    std::string asePath = filename;
+    const size_t pos = asePath.rfind(".glb");
+    if (pos != std::string::npos) {
+      asePath.replace(pos, 4, ".ase");
+      ASELoader fallback;
+      fallback.Load(asePath, resource);
+      return;
+    }
+  }
+
+  cgltf_options options = {};
+  cgltf_data* data = nullptr;
+  if (cgltf_parse_file(&options, filename.c_str(), &data) != cgltf_result_success ||
+      cgltf_load_buffers(&options, data, filename.c_str()) != cgltf_result_success) {
+    if (data) cgltf_free(data);
+    Log(e_FatalError, "GltfGeometryLoader", "Load", "cgltf failed to load GLB: " + filename);
+    return;
+  }
+
+  for (cgltf_size mi = 0; mi < data->meshes_count; ++mi) {
+    const cgltf_mesh& mesh = data->meshes[mi];
+    for (cgltf_size pi = 0; pi < mesh.primitives_count; ++pi) {
+      const cgltf_primitive& prim = mesh.primitives[pi];
+      const cgltf_accessor* posAcc = nullptr;
+      const cgltf_accessor* nrmAcc = nullptr;
+      const cgltf_accessor* uvAcc = nullptr;
+      for (cgltf_size ai = 0; ai < prim.attributes_count; ++ai) {
+        if (prim.attributes[ai].type == cgltf_attribute_type_position) posAcc = prim.attributes[ai].data;
+        else if (prim.attributes[ai].type == cgltf_attribute_type_normal) nrmAcc = prim.attributes[ai].data;
+        else if (prim.attributes[ai].type == cgltf_attribute_type_texcoord) uvAcc = prim.attributes[ai].data;
+      }
+      if (!posAcc) continue;
+      const size_t elemCount = prim.indices ? prim.indices->count : posAcc->count;
+      float* raw = new float[elemCount * 15];
+      for (size_t i = 0; i < elemCount; ++i) {
+        const cgltf_size vi = prim.indices ? cgltf_accessor_read_index(prim.indices, i) : i;
+        float p[3] = {0, 0, 0}, n[3] = {0, 0, 1}, u[2] = {0, 0};
+        cgltf_accessor_read_float(posAcc, vi, p, 3);
+        if (nrmAcc) cgltf_accessor_read_float(nrmAcc, vi, n, 3);
+        if (uvAcc) cgltf_accessor_read_float(uvAcc, vi, u, 2);
+        float* dst = raw + i * 15;
+        dst[0] = p[0]; dst[1] = p[1]; dst[2] = p[2];
+        dst[3] = n[0]; dst[4] = n[1]; dst[5] = n[2];
+        dst[6] = u[0]; dst[7] = u[1]; dst[8] = 0.0f;
+        dst[9] = 1.0f; dst[10] = 0.0f; dst[11] = 0.0f;
+        dst[12] = 0.0f; dst[13] = 1.0f; dst[14] = 0.0f;
+      }
+      Material mat;
+      std::vector<unsigned int> indices;
+      resource->GetResource()->AddTriangleMesh(mat, raw, static_cast<int>(elemCount * 15), indices);
+    }
+  }
+  cgltf_free(data);
 }
 
 }  // namespace blunted

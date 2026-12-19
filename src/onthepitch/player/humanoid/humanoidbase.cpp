@@ -267,7 +267,7 @@ HumanoidBase::HumanoidBase(PlayerBase* player, Match* match,
       ResourceManagerPool::GetInstance()
           .GetManager<GeometryData>(e_ResourceType_GeometryData)
           ->Fetch("media/objects/players/hairstyles/" + player->GetPlayerData()->GetHairStyle() +
-                      ".ase",
+                      ".glb",
                   true, true);
   hairStyle = boost::static_pointer_cast<Geometry>(
       ObjectFactory::GetInstance().CreateObject("hairstyle", e_ObjectType_Geometry));

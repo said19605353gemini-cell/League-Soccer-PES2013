@@ -39,7 +39,7 @@ Officials::Officials(Match* match, boost::intrusive_ptr<Node> fullbodySourceNode
   boost::intrusive_ptr<Resource<GeometryData>> geometry =
       ResourceManagerPool::GetInstance()
           .GetManager<GeometryData>(e_ResourceType_GeometryData)
-          ->Fetch("media/objects/officials/yellowcard.ase", true);
+          ->Fetch("media/objects/officials/yellowcard.glb", true);
   yellowCard = boost::static_pointer_cast<Geometry>(
       ObjectFactory::GetInstance().CreateObject("yellowcard", e_ObjectType_Geometry));
   GetScene3D()->CreateSystemObjects(yellowCard);
@@ -49,7 +49,7 @@ Officials::Officials(Match* match, boost::intrusive_ptr<Node> fullbodySourceNode
 
   geometry = ResourceManagerPool::GetInstance()
                  .GetManager<GeometryData>(e_ResourceType_GeometryData)
-                 ->Fetch("media/objects/officials/redcard.ase", true);
+                 ->Fetch("media/objects/officials/redcard.glb", true);
   redCard = boost::static_pointer_cast<Geometry>(
       ObjectFactory::GetInstance().CreateObject("redcard", e_ObjectType_Geometry));
   GetScene3D()->CreateSystemObjects(redCard);

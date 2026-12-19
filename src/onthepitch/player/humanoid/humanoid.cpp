@@ -2923,8 +2923,8 @@ signed int Humanoid::GetBestCheatableAnimID(
           radiusCheatOffset += 0.15f;
         }
         if (functionType == e_FunctionType_Shot) {
-          radiusFactor *= 1.3f;
-          radiusCheatOffset += 0.15f;
+          radiusFactor *= (ballPos.coords[2] > 0.35f) ? 1.55f : 1.3f;
+          radiusCheatOffset += (ballPos.coords[2] > 0.35f) ? 0.25f : 0.15f;
         }
 
         if ((functionType == e_FunctionType_Trap || functionType == e_FunctionType_BallControl) &&

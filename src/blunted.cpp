@@ -6,6 +6,7 @@
 #include "base/utils.hpp"
 #include "framework/scheduler.hpp"
 #include "loaders/aseloader.hpp"
+#include "loaders/gltfloader.hpp"
 #include "loaders/imageloader.hpp"
 #include "loaders/wavloader.hpp"
 #include "managers/environmentmanager.hpp"
@@ -93,6 +94,9 @@ void Initialize(Properties& config) {
 
   aseLoader = new ASELoader();
   geometryDataResourceManager->RegisterLoader("ase", aseLoader);
+  auto* gltfGeomLoader = new GltfGeometryLoader();
+  geometryDataResourceManager->RegisterLoader("glb", gltfGeomLoader);
+  geometryDataResourceManager->RegisterLoader("gltf", gltfGeomLoader);
   imageLoader = new ImageLoader();
   surfaceResourceManager->RegisterLoader("ktx2", imageLoader);
   surfaceResourceManager->RegisterLoader("jpg", imageLoader);

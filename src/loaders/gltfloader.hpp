@@ -9,6 +9,9 @@
 #include "base/math/matrix4.hpp"
 #include "base/math/vector3.hpp"
 
+#include "managers/resourcemanager.hpp"
+#include "scene/resources/geometrydata.hpp"
+
 namespace blunted {
 
 struct GltfPrimitive {
@@ -43,6 +46,14 @@ bool LoadGlbModel(const std::string& filename, GltfModel& outModel,
 
 // Thread-safe process-wide cache for repeated player instantiation. Returns nullptr on load failure.
 const GltfModel* GetCachedGlbModel(const std::string& filename);
+
+class GltfGeometryLoader : public Loader<GeometryData> {
+public:
+  GltfGeometryLoader() = default;
+  virtual ~GltfGeometryLoader() = default;
+  virtual void Load(const std::string& filename,
+                    boost::intrusive_ptr<Resource<GeometryData>> resource) override;
+};
 
 }  // namespace blunted
 

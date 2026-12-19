@@ -58,6 +58,25 @@ VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui
                      TR("visualoptions_randomize_sun"));
   randomizeSunButton->sig_OnClick.connect([this](...) { OnRandomizeSun(); });
 
+  Gui2Caption* resCapCaption = new Gui2Caption(windowManager, "caption_visualoptions_rescap", 0, 0,
+                                               26, 3, "Resolution");
+  auto* resCapButton = new Gui2Button(windowManager, "button_visualoptions_rescap", 0, 0, 32, 3, "");
+  auto updateResLabel = [resCapButton]() {
+    int cap = GetConfiguration()->GetInt("graphics_res_cap", 720);
+    if (cap == 540) resCapButton->SetCaption("540p (Fast)");
+    else if (cap == 720) resCapButton->SetCaption("720p (Default)");
+    else if (cap == 1080) resCapButton->SetCaption("1080p (HD)");
+    else resCapButton->SetCaption("Native (Max)");
+  };
+  updateResLabel();
+  resCapButton->sig_OnClick.connect([updateResLabel](...) {
+    int cap = GetConfiguration()->GetInt("graphics_res_cap", 720);
+    int next = (cap == 540) ? 720 : (cap == 720) ? 1080 : (cap == 1080) ? 0 : 540;
+    GetConfiguration()->Set("graphics_res_cap", next);
+    GetConfiguration()->SaveFile(GetConfigFilename());
+    updateResLabel();
+  });
+
   Gui2Button* backButton = new Gui2Button(windowManager, "button_visualoptions_back", 0, 0, 32, 3,
                                           Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
@@ -70,8 +89,10 @@ VisualOptionsPage::VisualOptionsPage(Gui2WindowManager* windowManager, const Gui
   grid->AddView(timeOfDayButton, 2, 1);
   grid->AddView(weatherCaption, 3, 0);
   grid->AddView(weatherButton, 3, 1);
-  grid->AddView(randomizeSunButton, 4, 1);
-  grid->AddView(backButton, 5, 1);
+  grid->AddView(resCapCaption, 4, 0);
+  grid->AddView(resCapButton, 4, 1);
+  grid->AddView(randomizeSunButton, 5, 1);
+  grid->AddView(backButton, 6, 1);
 
   frame->AddView(grid);
   grid->UpdateLayout(0.6f);

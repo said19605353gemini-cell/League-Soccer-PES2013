@@ -3340,6 +3340,27 @@ GraphicsPage::GraphicsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   weatherButton->sig_OnClick.connect([this](...) { OnCycleWeather(); });
   addOpt(weatherButton);
 
+  auto* resCapButton =
+      new Gui2Button(windowManager, "button_graphics_rescap", 0, 0, 30, 3, "");
+  auto updateResCapLabel = [resCapButton]() {
+    if (!resCapButton || !resCapButton->GetCaptionWidget()) return;
+    int cap = GetConfiguration()->GetInt("graphics_res_cap", 720);
+    std::string label = (cap == 540) ? "540p (Fast)"
+                        : (cap == 720) ? "720p (Default)"
+                        : (cap == 1080) ? "1080p (HD)"
+                        : "Native (Max)";
+    resCapButton->GetCaptionWidget()->SetCaption("Resolution Cap: " + label);
+  };
+  updateResCapLabel();
+  resCapButton->sig_OnClick.connect([updateResCapLabel](...) {
+    int cap = GetConfiguration()->GetInt("graphics_res_cap", 720);
+    int next = (cap == 540) ? 720 : (cap == 720) ? 1080 : (cap == 1080) ? 0 : 540;
+    GetConfiguration()->SetInt("graphics_res_cap", next);
+    GetConfiguration()->SaveFile(GetConfigFilename());
+    updateResCapLabel();
+  });
+  addOpt(resCapButton);
+
   if (col != 0) {
     col = 0;
     row++;
