@@ -49,7 +49,7 @@ body {
   left: 0;
   width: 100%;
   height: 100%;
-  decorator: vertical-gradient(#060e1e44 #040a16bb);
+  decorator: vertical-gradient(#0b2b5e88 #040a16e0);
   pointer-events: none;
 }
 

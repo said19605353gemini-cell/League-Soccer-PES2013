@@ -2042,8 +2042,12 @@ void SokolRenderer3D::ExecuteRenderViewDirect(int viewID, const ViewBuffer& buff
 #endif
         sg_apply_bindings(&bind);
 
-        fsU.groundAmbientAndSpec[3] = idxChunk.material.specular_amount;
-        fsU.materialParams[0] = idxChunk.material.shininess;
+        const bool isPlayerOrBall =
+            (vsU.useSkinning[0] > 0.5f) ||
+            (idxChunk.material.diffuseTexture &&
+             idxChunk.material.diffuseTexture->GetIdentString().find("ball") != std::string::npos);
+        fsU.groundAmbientAndSpec[3] = isPlayerOrBall ? idxChunk.material.specular_amount : 0.0f;
+        fsU.materialParams[0] = isPlayerOrBall ? idxChunk.material.shininess : 0.02f;
         fsU.materialParams[1] = static_cast<float>(idxChunk.material.self_illumination.coords[0]);
         fsU.ringPos0[3] = isGoalNet ? 1.0f : 0.0f;
         fsU.ringColor1[3] = skyboxPass ? 1.0f : 0.0f;
