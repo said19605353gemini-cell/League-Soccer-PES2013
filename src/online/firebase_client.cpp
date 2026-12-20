@@ -548,15 +548,22 @@ bool FirebaseClient::ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& 
     return false;
   }
 
-  const std::string url = FirestoreBaseUrl() + "/rooms?pageSize=50";
+  const std::string queryUrl = FirestoreBaseUrl() + ":runQuery";
+  const std::string queryBody =
+      R"({"structuredQuery":{"from":[{"collectionId":"rooms"}],"orderBy":[{"field":{"fieldPath":"createdAt"},"direction":"DESCENDING"}],"limit":50}})";
   std::string resp;
   int code = 0;
-  if (!HttpRequest("GET", url, "", user.idToken, resp, code, outError)) {
-    return false;
-  }
-  if (code < 200 || code >= 300) {
-    outError = ExtractFirebaseError(resp, code);
-    return false;
+  bool usedQuery = HttpRequest("POST", queryUrl, queryBody, user.idToken, resp, code, outError) &&
+                   code >= 200 && code < 300;
+  if (!usedQuery) {
+    const std::string url = FirestoreBaseUrl() + "/rooms?pageSize=200";
+    if (!HttpRequest("GET", url, "", user.idToken, resp, code, outError)) {
+      return false;
+    }
+    if (code < 200 || code >= 300) {
+      outError = ExtractFirebaseError(resp, code);
+      return false;
+    }
   }
 
   JsonValue root;
@@ -570,26 +577,39 @@ bool FirebaseClient::ListRooms(const OnlineUser& user, std::vector<OnlineRoom>& 
   constexpr int64_t kHostDeadMs = 30 * 1000;
   constexpr int64_t kGuestDeadLobbyMs = 15 * 1000;
   constexpr int64_t kGuestDeadMatchMs = 45 * 1000;
-  const JsonValue* docs = root.Get("documents");
-  if (docs && docs->IsArray()) {
-    for (const auto& doc : docs->arrayVal) {
-      OnlineRoom r;
-      if (!FieldsJsonToRoom(doc, r))
-        continue;
-      if (r.status == "closed")
-        continue;
-      if (r.updatedAtMs > 0 && (now - r.updatedAtMs) > kRoomStaleMs)
-        continue;
-      const int64_t gDead = (r.status == "in_match") ? kGuestDeadMatchMs : kGuestDeadLobbyMs;
-      if (!r.guestUid.empty() && r.guestHeartbeatMs > 0 && (now - r.guestHeartbeatMs) > gDead) {
-        r.guestUid.clear();
-        r.guestName.clear();
+
+  auto handleDoc = [&](const JsonValue& doc) {
+    OnlineRoom r;
+    if (!FieldsJsonToRoom(doc, r))
+      return;
+    if (r.status == "closed")
+      return;
+    if (r.updatedAtMs > 0 && (now - r.updatedAtMs) > kRoomStaleMs)
+      return;
+    const int64_t gDead = (r.status == "in_match") ? kGuestDeadMatchMs : kGuestDeadLobbyMs;
+    if (!r.guestUid.empty() && r.guestHeartbeatMs > 0 && (now - r.guestHeartbeatMs) > gDead) {
+      r.guestUid.clear();
+      r.guestName.clear();
+    }
+    if (r.status != "in_match" && r.hostHeartbeatMs > 0 && (now - r.hostHeartbeatMs) > kHostDeadMs &&
+        r.guestUid.empty()) {
+      return;
+    }
+    outRooms.push_back(std::move(r));
+  };
+
+  if (usedQuery && root.IsArray()) {
+    for (const auto& entry : root.arrayVal) {
+      const JsonValue* doc = entry.Get("document");
+      if (doc)
+        handleDoc(*doc);
+    }
+  } else {
+    const JsonValue* docs = root.Get("documents");
+    if (docs && docs->IsArray()) {
+      for (const auto& doc : docs->arrayVal) {
+        handleDoc(doc);
       }
-      if (r.status != "in_match" && r.hostHeartbeatMs > 0 && (now - r.hostHeartbeatMs) > kHostDeadMs &&
-          r.guestUid.empty()) {
-        continue;
-      }
-      outRooms.push_back(std::move(r));
     }
   }
 
