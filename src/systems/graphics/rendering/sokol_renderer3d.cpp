@@ -3087,6 +3087,10 @@ bool SokolRenderer3D::CreateContext(int width, int height, int bpp, bool fullscr
     constexpr int kDefaultCapH = 4096;
     constexpr int kThresholdH = 4096;
     constexpr int kMinUserH = 270;
+#elif defined(__ANDROID__)
+    constexpr int kDefaultCapH = 720;
+    constexpr int kThresholdH = 760;
+    constexpr int kMinUserH = 400;
 #else
     const int cfgCapH = GetConfiguration()->GetInt("graphics_res_cap", 720);
     const int kDefaultCapH = (cfgCapH > 0) ? cfgCapH : 4096;
