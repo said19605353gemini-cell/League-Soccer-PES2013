@@ -93,6 +93,15 @@ GamePage::GamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageDat
 
   this->Show();
 
+  if (GetConfiguration() && !GetConfiguration()->GetBool("tutorial_controls_shown", false)) {
+    GetConfiguration()->SetBool("tutorial_controls_shown", true);
+    GetConfiguration()->SaveFile(GetConfigFilename());
+    if (match) {
+      match->SpamMessage("S:Pass  A:Cross  W:Through  D:Shoot  E:Sprint  C+D:Finesse  [/]:Tactic",
+                         5000);
+    }
+  }
+
   this->SetFocus();
 }
 

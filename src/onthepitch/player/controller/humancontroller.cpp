@@ -300,6 +300,15 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
             CastPlayer(), command.touchInfo.inputDirection, command.touchInfo.autoDirectionBias);
         command.touchInfo.desiredPower = clamp(pow(gaugeFactor, 0.6f), 0.01f, 1.0f);
 
+        // PES/FC Timed Finishing bonus when released inside the cyan sweet-spot (62%-74%)
+        if (gaugeFactor >= 0.62f && gaugeFactor <= 0.74f &&
+            (command.modifier & e_PlayerCommandModifier_Chip) == 0) {
+          command.touchInfo.desiredPower =
+              clamp(command.touchInfo.desiredPower * 1.12f, 0.68f, 0.96f);
+          match->AddExcitementBoost(0.25f, 1200);
+          match->SpamMessage("PERFECT SHOT!", 900);
+        }
+
         const TouchShotModifier touchMod = UserEventManager::GetInstance().ConsumeTouchShotModifier();
         if (touchMod == TouchShotModifier::Chip) {
           command.modifier |= e_PlayerCommandModifier_Chip;

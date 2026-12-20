@@ -1533,6 +1533,12 @@ void Match::TriggerCameraShake(float intensity, int duration_ms) {
   }
 }
 
+void Match::TriggerImpactFreeze(int duration_ms) {
+  if (duration_ms <= 0 || online::OnlineSession::GetInstance().IsInOnlineMatch())
+    return;
+  impactFreezeTimer_ms = std::max(impactFreezeTimer_ms, static_cast<int>(clamp(duration_ms, 10, 90)));
+}
+
 void Match::ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, bool caught) {
   if (defendingTeamID < 0 || defendingTeamID > 1)
     return;
@@ -2070,18 +2076,27 @@ void Match::UpdateIngameCamera() {
     }
 
   } else {
-    // scorer cam
-
+    // 2-angle broadcast goal celebration cam (Angle 1: hero close-up, Angle 2: stadium sweep)
     Vector3 targetPos = ball->Predict(0).Get2D();
     if (lastGoalScorer) {
       targetPos = lastGoalScorer->GetPosition();
     }
 
-    radian rot = (float)goalScoredTimer * 0.0005f;
-    cameraOrientation.SetAngleAxis(0.45f * pi, Vector3(1, 0, 0));
-    cameraNodeOrientation.SetAngleAxis(rot, Vector3(0, 0, 1));
-    cameraNodePosition = targetPos + Vector3(0, -1, 0).GetRotated2D(rot) * 15.0f + Vector3(0, 0, 3);
-    cameraFOV = 35.0f;
+    if (goalScoredTimer < 2600) {
+      const radian rot = static_cast<float>(goalScoredTimer) * 0.00055f;
+      cameraOrientation.SetAngleAxis(0.46f * pi, Vector3(1, 0, 0));
+      cameraNodeOrientation.SetAngleAxis(rot, Vector3(0, 0, 1));
+      cameraNodePosition =
+          targetPos + Vector3(0, -1, 0).GetRotated2D(rot) * 11.5f + Vector3(0, 0, 2.3f);
+      cameraFOV = 31.0f;
+    } else {
+      const radian rot = 1.43f + static_cast<float>(goalScoredTimer - 2600) * 0.00032f;
+      cameraOrientation.SetAngleAxis(0.39f * pi, Vector3(1, 0, 0));
+      cameraNodeOrientation.SetAngleAxis(rot, Vector3(0, 0, 1));
+      cameraNodePosition =
+          targetPos + Vector3(0, -1, 0).GetRotated2D(rot) * 23.0f + Vector3(0, 0, 8.8f);
+      cameraFOV = 38.0f;
+    }
 
     cameraNearCap = 1;
     cameraFarCap = 220;
@@ -2174,6 +2189,18 @@ void Match::Process() {
         }
       }
     }
+  }
+
+  if (impactFreezeTimer_ms > 0 && !pause) {
+    impactFreezeTimer_ms = std::max(0, impactFreezeTimer_ms - 10);
+    if (cameraShakeTimer_ms > 0) {
+      cameraShakeTimer_ms = std::max(0, cameraShakeTimer_ms - 10);
+      if (cameraShakeTimer_ms == 0)
+        cameraShakeIntensity = 0.0f;
+    }
+    if (autoUpdateIngameCamera)
+      UpdateIngameCamera();
+    return;
   }
 
   if (!pause) {
@@ -2350,7 +2377,8 @@ void Match::Process() {
         }
         recentShotActive = false;
         periodGoals++;
-        AddExcitementBoost(1.0f, 5000);
+        const bool isLateGoal = (matchTime_ms >= 75UL * 60000UL);
+        AddExcitementBoost(1.0f, isLateGoal ? 6500 : 5000);
 
         RumblePlayingPads(0.8f, 0.8f, 1000);
         TriggerCameraShake(0.32f, 380);

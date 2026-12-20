@@ -151,6 +151,7 @@ public:
   void TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, float shotSpeed);
   void ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, bool caught);
   void TriggerCameraShake(float intensity, int duration_ms);
+  void TriggerImpactFreeze(int duration_ms);
   bool IsShotDramaActive() const { return shotDramaTimer_ms > 0; }
   bool IsRecentShotThreat() const {
     return shotDramaTimer_ms > 0 ||
@@ -556,6 +557,7 @@ protected:
   float cameraShakeIntensity = 0.0f;
   int cameraShakeTimer_ms = 0;
   int cameraShakeDuration_ms = 1;
+  int impactFreezeTimer_ms = 0;
 
   int prevPossessionTeamID = -1;
   unsigned long possessionChangeTime_ms = 0;
