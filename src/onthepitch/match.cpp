@@ -1998,6 +1998,18 @@ void Match::UpdateIngameCamera() {
       cameraNearCap = 35.0f;
       cameraFarCap = 260.0f;
 
+    } else if (IsInSetPiece() && GetReferee()->GetBuffer().desiredSetPiece == e_SetPiece_Corner) {
+      // PES 2013 behind-the-taker corner kick camera looking into the penalty box
+      Vector3 ballPos2D = ball->Predict(0).Get2D();
+      Vector3 dir = focusPlayerDir.Get2D().GetNormalized(Vector3(0, 1, 0));
+      const float yaw = std::atan2(dir.coords[0], dir.coords[1]);
+      cameraOrientation.SetAngleAxis(0.43f * pi, Vector3(1, 0, 0));
+      cameraNodeOrientation.SetAngleAxis(-yaw, Vector3(0, 0, 1));
+      cameraNodePosition = ballPos2D - dir * 5.2f + Vector3(0.0f, 0.0f, 2.3f);
+      cameraFOV = 36.0f;
+      cameraNearCap = 1.0f;
+      cameraFarCap = 220.0f;
+
     } else if (camMode == e_CameraType::Player) {
       // Player follow behind controlled player looking toward opponent goal
       Vector3 dir = focusPlayerDir.Get2D().GetNormalized(Vector3(1, 0, 0));

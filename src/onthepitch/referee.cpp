@@ -361,6 +361,12 @@ void Referee::BallTouched() {
           buffer.prepareTime = match->GetActualTime_ms() + 2000;
           buffer.startTime = buffer.prepareTime + 2000;
           buffer.restartPos = playerIter->second;
+          // Always keep offside/free-kick restart position comfortably inside the pitch
+          buffer.restartPos.coords[0] =
+              clamp(buffer.restartPos.coords[0], -pitchHalfW + 3.0f, pitchHalfW - 3.0f);
+          buffer.restartPos.coords[1] =
+              clamp(buffer.restartPos.coords[1], -pitchHalfH + 3.0f, pitchHalfH - 3.0f);
+          buffer.restartPos.coords[2] = 0.0f;
           buffer.teamID = abs(lastTouchTeamID - 1);
           buffer.active = true;
           match->SpamMessage(Localization::GetInstance().Translate("ingame_offside") + "!");
