@@ -121,11 +121,11 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   staminaImage[0]->Hide();
 
   powerGaugeBgImage[0] =
-      new Gui2Image(windowManager, "hud_player0_power_bg", 2.2f, 89.2f, 23.6f, 1.5f);
+      new Gui2Image(windowManager, "hud_player0_power_bg", 0.0f, 0.0f, 5.8f, 0.65f);
   this->AddView(powerGaugeBgImage[0]);
   powerGaugeBgImage[0]->Hide();
 
-  powerGaugeImage[0] = new Gui2Image(windowManager, "hud_player0_power", 2.2f, 89.2f, 23.6f, 1.5f);
+  powerGaugeImage[0] = new Gui2Image(windowManager, "hud_player0_power", 0.0f, 0.0f, 5.8f, 0.65f);
   this->AddView(powerGaugeImage[0]);
   powerGaugeImage[0]->Hide();
 
@@ -158,11 +158,11 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   staminaImage[1]->Hide();
 
   powerGaugeBgImage[1] =
-      new Gui2Image(windowManager, "hud_player1_power_bg", 74.2f, 89.2f, 23.6f, 1.5f);
+      new Gui2Image(windowManager, "hud_player1_power_bg", 0.0f, 0.0f, 5.8f, 0.65f);
   this->AddView(powerGaugeBgImage[1]);
   powerGaugeBgImage[1]->Hide();
 
-  powerGaugeImage[1] = new Gui2Image(windowManager, "hud_player1_power", 74.2f, 89.2f, 23.6f, 1.5f);
+  powerGaugeImage[1] = new Gui2Image(windowManager, "hud_player1_power", 0.0f, 0.0f, 5.8f, 0.65f);
   this->AddView(powerGaugeImage[1]);
   powerGaugeImage[1]->Hide();
 
@@ -424,8 +424,21 @@ void Gui2PlayerHUD::Put() {
         updateGpuScaledBar(pwrImg, gaugeFactor, band, lastPowerColorBand[t], color);
         lastPowerGauge[t] = gaugeFactor;
       }
-      powerGaugeBgImage[t]->Hide();
-      powerGaugeImage[t]->Hide();
+      Player* gaugePlayer = (!gamers.empty() && gamers[0]->GetSelectedPlayerID() >= 0)
+                                ? team->GetPlayer(gamers[0]->GetSelectedPlayerID())
+                                : nullptr;
+      if (gaugePlayer && gaugePlayer->IsActive() && match->GetCamera()) {
+        const Vector3 footScreen = GetProjectedCoord(gaugePlayer->GetPosition(), match->GetCamera());
+        const float gx = footScreen.coords[0] - 2.9f;
+        const float gy = footScreen.coords[1] + 0.8f;
+        powerGaugeBgImage[t]->SetPosition(gx, gy);
+        powerGaugeImage[t]->SetPosition(gx, gy);
+        powerGaugeBgImage[t]->Show();
+        powerGaugeImage[t]->Show();
+      } else {
+        powerGaugeBgImage[t]->Hide();
+        powerGaugeImage[t]->Hide();
+      }
     } else {
       if (lastPowerGauge[t] > 0.01f || !showPowerBar) {
         powerGaugeBgImage[t]->Hide();
