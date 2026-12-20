@@ -111,7 +111,7 @@ service cloud.firestore {
     function isValidUserDoc(d) {
       return hasOnlyAllowedFields([
                'username', 'usernameLower', 'accountType',
-               'createdAt', 'lastLoginAt', 'wins', 'losses', 'draws'
+               'createdAt', 'lastLoginAt', 'wins', 'losses', 'draws', 'elo'
              ]) &&
              isValidString(d.username, 1, 32) &&
              isValidString(d.usernameLower, 1, 32) &&
@@ -120,7 +120,8 @@ service cloud.firestore {
              d.lastLoginAt is int && d.lastLoginAt >= 0 &&
              d.wins is int && d.wins >= 0 &&
              d.losses is int && d.losses >= 0 &&
-             d.draws is int && d.draws >= 0;
+             d.draws is int && d.draws >= 0 &&
+             d.get('elo', 1000) is int && d.get('elo', 1000) >= 0 && d.get('elo', 1000) <= 10000;
     }
 
     function isValidUsernameDoc(d) {
