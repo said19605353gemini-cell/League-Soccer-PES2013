@@ -699,6 +699,12 @@ void MatchOptionsPage::StepSettingRow(int row, int delta) {
 }
 
 void MatchOptionsPage::ActivateDockItem(int index) {
+  const bool onlineGuest = onlineFlow && !online::OnlineSession::GetInstance().IsHost();
+  if (onlineGuest && (index == 2 || index == 3 || index == 6)) {
+    // Only room host may change Ball, Stadium/Time/Weather, and Match Settings online
+    windowManager->PlayClickSound();
+    return;
+  }
   windowManager->PlayClickSound();
   switch (index) {
     case 0:
@@ -811,6 +817,24 @@ void MatchOptionsPage::Process() {
         homeLeagueName = QueryLeagueNameForTeam(GetMenuTask()->GetTeamID(0));
         awayLeagueName = QueryLeagueNameForTeam(GetMenuTask()->GetTeamID(1));
         needsRedraw = true;
+      }
+      if (!sess.IsHost()) {
+        // Keep guest's stadium, time of day, weather, ball & kits strictly synced with host
+        pes13::ApplyOnlineRoomMatchSettings(rm, false);
+        const int nextStadium = std::clamp(rm.matchStadium, 0, 17);
+        const int nextBall = std::clamp(rm.matchBall, 0, 4);
+        const int nextTime = std::clamp(rm.matchTimeOfDay, 0, 2);
+        const int nextWeather = std::clamp(rm.matchWeather, 0, 2);
+        if (stadium != nextStadium || ball != nextBall || timeOfDay != nextTime ||
+            weather != nextWeather || homeKit != rm.homeKit || awayKit != rm.awayKit) {
+          stadium = nextStadium;
+          ball = nextBall;
+          timeOfDay = nextTime;
+          weather = nextWeather;
+          homeKit = rm.homeKit;
+          awayKit = rm.awayKit;
+          needsRedraw = true;
+        }
       }
     }
   }
