@@ -52,6 +52,9 @@ public:
   void CalculateSituation();
 
   void UpdateTactics();
+  void SetMentalityLevel(int level);
+  void AdjustMentality(int delta);
+  int GetMentalityLevel() const { return mentalityLevel; }
 
   unsigned long GetEndApplyAttackingRun_ms() { return endApplyAttackingRun_ms; }
   Player* GetAttackingRunPlayer() { return attackingRunPlayer; }
@@ -83,6 +86,7 @@ protected:
   Properties liveTeamTactics;
 
   float offensivenessBias;
+  int mentalityLevel = 0;  // -2..+2 (Ultra-Def .. All-Out Attack)
 
   bool teamHasPossession;
   bool teamHasUniquePossession;

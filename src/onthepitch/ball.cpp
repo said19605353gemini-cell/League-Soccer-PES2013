@@ -353,6 +353,7 @@ BallSpatialInfo Ball::CalculatePrediction() {
 
         const float rumbleIntensity = clamp(momentumPredict.GetLength() * 0.05f, 0.2f, 1.0f);
         match->RumblePlayingPads(rumbleIntensity, rumbleIntensity, 250);
+        match->TriggerCameraShake(clamp(rumbleIntensity * 0.52f, 0.18f, 0.48f), 320);
       }
     }
 

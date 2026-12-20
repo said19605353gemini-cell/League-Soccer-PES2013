@@ -187,6 +187,20 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   for (int i = 0; i < 2; i++) {
     drawSlotBackground(staminaBgImage[i]);
     drawSlotBackground(powerGaugeBgImage[i]);
+    // PES 2013 timed-finish sweet-spot markers (62%-74%) on power bar background
+    if (powerGaugeBgImage[i] && powerGaugeBgImage[i]->GetImage2D()) {
+      boost::intrusive_ptr<Image2D> pbg = powerGaugeBgImage[i]->GetImage2D();
+      const Vector3 sz = pbg->GetSize();
+      const int pw = static_cast<int>(sz.coords[0]);
+      const int ph = static_cast<int>(sz.coords[1]);
+      if (pw > 10 && ph > 2) {
+        const int x0 = static_cast<int>(pw * 0.62f);
+        const int x1 = std::min(pw - 2, std::max(x0 + 2, static_cast<int>(pw * 0.74f)));
+        pbg->DrawRectangle(x0, 0, x1 - x0, 1, Vector3(90, 245, 255), 245);
+        pbg->DrawRectangle(x0, ph - 1, x1 - x0, 1, Vector3(90, 245, 255), 245);
+        pbg->OnChange();
+      }
+    }
     overheadCursorImage[i] =
         new Gui2Image(windowManager, "hud_overhead_cursor_" + int_to_str(i), 0.0f, 0.0f, 24.0f, 5.8f);
     this->AddView(overheadCursorImage[i]);
@@ -375,7 +389,8 @@ void Gui2PlayerHUD::Put() {
       if (showStamina) {
         staminaBgImage[t]->Show();
         staminaImage[t]->Show();
-        if (std::fabs(stamina - lastStamina[t]) > 0.01f) {
+        const bool fatigued = stamina < 0.25f;
+        if (fatigued || std::fabs(stamina - lastStamina[t]) > 0.01f) {
           boost::intrusive_ptr<Image2D> stmImg = staminaImage[t]->GetImage2D();
           int band = 0;
           Vector3 color;
@@ -386,8 +401,10 @@ void Gui2PlayerHUD::Put() {
             band = 1;
             color = Vector3(240, 195, 40);  // Yellow
           } else {
-            band = 2;
-            color = Vector3(225, 45, 45);  // Red
+            const bool blinkOn =
+                ((EnvironmentManager::GetInstance().GetTime_ms() / 280) & 1UL) == 0UL;
+            band = blinkOn ? 2 : 3;
+            color = blinkOn ? Vector3(255, 65, 65) : Vector3(160, 25, 25);  // Pulsing low-stamina warning
           }
           updateGpuScaledBar(stmImg, stamina, band, lastStaminaColorBand[t], color);
           lastStamina[t] = stamina;
@@ -411,12 +428,15 @@ void Gui2PlayerHUD::Put() {
         boost::intrusive_ptr<Image2D> pwrImg = powerGaugeImage[t]->GetImage2D();
         int band = 0;
         Vector3 color;
-        if (gaugeFactor < 0.5f) {
+        if (gaugeFactor < 0.62f) {
           band = 0;
           color = Vector3(50, 240, 50);  // Green
-        } else if (gaugeFactor < 0.8f) {
+        } else if (gaugeFactor <= 0.74f) {
+          band = 3;
+          color = Vector3(70, 245, 255);  // Sweet-spot Timed Shot / Ideal Power Zone
+        } else if (gaugeFactor < 0.85f) {
           band = 1;
-          color = Vector3(240, 240, 50);  // Yellow
+          color = Vector3(240, 225, 45);  // Yellow
         } else {
           band = 2;
           color = Vector3(255, 50, 50);  // Red

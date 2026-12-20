@@ -1306,7 +1306,28 @@ void TeamAIController::UpdateTactics() {
   // recentPossessionBias, possessionFactor); if (team->GetID() == 1) printf("team 1
   // recentPossessionBias: %f (possessionFactor: %f)\n", recentPossessionBias, possessionFactor);
 
-  offensivenessBias = offenseBias * 0.5f + recentPossessionBias * 0.5f;
+  offensivenessBias = clamp(offenseBias * 0.5f + recentPossessionBias * 0.5f +
+                                static_cast<float>(mentalityLevel) * 0.16f,
+                            0.0f, 1.0f);
+
+  if (mentalityLevel != 0) {
+    const float m = static_cast<float>(mentalityLevel) * 0.06f;
+    liveTeamTactics.Set(
+        "position_offense_depth_factor",
+        clamp(liveTeamTactics.GetReal("position_offense_depth_factor", 0.92f) + m, 0.5f, 1.0f));
+    liveTeamTactics.Set(
+        "position_defense_depth_factor",
+        clamp(liveTeamTactics.GetReal("position_defense_depth_factor", 0.80f) + m * 0.85f, 0.45f,
+              1.0f));
+    liveTeamTactics.Set(
+        "position_offense_midfieldfocus",
+        clamp(liveTeamTactics.GetReal("position_offense_midfieldfocus", 0.65f) + m * 1.1f, 0.25f,
+              1.0f));
+    liveTeamTactics.Set(
+        "position_defense_midfieldfocus",
+        clamp(liveTeamTactics.GetReal("position_defense_midfieldfocus", 0.55f) + m * 0.9f, 0.20f,
+              1.0f));
+  }
   // if (team->GetID() == 0) printf("T1 offensivenessBias: %f\n", offensivenessBias);
   // if (team->GetID() == 1) printf("T2 offensivenessBias: %f\n", offensivenessBias);
 
@@ -1335,6 +1356,15 @@ void TeamAIController::UpdateTactics() {
     }
     iter++;
   }
+}
+
+void TeamAIController::SetMentalityLevel(int level) {
+  mentalityLevel = clamp(level, -2, 2);
+  UpdateTactics();
+}
+
+void TeamAIController::AdjustMentality(int delta) {
+  SetMentalityLevel(mentalityLevel + delta);
 }
 
 SetPieceParams TeamAIController::GetSetPieceParams(e_SetPiece setPiece) {

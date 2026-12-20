@@ -1523,6 +1523,16 @@ void Match::TriggerShotDrama(int attackingTeamID, const Vector3& shotOrigin, flo
   }
 }
 
+void Match::TriggerCameraShake(float intensity, int duration_ms) {
+  if (intensity <= 0.0f || duration_ms <= 0)
+    return;
+  if (intensity >= cameraShakeIntensity || cameraShakeTimer_ms <= 0) {
+    cameraShakeIntensity = clamp(intensity, 0.0f, 1.0f);
+    cameraShakeDuration_ms = duration_ms;
+    cameraShakeTimer_ms = duration_ms;
+  }
+}
+
 void Match::ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, bool caught) {
   if (defendingTeamID < 0 || defendingTeamID > 1)
     return;
@@ -1534,6 +1544,9 @@ void Match::ExtendShotDramaForSave(int defendingTeamID, const Vector3& savePos, 
   shotDramaFocusPos = savePos;
   shotDramaDuration_ms = caught ? 240 : 320;
   shotDramaTimer_ms = shotDramaDuration_ms;
+
+  TriggerCameraShake(caught ? 0.14f : 0.24f, caught ? 160 : 240);
+  RumblePlayingPads(caught ? 0.22f : 0.36f, caught ? 0.32f : 0.58f, caught ? 120 : 180);
 
   // Keep brief save focus without bogging down gameplay pace
   if (!online::OnlineSession::GetInstance().IsInOnlineMatch()) {
@@ -2046,6 +2059,16 @@ void Match::UpdateIngameCamera() {
       cameraFOV = clamp(cameraFOV - 6.5f * dramaW, 14.0f, 52.0f);
     }
 
+    if (cameraShakeTimer_ms > 0 && cameraShakeDuration_ms > 0) {
+      const float env = static_cast<float>(cameraShakeTimer_ms) /
+                        static_cast<float>(cameraShakeDuration_ms);
+      const float amp = cameraShakeIntensity * env * env;
+      const float t = static_cast<float>(actualTime_ms) * 0.065f;
+      cameraNodePosition.coords[0] += std::sin(t * 1.9f) * amp * 0.55f;
+      cameraNodePosition.coords[1] += std::cos(t * 2.3f) * amp * 0.42f;
+      cameraNodePosition.coords[2] += std::sin(t * 3.1f) * amp * 0.28f;
+    }
+
   } else {
     // scorer cam
 
@@ -2274,6 +2297,12 @@ void Match::Process() {
     if (shotDramaTimer_ms <= 0 && shotDramaSlowMoActive) {
       ClearShotDrama();
     }
+    if (cameraShakeTimer_ms > 0) {
+      cameraShakeTimer_ms = std::max(0, cameraShakeTimer_ms - 10);
+      if (cameraShakeTimer_ms == 0) {
+        cameraShakeIntensity = 0.0f;
+      }
+    }
     if (IsGoalScored())
       goalScoredTimer += 10;
     else
@@ -2324,6 +2353,7 @@ void Match::Process() {
         AddExcitementBoost(1.0f, 5000);
 
         RumblePlayingPads(0.8f, 0.8f, 1000);
+        TriggerCameraShake(0.32f, 380);
 
         // find out who scored
         bool ownGoal = true;

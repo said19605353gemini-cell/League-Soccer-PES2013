@@ -590,6 +590,26 @@ void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
     }
   }
 
+  // PES 2013 live Attack/Defense tactical mentality switch ('[' / ']')
+  if (event->GetKeyOnce(SDLK_LEFTBRACKET) || event->GetKeyOnce(SDLK_RIGHTBRACKET)) {
+    if (match && !match->GetPause()) {
+      const int delta = event->GetKeyOnce(SDLK_RIGHTBRACKET) ? 1 : -1;
+      for (int t = 0; t < 2; ++t) {
+        Team* tm = match->GetTeam(t);
+        if (tm && tm->GetHumanGamerCount() > 0 && tm->GetController()) {
+          tm->GetController()->AdjustMentality(delta);
+          const int lvl = tm->GetController()->GetMentalityLevel();
+          static const char* kMentalityLabels[5] = {
+              "DEFENSE -- (Park the Bus)", "DEFENSE -", "BALANCED", "ATTACK +",
+              "ALL-OUT ATTACK ++"};
+          match->SpamMessage(std::string("[TACTIC] ") + kMentalityLabels[lvl + 2], 1800);
+          break;
+        }
+      }
+      return;
+    }
+  }
+
   if (event->GetKeyOnce(SDLK_ESCAPE)) {
     if (EnvironmentManager::GetInstance().GetTime_ms() >= createdAt_ms + 600) {
       event->Accept();
