@@ -211,55 +211,66 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
     lastPowerColorBand[i] = -1;
   }
 
-  // Initialize pooled Shot Trail orbs (cyan/white additive-feel trail)
-  for (int i = 0; i < kTrailPoints; ++i) {
-    const float sz = 1.05f - i * 0.11f;
-    shotTrailImage[i] =
-        new Gui2Image(windowManager, "hud_shot_trail_" + int_to_str(i), 0.0f, 0.0f, sz, sz * 1.4f);
-    this->AddView(shotTrailImage[i]);
-    if (auto img = shotTrailImage[i]->GetImage2D()) {
-      const Vector3 s = img->GetSize();
-      const int w = std::max(1, static_cast<int>(s.coords[0]));
-      const int h = std::max(1, static_cast<int>(s.coords[1]));
-      const int alpha = std::max(38, 175 - i * 24);
-      const Vector3 col = (i < 2) ? Vector3(235, 252, 255) : Vector3(85, 225, 255);
-      img->DrawRectangle(0, 0, w, h, col, alpha);
-      img->OnChange();
+  auto drawSoftDisc = [](Gui2Image* view, const Vector3& col, int peakAlpha) {
+    if (!view || !view->GetImage2D())
+      return;
+    auto img = view->GetImage2D();
+    const Vector3 s = img->GetSize();
+    const int w = std::max(1, static_cast<int>(s.coords[0]));
+    const int h = std::max(1, static_cast<int>(s.coords[1]));
+    img->DrawRectangle(0, 0, w, h, Vector3(0, 0, 0), 0);
+    const float cx = (w - 1) * 0.5f;
+    const float cy = (h - 1) * 0.5f;
+    const float rx = std::max(1.0f, w * 0.5f);
+    const float ry = std::max(1.0f, h * 0.5f);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const float dx = (x - cx) / rx;
+        const float dy = (y - cy) / ry;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 >= 1.0f)
+          continue;
+        const float falloff = (1.0f - d2);
+        const int a = static_cast<int>(peakAlpha * falloff * falloff);
+        if (a > 0) {
+          img->PutPixel(x, y, col, a);
+        }
+      }
     }
+    img->OnChange();
+  };
+
+  // Initialize pooled Shot Trail soft circular wisps (never blocky rectangles)
+  for (int i = 0; i < kTrailPoints; ++i) {
+    const float sz = 0.72f - i * 0.08f;
+    shotTrailImage[i] =
+        new Gui2Image(windowManager, "hud_shot_trail_" + int_to_str(i), 0.0f, 0.0f, sz, sz * 1.35f);
+    this->AddView(shotTrailImage[i]);
+    const int alpha = std::max(14, 72 - i * 11);
+    const Vector3 col = (i < 2) ? Vector3(240, 250, 255) : Vector3(130, 225, 255);
+    drawSoftDisc(shotTrailImage[i], col, alpha);
     shotTrailImage[i]->Hide();
     trailValid[i] = false;
   }
 
-  // Initialize pooled Goal Confetti sprites
+  // Initialize pooled Goal Confetti sprites (small tilted-feel circles/dots)
   static const Vector3 kConfettiPalette[5] = {
       Vector3(255, 215, 0),   Vector3(0, 210, 255),  Vector3(255, 70, 120),
       Vector3(120, 255, 140), Vector3(255, 255, 255)};
   for (int i = 0; i < kConfettiCount; ++i) {
     confettiImage[i] =
-        new Gui2Image(windowManager, "hud_confetti_" + int_to_str(i), 0.0f, 0.0f, 0.65f, 1.15f);
+        new Gui2Image(windowManager, "hud_confetti_" + int_to_str(i), 0.0f, 0.0f, 0.55f, 0.90f);
     this->AddView(confettiImage[i]);
-    if (auto img = confettiImage[i]->GetImage2D()) {
-      const Vector3 s = img->GetSize();
-      const int w = std::max(1, static_cast<int>(s.coords[0]));
-      const int h = std::max(1, static_cast<int>(s.coords[1]));
-      img->DrawRectangle(0, 0, w, h, kConfettiPalette[i % 5], 230);
-      img->OnChange();
-    }
+    drawSoftDisc(confettiImage[i], kConfettiPalette[i % 5], 210);
     confettiImage[i]->Hide();
   }
 
-  // Initialize pooled Rain Splash sprites
+  // Initialize pooled Rain Splash soft tiny droplets
   for (int i = 0; i < 2; ++i) {
     rainSplashImage[i] =
-        new Gui2Image(windowManager, "hud_rain_splash_" + int_to_str(i), 0.0f, 0.0f, 1.4f, 0.6f);
+        new Gui2Image(windowManager, "hud_rain_splash_" + int_to_str(i), 0.0f, 0.0f, 0.50f, 0.50f);
     this->AddView(rainSplashImage[i]);
-    if (auto img = rainSplashImage[i]->GetImage2D()) {
-      const Vector3 s = img->GetSize();
-      const int w = std::max(1, static_cast<int>(s.coords[0]));
-      const int h = std::max(1, static_cast<int>(s.coords[1]));
-      img->DrawRectangle(0, 0, w, h, Vector3(205, 235, 255), 140);
-      img->OnChange();
-    }
+    drawSoftDisc(rainSplashImage[i], Vector3(220, 240, 255), 85);
     rainSplashImage[i]->Hide();
   }
 
@@ -557,17 +568,20 @@ void Gui2PlayerHUD::Put() {
     Ball* ball = match->GetBall();
     const Vector3 ballPos = ball->GetPositionBuffer();
     const float ballSpeed = ball->GetMovement().GetLength();
-    if (ballSpeed >= 22.0f) {
+    if (ballSpeed >= 27.0f) {
       trailWorldPos[trailWriteIdx] = ballPos;
       trailValid[trailWriteIdx] = true;
       trailWriteIdx = (trailWriteIdx + 1) % kTrailPoints;
       for (int i = 0; i < kTrailPoints; ++i) {
         const int idx = (trailWriteIdx - 1 - i + kTrailPoints) % kTrailPoints;
-        if (trailValid[idx] && shotTrailImage[i]) {
+        // Never cover the ball itself; only draw fading wisps trailing behind it
+        if (trailValid[idx] && shotTrailImage[i] &&
+            (trailWorldPos[idx] - ballPos).GetLength() > 0.65f) {
           const Vector3 sp = GetProjectedCoord(trailWorldPos[idx], match->GetCamera());
+          const float halfSz = (0.72f - i * 0.08f) * 0.5f;
           if (sp.coords[0] > 1.0f && sp.coords[0] < 99.0f && sp.coords[1] > 1.0f &&
               sp.coords[1] < 99.0f) {
-            shotTrailImage[i]->SetPosition(sp.coords[0] - 0.5f, sp.coords[1] - 0.7f);
+            shotTrailImage[i]->SetPosition(sp.coords[0] - halfSz, sp.coords[1] - halfSz * 1.35f);
             shotTrailImage[i]->Show();
           } else {
             shotTrailImage[i]->Hide();
@@ -584,16 +598,16 @@ void Gui2PlayerHUD::Put() {
       }
     }
 
-    // Rain pitch splash when wet ball skids low
+    // Subtle rain splash droplets only on very fast low ground skids
     const bool wetSplash =
-        ball->GetWeatherWetness() > 0.35f && ballPos.coords[2] < 0.25f && ballSpeed > 8.5f;
+        ball->GetWeatherWetness() > 0.45f && ballPos.coords[2] < 0.16f && ballSpeed > 12.0f;
     if (wetSplash) {
       rainSplashFrame++;
       const Vector3 sp = GetProjectedCoord(ballPos, match->GetCamera());
       for (int i = 0; i < 2; ++i) {
         if (rainSplashImage[i]) {
-          const float ox = (i == 0 ? -1.1f : 0.3f) + ((rainSplashFrame % 5) - 2) * 0.15f;
-          const float oy = -0.35f - (rainSplashFrame % 3) * 0.18f;
+          const float ox = (i == 0 ? -0.45f : 0.15f) + ((rainSplashFrame % 3) - 1) * 0.12f;
+          const float oy = 0.05f - (rainSplashFrame % 2) * 0.18f;
           rainSplashImage[i]->SetPosition(sp.coords[0] + ox, sp.coords[1] + oy);
           rainSplashImage[i]->Show();
         }
