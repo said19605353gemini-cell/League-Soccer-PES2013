@@ -818,6 +818,9 @@ void Humanoid::Process() {
               match->TriggerShotDrama(team->GetID(), ballPos, touchVec.GetLength());
             }
           }
+          const int shotMin = static_cast<int>(match->GetMatchTime_ms() / 60000);
+          match->GetMatchData()->RecordShotEvent(team->GetID(), ballPos.coords[0],
+                                                 ballPos.coords[1], isOnTarget, false, shotMin);
         }
         if (distToGoal >= 22.0f && touchVec.GetLength() >= 24.0f) {
           match->TriggerCommentary(CommentaryEvent::LongRangeShot);

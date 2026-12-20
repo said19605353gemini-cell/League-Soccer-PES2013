@@ -214,6 +214,11 @@ void Gui2ScoreBoard::SyncRmlScoreboard() {
   st.netStatusLevel = netStatusLevel;
   st.homeGoals = goalCount[0];
   st.awayGoals = goalCount[1];
+  st.homeMentality = mentalityLevel[0];
+  st.awayMentality = mentalityLevel[1];
+  st.showMentality = true;
+  st.replayBadge = replayBadgeText;
+  st.shootoutText = shootoutText;
   RmlUiManager::GetInstance().SetScoreboardState(st);
 #endif
 }
@@ -286,6 +291,37 @@ void Gui2ScoreBoard::SetGoalCount(int teamID, int goalCount) {
   if (goalCountCaption[teamID]) {
     goalCountCaption[teamID]->SetCaption(int_to_str(goalCount));
   }
+#ifdef GF_USE_RMLUI
+  SyncRmlScoreboard();
+#endif
+}
+
+void Gui2ScoreBoard::SetMentalityLevels(int homeLevel, int awayLevel) {
+  if (mentalityLevel[0] == homeLevel && mentalityLevel[1] == awayLevel) {
+    return;
+  }
+  mentalityLevel[0] = homeLevel;
+  mentalityLevel[1] = awayLevel;
+#ifdef GF_USE_RMLUI
+  SyncRmlScoreboard();
+#endif
+}
+
+void Gui2ScoreBoard::SetReplayBadge(const std::string& badge) {
+  if (replayBadgeText == badge) {
+    return;
+  }
+  replayBadgeText = badge;
+#ifdef GF_USE_RMLUI
+  SyncRmlScoreboard();
+#endif
+}
+
+void Gui2ScoreBoard::SetShootoutText(const std::string& text) {
+  if (shootoutText == text) {
+    return;
+  }
+  shootoutText = text;
 #ifdef GF_USE_RMLUI
   SyncRmlScoreboard();
 #endif

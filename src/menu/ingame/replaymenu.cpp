@@ -82,6 +82,9 @@ void ReplayPage::OnClose() {
 
   GetScheduler()->ResetTaskSequenceTime("game");
   match->SetAutoUpdateIngameCamera(true);
+  if (match && match->GetScoreboard()) {
+    match->GetScoreboard()->SetReplayBadge("");
+  }
 
   if (stayInReplay)
     match->Pause(false);  // todo: handle gracefully instead of using stayInReplay :p only unpause
@@ -104,11 +107,29 @@ void ReplayPage::UpdateTimeLabel() {
   unsigned long replaySize_ms = maxTime_ms - minTime_ms;
   unsigned long elapsed_ms = actualTime_ms - minTime_ms;
   float positionPct = (replaySize_ms > 0) ? (elapsed_ms * 100.0f / replaySize_ms) : 0.0f;
-  // "elapsed / length (position%)"; the old trailing "-Ns" repeated the same
-  // information and read as "-0s" at the end of a replay.
-  std::string label = std::string(slowMotion ? "[0.4x] " : "") + int_to_str(elapsed_ms / 1000) +
-                      "s / " + int_to_str(replaySize_ms / 1000) + "s  (" +
-                      int_to_str(static_cast<int>(round(positionPct))) + "%)";
+  if (autoRun && closeWhenAutorunCompletes) {
+    // 2-angle automatic broadcast goal replay: behind-goal (cam 1) -> close orbit (cam 2)
+    const int targetCam = (positionPct < 55.0f) ? 1 : 2;
+    if (cam != targetCam) {
+      cam = targetCam;
+      modifierValue = (cam == 2) ? 0.35f : 0.0f;
+    }
+    if (cam == 2) {
+      modifierValue += 0.004f;
+      if (modifierValue > 1.0f)
+        modifierValue -= 2.0f;
+    }
+    if (match && match->GetScoreboard()) {
+      match->GetScoreboard()->SetReplayBadge(
+          cam == 1 ? "GOAL REPLAY  |  ANGLE 1/2 (START/ESC: SKIP)"
+                   : "GOAL REPLAY  |  ANGLE 2/2 (START/ESC: SKIP)");
+    }
+  }
+  std::string label =
+      std::string(autoRun && closeWhenAutorunCompletes ? "[GOAL REPLAY] " : "") +
+      std::string(slowMotion ? "[0.4x] " : "") + int_to_str(elapsed_ms / 1000) +
+      "s / " + int_to_str(replaySize_ms / 1000) + "s  (" +
+      int_to_str(static_cast<int>(round(positionPct))) + "%)";
   timeLabel->SetCaption(label);
   timeLabel->SetPosition(35.0f - timeLabel->GetTextWidthPercent() * 0.5f, 4.5f);
 }

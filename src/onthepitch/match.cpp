@@ -1407,6 +1407,78 @@ unsigned long Match::GetPeriodEndTime_ms() const {
   return static_cast<unsigned long>(PeriodEndMinute() + std::max(0, addedMinutes.load())) * 60000UL;
 }
 
+void Match::StartPenaltyShootout() {
+  shootoutActive = true;
+  shootoutKickResolved = false;
+  shootoutTurnTeam = 0;
+  shootoutScore[0] = 0;
+  shootoutScore[1] = 0;
+  shootoutKicks[0] = 0;
+  shootoutKicks[1] = 0;
+  if (matchData) {
+    matchData->SetShootoutPlayed(true);
+    matchData->SetShootoutScore(0, 0);
+    matchData->SetShootoutScore(1, 0);
+  }
+  SpamMessage("PENALTY SHOOTOUT!", 3000);
+  TriggerCommentary(CommentaryEvent::LateDrama);
+  AddExcitementBoost(0.75f, 5000);
+}
+
+void Match::RecordPenaltyShootoutOutcome(bool scored) {
+  if (!shootoutActive || shootoutKickResolved)
+    return;
+  shootoutKickResolved = true;
+  const int t = std::clamp(shootoutTurnTeam, 0, 1);
+  shootoutKicks[t]++;
+  if (scored) {
+    shootoutScore[t]++;
+    if (matchData) {
+      matchData->SetShootoutScore(t, shootoutScore[t]);
+    }
+    SpamMessage("PENALTY SCORED!  " + int_to_str(shootoutScore[0]) + " - " +
+                    int_to_str(shootoutScore[1]),
+                2200);
+    TriggerCommentary(CommentaryEvent::Goal);
+    AddExcitementBoost(0.85f, 3500);
+  } else {
+    SpamMessage("PENALTY MISSED!  " + int_to_str(shootoutScore[0]) + " - " +
+                    int_to_str(shootoutScore[1]),
+                2200);
+    TriggerCommentary(CommentaryEvent::Save);
+    AddExcitementBoost(0.65f, 2500);
+  }
+}
+
+bool Match::ShouldEndShootout() const {
+  if (!shootoutActive)
+    return false;
+  const int k0 = shootoutKicks[0];
+  const int k1 = shootoutKicks[1];
+  const int s0 = shootoutScore[0];
+  const int s1 = shootoutScore[1];
+  // Best of 5: check mathematical clinch
+  if (k0 <= 5 && k1 <= 5) {
+    const int rem0 = 5 - k0;
+    const int rem1 = 5 - k1;
+    if (s0 > s1 + rem1 || s1 > s0 + rem0) {
+      return true;
+    }
+    if (k0 == 5 && k1 == 5 && s0 != s1) {
+      return true;
+    }
+    return false;
+  }
+  // Sudden death: after equal kicks, any lead wins
+  return (k0 == k1 && s0 != s1);
+}
+
+int Match::AdvanceShootoutTurn() {
+  shootoutTurnTeam = 1 - shootoutTurnTeam;
+  shootoutKickResolved = false;
+  return shootoutTurnTeam;
+}
+
 void Match::SetMatchPhase(e_MatchPhase newMatchPhase) {
   matchPhase = newMatchPhase;
   periodGoals = 0;
@@ -2359,16 +2431,23 @@ void Match::Process() {
       ballIsInGoal = true;
     if (IsInPlay() && !IsGoalScored()) {
       if (t1goal) {
-        matchData->SetGoalCount(teams[1]->GetID(), matchData->GetGoalCount(1) + 1);
+        if (!shootoutActive) {
+          matchData->SetGoalCount(teams[1]->GetID(), matchData->GetGoalCount(1) + 1);
+          teams[1]->GetController()->UpdateTactics();
+        }
         goalScored = true;
         lastGoalTeamID = teams[1]->GetID();
-        teams[1]->GetController()->UpdateTactics();
       }
       if (t2goal) {
-        matchData->SetGoalCount(teams[0]->GetID(), matchData->GetGoalCount(0) + 1);
+        if (!shootoutActive) {
+          matchData->SetGoalCount(teams[0]->GetID(), matchData->GetGoalCount(0) + 1);
+          teams[0]->GetController()->UpdateTactics();
+        }
         goalScored = true;
         lastGoalTeamID = teams[0]->GetID();
-        teams[0]->GetController()->UpdateTactics();
+      }
+      if ((t1goal || t2goal) && shootoutActive) {
+        RecordPenaltyShootoutOutcome(true);
       }
       if (t1goal || t2goal) {
         if (shotDramaTimer_ms > 450) {
@@ -2455,14 +2534,29 @@ void Match::Process() {
               TriggerCommentary(goalCtxEv);
             }
             std::string goalWord = Localization::GetInstance().Translate("ingame_goal");
-            if (lastGoalScorer) {
-              matchData->AddGoalScorer(GetLastGoalTeamID(),
-                                       lastGoalScorer->GetPlayerData()->GetDatabaseID(),
+            if (lastGoalScorer && !shootoutActive) {
+              const int scorerDbId = lastGoalScorer->GetPlayerData()->GetDatabaseID();
+              matchData->AddGoalScorer(GetLastGoalTeamID(), scorerDbId,
                                        MatchMinuteText(GetMatchTime_ms(), PeriodEndMinute()));
+              int playerGoals = 0;
+              for (int gid : matchData->GetGoalScorers(GetLastGoalTeamID())) {
+                if (gid == scorerDbId)
+                  playerGoals++;
+              }
+              std::string badge;
+              if (playerGoals >= 3) {
+                badge = " [HAT-TRICK!]";
+                TriggerCommentary(CommentaryEvent::LateDrama);
+                AddExcitementBoost(0.95f, 7000);
+              } else if (GetMatchTime_ms() >= 85UL * 60000UL && std::abs(s0 - s1) == 1) {
+                badge = " [LATE WINNER!]";
+                TriggerCommentary(CommentaryEvent::LateDrama);
+                AddExcitementBoost(0.95f, 7000);
+              }
               SpamMessage(goalWord + "! " + matchData->GetTeamData(GetLastGoalTeamID())->GetName() +
-                              " (" + lastGoalScorer->GetPlayerData()->GetLastName() + ")",
+                              " (" + lastGoalScorer->GetPlayerData()->GetLastName() + ")" + badge,
                           4000);
-            } else {
+            } else if (!shootoutActive) {
               SpamMessage(goalWord + "!", 4000);
             }
           } else {  // own goal
@@ -3200,6 +3294,18 @@ void Match::Put() {
     //}
     scoreboard->SetGoalCount(0, matchData->GetGoalCount(0));
     scoreboard->SetGoalCount(1, matchData->GetGoalCount(1));
+    if (teams[0] && teams[0]->GetController() && teams[1] && teams[1]->GetController()) {
+      scoreboard->SetMentalityLevels(teams[0]->GetController()->GetMentalityLevel(),
+                                     teams[1]->GetController()->GetMentalityLevel());
+    }
+    if (shootoutActive) {
+      scoreboard->SetShootoutText("PEN  " + int_to_str(shootoutScore[0]) + " - " +
+                                  int_to_str(shootoutScore[1]) + "  (" +
+                                  int_to_str(shootoutKicks[0]) + "/" +
+                                  int_to_str(shootoutKicks[1]) + ")");
+    } else {
+      scoreboard->SetShootoutText("");
+    }
 
     bool toggleStats = false;
     {

@@ -1,7 +1,9 @@
 #ifndef _HPP_MATCHDATA
 #define _HPP_MATCHDATA
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -9,6 +11,16 @@
 #include "../gamedefines.hpp"
 #include "defines.hpp"
 #include "teamdata.hpp"
+
+struct ShotEvent {
+  int teamID = 0;
+  float posX = 0.0f;  // pitch coordinates (-55..55)
+  float posY = 0.0f;  // pitch coordinates (-36..36)
+  float xG = 0.05f;
+  bool onTarget = false;
+  bool isGoal = false;
+  int minute = 0;
+};
 
 class MatchData {
 public:
@@ -30,6 +42,55 @@ public:
   int GetShots(int teamID) { return shots[teamID]; }
   void AddShotOnTarget(int teamID) { shotsOnTarget[teamID] += 1; }
   int GetShotsOnTarget(int teamID) { return shotsOnTarget[teamID]; }
+
+  void RecordShotEvent(int teamID, float posX, float posY, bool onTarget, bool isGoal,
+                       int minute) {
+    if (teamID < 0 || teamID > 1)
+      return;
+    // Simple distance-and-angle xG model against pitch goal at (+/-55, 0)
+    const float goalX = (posX >= 0.0f) ? 55.0f : -55.0f;
+    const float dx = std::fabs(goalX - posX);
+    const float dy = std::fabs(posY);
+    const float dist = std::sqrt(dx * dx + dy * dy);
+    float xg = 0.62f * std::exp(-dist / 13.5f);
+    if (dy > 14.0f)
+      xg *= 0.6f;
+    if (onTarget)
+      xg = std::min(0.88f, xg * 1.25f);
+    if (isGoal)
+      xg = std::max(xg, 0.14f);
+    xg = std::clamp(xg, 0.02f, 0.90f);
+
+    ShotEvent ev;
+    ev.teamID = teamID;
+    ev.posX = posX;
+    ev.posY = posY;
+    ev.xG = xg;
+    ev.onTarget = onTarget;
+    ev.isGoal = isGoal;
+    ev.minute = minute;
+    shotEvents.push_back(ev);
+    xGTotal[teamID] += xg;
+    if (dx <= 16.5f && dy <= 20.16f) {
+      shotsInsideBox[teamID]++;
+    }
+  }
+  const std::vector<ShotEvent>& GetShotEvents() const { return shotEvents; }
+  float GetXG(int teamID) const { return (teamID >= 0 && teamID <= 1) ? xGTotal[teamID] : 0.0f; }
+  int GetShotsInsideBox(int teamID) const {
+    return (teamID >= 0 && teamID <= 1) ? shotsInsideBox[teamID] : 0;
+  }
+
+  // Penalty shootout result (tracked separately from normal-time goals)
+  void SetShootoutPlayed(bool played) { shootoutPlayed = played; }
+  bool WasShootoutPlayed() const { return shootoutPlayed; }
+  void SetShootoutScore(int teamID, int score) {
+    if (teamID >= 0 && teamID <= 1)
+      shootoutScore[teamID] = score;
+  }
+  int GetShootoutScore(int teamID) const {
+    return (teamID >= 0 && teamID <= 1) ? shootoutScore[teamID] : 0;
+  }
 
   // pass tracking
   void AddPassAttempt(int teamID) {
@@ -81,6 +142,13 @@ protected:
 
   std::array<std::vector<int>, 2> goalScorers;
   std::array<std::vector<std::string>, 2> goalMinutes;
+
+  std::vector<ShotEvent> shotEvents;
+  float xGTotal[2] = {0.0f, 0.0f};
+  int shotsInsideBox[2] = {0, 0};
+
+  bool shootoutPlayed = false;
+  int shootoutScore[2] = {0, 0};
 
   bool historySaved;
 };

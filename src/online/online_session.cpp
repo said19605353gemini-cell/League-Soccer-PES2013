@@ -470,15 +470,7 @@ void OnlineSession::CreateRoomAsync(const std::string& roomName, const std::stri
         const std::string wsUrl =
             WsSignalingClient::BuildRoomWebSocketUrl(cfg.signalingWorkerUrl, created.roomKey, true);
         wsSignaling_.Connect(
-            wsUrl,
-            [this](const std::string& msg) {
-              (void)msg;
-              ++stateVersion_;
-              if (!inOnlineMatch_.load()) {
-                PollCurrentRoomAsync();
-              }
-            },
-            nullptr);
+            wsUrl, [this](const std::string& msg) { HandleIncomingWsMessage(msg); }, nullptr);
       }
       std::lock_guard<std::mutex> lock(mutex_);
       currentRoom_ = std::move(created);
@@ -625,15 +617,7 @@ void OnlineSession::JoinRoomAsync(const OnlineRoom& room, const std::string& pas
         const std::string wsUrl = WsSignalingClient::BuildRoomWebSocketUrl(
             cfg.signalingWorkerUrl, joined.roomKey, isHostRole);
         wsSignaling_.Connect(
-            wsUrl,
-            [this](const std::string& msg) {
-              (void)msg;
-              ++stateVersion_;
-              if (!inOnlineMatch_.load()) {
-                PollCurrentRoomAsync();
-              }
-            },
-            nullptr);
+            wsUrl, [this](const std::string& msg) { HandleIncomingWsMessage(msg); }, nullptr);
       }
     } else {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -749,15 +733,7 @@ void OnlineSession::JoinRoomByKeyAsync(const std::string& roomKey, const std::st
         const std::string wsUrl = WsSignalingClient::BuildRoomWebSocketUrl(
             cfg.signalingWorkerUrl, joined.roomKey, isHostRole);
         wsSignaling_.Connect(
-            wsUrl,
-            [this](const std::string& msg) {
-              (void)msg;
-              ++stateVersion_;
-              if (!inOnlineMatch_.load()) {
-                PollCurrentRoomAsync();
-              }
-            },
-            nullptr);
+            wsUrl, [this](const std::string& msg) { HandleIncomingWsMessage(msg); }, nullptr);
       }
     } else {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -2570,15 +2546,7 @@ void OnlineSession::MigrateGuestToHostAsync(bool preMatchResetToWaiting) {
         const std::string wsUrl =
             WsSignalingClient::BuildRoomWebSocketUrl(cfg.signalingWorkerUrl, latest.roomKey, true);
         wsSignaling_.Connect(
-            wsUrl,
-            [this](const std::string& msg) {
-              (void)msg;
-              ++stateVersion_;
-              if (!inOnlineMatch_.load()) {
-                PollCurrentRoomAsync();
-              }
-            },
-            nullptr);
+            wsUrl, [this](const std::string& msg) { HandleIncomingWsMessage(msg); }, nullptr);
       }
       std::lock_guard<std::mutex> lock(mutex_);
       currentRoom_ = latest;
@@ -2598,6 +2566,84 @@ void OnlineSession::HandleIntentionalMatchExit() {
   peerConnectedInMatch_ = false;
   pendingDisconnectPause_ = false;
   LeaveRoomAsync();
+}
+
+void OnlineSession::HandleIncomingWsMessage(const std::string& msg) {
+  if (!msg.empty()) {
+    JsonValue j;
+    if (ParseJson(msg, j)) {
+      const std::string type = j.GetString("type");
+      if (type == "emote") {
+        const int id = static_cast<int>(j.GetInt("id", 0));
+        const std::string from = j.GetString("from", "Opponent");
+        static const char* kEmoteTexts[4] = {"Great Goal!", "Nice Save!", "Unlucky!", "Good Game!"};
+        if (id >= 1 && id <= 4) {
+          std::lock_guard<std::mutex> lock(emoteMutex_);
+          pendingEmotes_.push_back(from + ": " + kEmoteTexts[id - 1]);
+          if (pendingEmotes_.size() > 6) {
+            pendingEmotes_.pop_front();
+          }
+        }
+        return;
+      }
+    }
+  }
+  ++stateVersion_;
+  if (!inOnlineMatch_.load()) {
+    PollCurrentRoomAsync();
+  }
+}
+
+bool OnlineSession::SendEmote(int emoteId) {
+  if (emoteId < 1 || emoteId > 4 || !wsSignaling_.IsConnected()) {
+    return false;
+  }
+  std::string username = "Player";
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!user_.username.empty()) {
+      username = user_.username;
+    }
+  }
+  JsonValue j = JsonValue::MakeObject();
+  j.objectVal["type"] = JsonValue::MakeString("emote");
+  j.objectVal["id"] = JsonValue::MakeInt(emoteId);
+  j.objectVal["from"] = JsonValue::MakeString(username);
+  return wsSignaling_.SendJson(SerializeJson(j));
+}
+
+bool OnlineSession::ConsumePendingEmote(std::string& outDisplay) {
+  std::lock_guard<std::mutex> lock(emoteMutex_);
+  if (pendingEmotes_.empty()) {
+    return false;
+  }
+  outDisplay = std::move(pendingEmotes_.front());
+  pendingEmotes_.pop_front();
+  return true;
+}
+
+void OnlineSession::RecordOnlineMatchResultAsync(bool isWin, bool isDraw) {
+  RunAsync("Updating rank...", [this, isWin, isDraw]() {
+    OnlineConfig cfg;
+    OnlineUser u;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      cfg = config_;
+      u = user_;
+    }
+    if (!u.signedIn)
+      return;
+    FirebaseClient fb(cfg);
+    std::string err;
+    if (fb.RecordMatchResult(u, isWin, isDraw, err)) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      user_.wins = u.wins;
+      user_.losses = u.losses;
+      user_.draws = u.draws;
+      user_.elo = u.elo;
+      ++stateVersion_;
+    }
+  });
 }
 
 }  // namespace online

@@ -115,6 +115,13 @@ public:
 
   NetworkHIDevice* GetRemoteController() { return remoteHid_; }
 
+  // Quick Emotes relayed via Cloudflare Worker WebSocket signaling
+  bool SendEmote(int emoteId);
+  bool ConsumePendingEmote(std::string& outDisplay);
+
+  // Firebase ELO & W/L/D match result persistence
+  void RecordOnlineMatchResultAsync(bool isWin, bool isDraw);
+
 private:
   struct PendingTask {
     std::string pendingStatus;
@@ -133,6 +140,10 @@ private:
   void EvictGuestOnDropAsync(bool preMatchResetToWaiting);
   void MigrateGuestToHostAsync(bool preMatchResetToWaiting);
   void UploadLiveProgressAsync();
+  void HandleIncomingWsMessage(const std::string& msg);
+
+  mutable std::mutex emoteMutex_;
+  std::deque<std::string> pendingEmotes_;
 
   mutable std::mutex mutex_;
   OnlineConfig config_;

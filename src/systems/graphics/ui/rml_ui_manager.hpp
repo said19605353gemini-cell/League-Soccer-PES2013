@@ -59,6 +59,11 @@ struct RmlScoreboardState {
   int netStatusLevel = 0;  // 0 = good (cyan/green), 1 = warning (amber)
   int homeGoals = 0;
   int awayGoals = 0;
+  int homeMentality = 0;     // -2..+2
+  int awayMentality = 0;     // -2..+2
+  bool showMentality = true;
+  std::string replayBadge;   // e.g. "GOAL REPLAY • ANGLE 1" when active
+  std::string shootoutText;  // e.g. "PEN 2 - 1" during penalty shootout
   bool telemetryVisible = false;
   std::array<std::string, 6> telemetryLines;
 };

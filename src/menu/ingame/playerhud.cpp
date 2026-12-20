@@ -211,6 +211,58 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
     lastPowerColorBand[i] = -1;
   }
 
+  // Initialize pooled Shot Trail orbs (cyan/white additive-feel trail)
+  for (int i = 0; i < kTrailPoints; ++i) {
+    const float sz = 1.05f - i * 0.11f;
+    shotTrailImage[i] =
+        new Gui2Image(windowManager, "hud_shot_trail_" + int_to_str(i), 0.0f, 0.0f, sz, sz * 1.4f);
+    this->AddView(shotTrailImage[i]);
+    if (auto img = shotTrailImage[i]->GetImage2D()) {
+      const Vector3 s = img->GetSize();
+      const int w = std::max(1, static_cast<int>(s.coords[0]));
+      const int h = std::max(1, static_cast<int>(s.coords[1]));
+      const int alpha = std::max(38, 175 - i * 24);
+      const Vector3 col = (i < 2) ? Vector3(235, 252, 255) : Vector3(85, 225, 255);
+      img->DrawRectangle(0, 0, w, h, col, alpha);
+      img->OnChange();
+    }
+    shotTrailImage[i]->Hide();
+    trailValid[i] = false;
+  }
+
+  // Initialize pooled Goal Confetti sprites
+  static const Vector3 kConfettiPalette[5] = {
+      Vector3(255, 215, 0),   Vector3(0, 210, 255),  Vector3(255, 70, 120),
+      Vector3(120, 255, 140), Vector3(255, 255, 255)};
+  for (int i = 0; i < kConfettiCount; ++i) {
+    confettiImage[i] =
+        new Gui2Image(windowManager, "hud_confetti_" + int_to_str(i), 0.0f, 0.0f, 0.65f, 1.15f);
+    this->AddView(confettiImage[i]);
+    if (auto img = confettiImage[i]->GetImage2D()) {
+      const Vector3 s = img->GetSize();
+      const int w = std::max(1, static_cast<int>(s.coords[0]));
+      const int h = std::max(1, static_cast<int>(s.coords[1]));
+      img->DrawRectangle(0, 0, w, h, kConfettiPalette[i % 5], 230);
+      img->OnChange();
+    }
+    confettiImage[i]->Hide();
+  }
+
+  // Initialize pooled Rain Splash sprites
+  for (int i = 0; i < 2; ++i) {
+    rainSplashImage[i] =
+        new Gui2Image(windowManager, "hud_rain_splash_" + int_to_str(i), 0.0f, 0.0f, 1.4f, 0.6f);
+    this->AddView(rainSplashImage[i]);
+    if (auto img = rainSplashImage[i]->GetImage2D()) {
+      const Vector3 s = img->GetSize();
+      const int w = std::max(1, static_cast<int>(s.coords[0]));
+      const int h = std::max(1, static_cast<int>(s.coords[1]));
+      img->DrawRectangle(0, 0, w, h, Vector3(205, 235, 255), 140);
+      img->OnChange();
+    }
+    rainSplashImage[i]->Hide();
+  }
+
   this->Show();
 }
 
@@ -497,6 +549,91 @@ void Gui2PlayerHUD::Put() {
       }
     } else if (overheadCursorImage[t]) {
       overheadCursorImage[t]->Hide();
+    }
+  }
+
+  // --- High-speed Shot Trail, Rain Splash & Goal Confetti ---
+  if (match && match->GetBall() && match->GetCamera() && !match->GetPause()) {
+    Ball* ball = match->GetBall();
+    const Vector3 ballPos = ball->GetPositionBuffer();
+    const float ballSpeed = ball->GetMovement().GetLength();
+    if (ballSpeed >= 22.0f) {
+      trailWorldPos[trailWriteIdx] = ballPos;
+      trailValid[trailWriteIdx] = true;
+      trailWriteIdx = (trailWriteIdx + 1) % kTrailPoints;
+      for (int i = 0; i < kTrailPoints; ++i) {
+        const int idx = (trailWriteIdx - 1 - i + kTrailPoints) % kTrailPoints;
+        if (trailValid[idx] && shotTrailImage[i]) {
+          const Vector3 sp = GetProjectedCoord(trailWorldPos[idx], match->GetCamera());
+          if (sp.coords[0] > 1.0f && sp.coords[0] < 99.0f && sp.coords[1] > 1.0f &&
+              sp.coords[1] < 99.0f) {
+            shotTrailImage[i]->SetPosition(sp.coords[0] - 0.5f, sp.coords[1] - 0.7f);
+            shotTrailImage[i]->Show();
+          } else {
+            shotTrailImage[i]->Hide();
+          }
+        } else if (shotTrailImage[i]) {
+          shotTrailImage[i]->Hide();
+        }
+      }
+    } else {
+      for (int i = 0; i < kTrailPoints; ++i) {
+        trailValid[i] = false;
+        if (shotTrailImage[i])
+          shotTrailImage[i]->Hide();
+      }
+    }
+
+    // Rain pitch splash when wet ball skids low
+    const bool wetSplash =
+        ball->GetWeatherWetness() > 0.35f && ballPos.coords[2] < 0.25f && ballSpeed > 8.5f;
+    if (wetSplash) {
+      rainSplashFrame++;
+      const Vector3 sp = GetProjectedCoord(ballPos, match->GetCamera());
+      for (int i = 0; i < 2; ++i) {
+        if (rainSplashImage[i]) {
+          const float ox = (i == 0 ? -1.1f : 0.3f) + ((rainSplashFrame % 5) - 2) * 0.15f;
+          const float oy = -0.35f - (rainSplashFrame % 3) * 0.18f;
+          rainSplashImage[i]->SetPosition(sp.coords[0] + ox, sp.coords[1] + oy);
+          rainSplashImage[i]->Show();
+        }
+      }
+    } else {
+      for (int i = 0; i < 2; ++i) {
+        if (rainSplashImage[i])
+          rainSplashImage[i]->Hide();
+      }
+    }
+
+    // Goal celebration confetti burst
+    if (match->IsGoalScored()) {
+      if (!confettiActive) {
+        confettiActive = true;
+        for (int i = 0; i < kConfettiCount; ++i) {
+          confettiX[i] = 8.0f + (i * 84.0f / kConfettiCount) + ((i % 3) - 1) * 1.8f;
+          confettiY[i] = -2.0f - (i % 5) * 4.5f;
+          confettiVy[i] = 0.65f + (i % 4) * 0.18f;
+          confettiVx[i] = ((i % 2 == 0) ? 1.0f : -1.0f) * (0.12f + (i % 3) * 0.08f);
+        }
+      }
+      for (int i = 0; i < kConfettiCount; ++i) {
+        confettiX[i] += confettiVx[i];
+        confettiY[i] += confettiVy[i];
+        if (confettiY[i] > 98.0f) {
+          confettiY[i] = -2.0f;
+          confettiX[i] = 8.0f + (i * 84.0f / kConfettiCount);
+        }
+        if (confettiImage[i]) {
+          confettiImage[i]->SetPosition(confettiX[i], confettiY[i]);
+          confettiImage[i]->Show();
+        }
+      }
+    } else if (confettiActive) {
+      confettiActive = false;
+      for (int i = 0; i < kConfettiCount; ++i) {
+        if (confettiImage[i])
+          confettiImage[i]->Hide();
+      }
     }
   }
 }

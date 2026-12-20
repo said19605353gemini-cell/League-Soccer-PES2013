@@ -21,6 +21,9 @@ public:
 
   void SetTimeStr(const std::string& timeStr);
   void SetGoalCount(int teamID, int goalCount);
+  void SetMentalityLevels(int homeLevel, int awayLevel);
+  void SetReplayBadge(const std::string& badge);
+  void SetShootoutText(const std::string& text);
   void UpdateOnlineStatus();
   void Show() override;
   void Hide() override;
@@ -32,6 +35,9 @@ protected:
 
   std::string timeStr;
   int goalCount[2];
+  int mentalityLevel[2] = {0, 0};
+  std::string replayBadgeText;
+  std::string shootoutText;
   std::string homeLogoPath;
   std::string awayLogoPath;
   std::string homeShortName;

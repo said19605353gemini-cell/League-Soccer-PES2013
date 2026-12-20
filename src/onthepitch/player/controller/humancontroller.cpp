@@ -435,10 +435,36 @@ void HumanController::RequestCommand(PlayerCommandQueue& commandQueue) {
 
   if (match->IsInPlay() && !match->IsInSetPiece() && !IsSuperCancelling()) {
     bool idleTurnToOpponentGoal = false;
-    const bool knockOn =
+    bool knockOn =
         sprintTap.Consume() || UserEventManager::GetInstance().ConsumeTouchSkillMove();
-    if (hid->GetButton(e_ButtonFunction_Dribble))
+    if (hid->GetButton(e_ButtonFunction_Dribble)) {
       idleTurnToOpponentGoal = true;
+      // R2 + sharp direction cut triggers signature PES skill move boost
+      // (amplified for players holding S06/S07/S08 skill cards)
+      static unsigned long lastSkillMove_ms = 0;
+      const unsigned long now_ms = match->GetActualTime_ms();
+      if (CastPlayer()->HasPossession() && inputVelocityFloat > 0.35f &&
+          now_ms > lastSkillMove_ms + 1400UL) {
+        const float cutDot = CastPlayer()->GetDirectionVec().GetDotProduct(inputDirection);
+        if (cutDot < 0.55f) {
+          knockOn = true;
+          lastSkillMove_ms = now_ms;
+          const bool hasS06 = CastPlayer()->HasSkillCard(SkillCard::S06_ShoulderFeint);
+          const bool hasS07 = CastPlayer()->HasSkillCard(SkillCard::S07_TurningSkills);
+          const bool hasS08 = CastPlayer()->HasSkillCard(SkillCard::S08_FlipFlap);
+          if (hasS08) {
+            match->SpamMessage("ELASTICO!", 800);
+            match->AddExcitementBoost(0.28f, 1100);
+          } else if (hasS07 && cutDot < -0.25f) {
+            match->SpamMessage("ROULETTE!", 800);
+            match->AddExcitementBoost(0.26f, 1100);
+          } else if (hasS06) {
+            match->SpamMessage("STEPOVER!", 800);
+            match->AddExcitementBoost(0.24f, 1000);
+          }
+        }
+      }
+    }
 
     // special adapted input for ballcontrol and trap, when we have shoot/pass buffers
     Vector3 inputDirectionSave2 = inputDirection;

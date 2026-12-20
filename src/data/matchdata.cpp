@@ -29,6 +29,14 @@ MatchData::MatchData(int team1DatabaseID, int team2DatabaseID,
   foulsCommitted[0] = 0;
   foulsCommitted[1] = 0;
 
+  xGTotal[0] = 0.0f;
+  xGTotal[1] = 0.0f;
+  shotsInsideBox[0] = 0;
+  shotsInsideBox[1] = 0;
+  shootoutPlayed = false;
+  shootoutScore[0] = 0;
+  shootoutScore[1] = 0;
+
   possession60seconds = 0.0f;
   historySaved = false;
 }

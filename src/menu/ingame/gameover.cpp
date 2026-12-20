@@ -9,6 +9,7 @@
 #include "../../data/matchhistory.hpp"
 #include "../../data/teamdata.hpp"
 #include "../../league/leaguecode.hpp"
+#include "../../online/online_session.hpp"
 #include "../../onthepitch/match.hpp"
 #include "../career/career_database.hpp"
 #include "../pagefactory.hpp"
@@ -181,6 +182,25 @@ GameOverPage::GameOverPage(Gui2WindowManager* windowManager, const Gui2PageData&
   grid->AddView(new Gui2Caption(windowManager, "caption_fouls_t2", 0, 0, 10, 3, int_to_str(fouls2)),
                 4, 2);
 
+  char xgBuf1[32], xgBuf2[32];
+  snprintf(xgBuf1, sizeof(xgBuf1), "%.2f (%d Box)", match->GetMatchData()->GetXG(0),
+           match->GetMatchData()->GetShotsInsideBox(0));
+  snprintf(xgBuf2, sizeof(xgBuf2), "%.2f (%d Box)", match->GetMatchData()->GetXG(1),
+           match->GetMatchData()->GetShotsInsideBox(1));
+  grid->AddView(new Gui2Caption(windowManager, "caption_xg_t1", 0, 0, 25, 3, xgBuf1), 5, 0);
+  grid->AddView(new Gui2Caption(windowManager, "caption_xg_header", 0, 0, 35, 3, "xG / Shot Map"),
+                5, 1);
+  grid->AddView(new Gui2Caption(windowManager, "caption_xg_t2", 0, 0, 10, 3, xgBuf2), 5, 2);
+
+  if (match->GetMatchData()->WasShootoutPlayed()) {
+    std::string pen1 = int_to_str(match->GetMatchData()->GetShootoutScore(0));
+    std::string pen2 = int_to_str(match->GetMatchData()->GetShootoutScore(1));
+    grid->AddView(new Gui2Caption(windowManager, "caption_pen_t1", 0, 0, 25, 3, pen1), 6, 0);
+    grid->AddView(new Gui2Caption(windowManager, "caption_pen_header", 0, 0, 35, 3, "PENALTIES"),
+                  6, 1);
+    grid->AddView(new Gui2Caption(windowManager, "caption_pen_t2", 0, 0, 10, 3, pen2), 6, 2);
+  }
+
   grid->UpdateLayout(0.5);
 
   frame->AddView(grid);
@@ -239,6 +259,10 @@ GameOverPage::GameOverPage(Gui2WindowManager* windowManager, const Gui2PageData&
   snprintf(ratingBuf, sizeof(ratingBuf), "%.1f", bestRating);
   std::string momStr = Localization::GetInstance().Translate("gameover_mom") + ": " + momName +
                        " (" + std::string(ratingBuf) + ")";
+  if (online::OnlineSession::GetInstance().IsSignedIn()) {
+    const auto u = online::OnlineSession::GetInstance().GetUser();
+    momStr += "  |  RANK: " + online::GetRankBadge(u.elo) + " (" + int_to_str(u.elo) + " ELO)";
+  }
 
   Gui2Caption* momCaption = new Gui2Caption(windowManager, "caption_mom", 2, 46, 76, 4, momStr);
   momCaption->SetColor(windowManager->GetStyle()->GetColor(e_DecorationType_Bright2));  // Gold
@@ -253,6 +277,19 @@ GameOverPage::GameOverPage(Gui2WindowManager* windowManager, const Gui2PageData&
   // returning from Match History) does not append a duplicate record.
   if (!match->GetMatchData()->IsHistorySaved()) {
     match->GetMatchData()->SetHistorySaved(true);
+
+    auto& onlineSess = online::OnlineSession::GetInstance();
+    if (onlineSess.IsInOnlineMatch() && onlineSess.IsSignedIn() && !onlineSess.IsSpectator()) {
+      const int localTeam = (onlineSess.GetLocalSideSelection() < 0) ? 0 : 1;
+      const int oppTeam = 1 - localTeam;
+      int myScore = match->GetMatchData()->GetGoalCount(localTeam);
+      int oppScore = match->GetMatchData()->GetGoalCount(oppTeam);
+      if (match->GetMatchData()->WasShootoutPlayed()) {
+        myScore = match->GetMatchData()->GetShootoutScore(localTeam);
+        oppScore = match->GetMatchData()->GetShootoutScore(oppTeam);
+      }
+      onlineSess.RecordOnlineMatchResultAsync(myScore > oppScore, myScore == oppScore);
+    }
 
     float poss1 = match->GetMatchData()->GetPossessionTime_ms(0);
     float poss2 = match->GetMatchData()->GetPossessionTime_ms(1);

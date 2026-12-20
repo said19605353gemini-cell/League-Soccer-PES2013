@@ -456,6 +456,13 @@ void GamePage::Process() {
     }
   }
 
+  if (match && online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+    std::string emoteMsg;
+    if (online::OnlineSession::GetInstance().ConsumePendingEmote(emoteMsg)) {
+      match->SpamMessage("[EMOTE] " + emoteMsg, 2600);
+    }
+  }
+
   if (match && !autoQuitTriggered && MenuSmokeQuickMatchEnabled() && !MenuSmokeFullMatchEnabled() &&
       matchReadyTime_ms != 0 &&
       EnvironmentManager::GetInstance().GetTime_ms() >=
@@ -595,6 +602,25 @@ void GamePage::ProcessKeyboardEvent(KeyboardEvent* event) {
   if (event->GetKeyOnce(SDLK_K)) {
     if (match && match->IsAcademyMode()) {
       match->RequestAcademyGoalkeeperToggle();
+      return;
+    }
+  }
+
+  // Online Quick Emotes (1..4) relayed via Cloudflare Worker WebSocket
+  if (match && online::OnlineSession::GetInstance().IsInOnlineMatch()) {
+    int emoteId = 0;
+    if (event->GetKeyOnce(SDLK_1))
+      emoteId = 1;
+    else if (event->GetKeyOnce(SDLK_2))
+      emoteId = 2;
+    else if (event->GetKeyOnce(SDLK_3))
+      emoteId = 3;
+    else if (event->GetKeyOnce(SDLK_4))
+      emoteId = 4;
+    if (emoteId > 0) {
+      static const char* kEmoteLabels[4] = {"Great Goal!", "Nice Save!", "Unlucky!", "Good Game!"};
+      online::OnlineSession::GetInstance().SendEmote(emoteId);
+      match->SpamMessage(std::string("[YOU] ") + kEmoteLabels[emoteId - 1], 2000);
       return;
     }
   }

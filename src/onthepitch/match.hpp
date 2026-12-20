@@ -194,7 +194,24 @@ public:
   bool IsInSetPiece() const { return inSetPiece; }
   Referee* GetReferee() { return referee.get(); }
   Officials* GetOfficials() { return officials.get(); }
+  Gui2ScoreBoard* GetScoreboard() const { return scoreboard.get(); }
   const RefereeBuffer& GetRefereeBuffer() { return referee->GetBuffer(); };
+
+  // Penalty Shootout (after drawn 120' Extra Time)
+  bool IsPenaltyShootoutActive() const { return shootoutActive; }
+  void StartPenaltyShootout();
+  void RecordPenaltyShootoutOutcome(bool scored);
+  int GetShootoutScore(int teamID) const {
+    return (teamID >= 0 && teamID <= 1) ? shootoutScore[teamID] : 0;
+  }
+  int GetShootoutKicks(int teamID) const {
+    return (teamID >= 0 && teamID <= 1) ? shootoutKicks[teamID] : 0;
+  }
+  int GetShootoutTurnTeam() const { return shootoutTurnTeam; }
+  bool ShouldEndShootout() const;
+  int AdvanceShootoutTurn();
+  bool IsShootoutKickResolved() const { return shootoutKickResolved; }
+  void ResetShootoutKickResolved() { shootoutKickResolved = false; }
 
   void SetGoalScored(bool onOff) {
     if (onOff == false)
@@ -435,6 +452,11 @@ protected:
   bool goalScored;  // true after goal scored, false again after next match state change
   bool ballIsInGoal;
   int lastGoalTeamID;
+  bool shootoutActive = false;
+  bool shootoutKickResolved = false;
+  int shootoutTurnTeam = 0;
+  int shootoutScore[2] = {0, 0};
+  int shootoutKicks[2] = {0, 0};
   Player* lastGoalScorer;
   int lastTouchTeamIDs[e_TouchType_SIZE];
   int lastTouchTeamID;

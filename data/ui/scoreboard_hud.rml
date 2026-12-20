@@ -17,16 +17,32 @@
         <div id="sb-clock">00:00</div>
         <img class="sb-logo" id="sb-home-logo" src="media/menu/league.png"/>
         <div class="sb-team-name" id="sb-home-name">HOM</div>
+        <div class="sb-mentality-bar" id="sb-home-mentality">
+          <div class="sb-m-pip m-off" id="sb-hm-0"/>
+          <div class="sb-m-pip m-off" id="sb-hm-1"/>
+          <div class="sb-m-pip m-mid" id="sb-hm-2"/>
+          <div class="sb-m-pip m-off" id="sb-hm-3"/>
+          <div class="sb-m-pip m-off" id="sb-hm-4"/>
+        </div>
         <div class="sb-score-box">
           <div class="sb-score-num" id="sb-home-goals">0</div>
           <div class="sb-score-sep">-</div>
           <div class="sb-score-num" id="sb-away-goals">0</div>
+        </div>
+        <div class="sb-mentality-bar" id="sb-away-mentality">
+          <div class="sb-m-pip m-off" id="sb-am-0"/>
+          <div class="sb-m-pip m-off" id="sb-am-1"/>
+          <div class="sb-m-pip m-mid" id="sb-am-2"/>
+          <div class="sb-m-pip m-off" id="sb-am-3"/>
+          <div class="sb-m-pip m-off" id="sb-am-4"/>
         </div>
         <div class="sb-team-name" id="sb-away-name">AWY</div>
         <img class="sb-logo" id="sb-away-logo" src="media/menu/league.png"/>
         <img class="sb-tv-logo" id="sb-tv-logo" src="media/menu/tvlogo.png"/>
       </div>
 
+      <div id="sb-pen-pill"/>
+      <div id="sb-replay-pill"/>
       <div id="sb-net-pill"/>
     </div>
 

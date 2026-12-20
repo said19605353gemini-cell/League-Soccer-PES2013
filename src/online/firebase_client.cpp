@@ -227,6 +227,7 @@ bool FirebaseClient::WriteUserDoc(const OnlineUser& user, bool createMode, int64
   fields.objectVal["wins"] = FsInt(user.wins);
   fields.objectVal["losses"] = FsInt(user.losses);
   fields.objectVal["draws"] = FsInt(user.draws);
+  fields.objectVal["elo"] = FsInt(user.elo);
 
   JsonValue doc = JsonValue::MakeObject();
   doc.objectVal["fields"] = std::move(fields);
@@ -272,6 +273,7 @@ bool FirebaseClient::FetchUserDoc(OnlineUser& inOutUser, std::string& outError) 
   inOutUser.wins = static_cast<int>(ReadFsInt(fields, "wins", 0));
   inOutUser.losses = static_cast<int>(ReadFsInt(fields, "losses", 0));
   inOutUser.draws = static_cast<int>(ReadFsInt(fields, "draws", 0));
+  inOutUser.elo = static_cast<int>(ReadFsInt(fields, "elo", 1000));
   const int64_t createdAt = ReadFsInt(fields, "createdAt", CurrentEpochMs());
   return WriteUserDoc(inOutUser, false, createdAt, outError);
 }
@@ -784,6 +786,75 @@ bool FirebaseClient::DeleteRoom(const OnlineUser& user, const std::string& roomI
     return false;
   }
   return code >= 200 && code < 300;
+}
+
+bool FirebaseClient::RecordMatchResult(OnlineUser& inOutUser, bool isWin, bool isDraw,
+                                       std::string& outError) {
+  if (!inOutUser.signedIn || inOutUser.uid.empty()) {
+    outError = "Oturum acik degil";
+    return false;
+  }
+  if (isWin) {
+    inOutUser.wins++;
+    inOutUser.elo += 25;
+  } else if (isDraw) {
+    inOutUser.draws++;
+    inOutUser.elo += 5;
+  } else {
+    inOutUser.losses++;
+    inOutUser.elo = std::max(100, inOutUser.elo - 18);
+  }
+  return WriteUserDoc(inOutUser, false, CurrentEpochMs(), outError);
+}
+
+bool FirebaseClient::FetchLeaderboard(const OnlineUser& user,
+                                      std::vector<LeaderboardEntry>& outEntries, int limit,
+                                      std::string& outError) {
+  outEntries.clear();
+  if (!user.signedIn) {
+    outError = "Oturum acik degil";
+    return false;
+  }
+  const std::string url = FirestoreBaseUrl() + "/users?pageSize=50";
+  std::string resp;
+  int code = 0;
+  if (!HttpRequest("GET", url, "", user.idToken, resp, code, outError)) {
+    return false;
+  }
+  if (code < 200 || code >= 300) {
+    outError = ExtractFirebaseError(resp, code);
+    return false;
+  }
+  JsonValue root;
+  if (!ParseJson(resp, root)) {
+    outError = "Siralama verisi okunamadi";
+    return false;
+  }
+  const JsonValue* docs = root.Get("documents");
+  if (docs && docs->type == JsonValue::Type::Array) {
+    for (const auto& d : docs->arrayVal) {
+      const JsonValue* fields = d.Get("fields");
+      if (!fields)
+        continue;
+      LeaderboardEntry e;
+      e.username = ReadFsStr(fields, "username", "Player");
+      e.elo = static_cast<int>(ReadFsInt(fields, "elo", 1000));
+      e.wins = static_cast<int>(ReadFsInt(fields, "wins", 0));
+      e.losses = static_cast<int>(ReadFsInt(fields, "losses", 0));
+      e.draws = static_cast<int>(ReadFsInt(fields, "draws", 0));
+      outEntries.push_back(std::move(e));
+    }
+  }
+  std::sort(outEntries.begin(), outEntries.end(),
+            [](const LeaderboardEntry& a, const LeaderboardEntry& b) {
+              if (a.elo != b.elo)
+                return a.elo > b.elo;
+              return a.wins > b.wins;
+            });
+  if (limit > 0 && static_cast<int>(outEntries.size()) > limit) {
+    outEntries.resize(static_cast<size_t>(limit));
+  }
+  return true;
 }
 
 }  // namespace online

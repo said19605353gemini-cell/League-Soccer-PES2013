@@ -36,6 +36,24 @@ protected:
   std::string lastOverheadName[2];
   TTF_Font* overheadFont = nullptr;
 
+  // High-speed shot trail & atmosphere particles (pooled, zero runtime alloc)
+  static constexpr int kTrailPoints = 6;
+  static constexpr int kConfettiCount = 14;
+  Gui2Image* shotTrailImage[kTrailPoints] = {};
+  Vector3 trailWorldPos[kTrailPoints];
+  bool trailValid[kTrailPoints] = {};
+  int trailWriteIdx = 0;
+
+  Gui2Image* confettiImage[kConfettiCount] = {};
+  float confettiX[kConfettiCount] = {};
+  float confettiY[kConfettiCount] = {};
+  float confettiVy[kConfettiCount] = {};
+  float confettiVx[kConfettiCount] = {};
+  bool confettiActive = false;
+
+  Gui2Image* rainSplashImage[2] = {};
+  int rainSplashFrame = 0;
+
   std::string lastPlayerName[2];
   std::string lastRole[2];
   std::string lastCondition[2];

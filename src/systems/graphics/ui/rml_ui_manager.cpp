@@ -777,6 +777,52 @@ void RmlUiManager::SyncScoreboardDom() {
         netEl->SetClass("warn", snap.netStatusLevel > 0);
       }
     }
+
+    if (Rml::Element* penEl = scoreboardDoc_->GetElementById("sb-pen-pill")) {
+      const bool hasPen = !snap.shootoutText.empty();
+      SetElementBlockDisplayed(penEl, hasPen);
+      if (hasPen) {
+        penEl->SetInnerRML(EscapeRml(snap.shootoutText));
+      }
+    }
+
+    if (Rml::Element* repEl = scoreboardDoc_->GetElementById("sb-replay-pill")) {
+      const bool hasRep = !snap.replayBadge.empty();
+      SetElementBlockDisplayed(repEl, hasRep);
+      if (hasRep) {
+        repEl->SetInnerRML(EscapeRml(snap.replayBadge));
+      }
+    }
+
+    auto applyMentality = [&](const char* prefix, int level) {
+      for (int i = 0; i < 5; ++i) {
+        const std::string id = std::string(prefix) + std::to_string(i);
+        if (Rml::Element* pip = scoreboardDoc_->GetElementById(id.c_str())) {
+          const int threshold = i - 2;  // -2, -1, 0, +1, +2
+          bool active = false;
+          if (level == 0)
+            active = (threshold == 0);
+          else if (level < 0)
+            active = (threshold <= 0 && threshold >= level);
+          else
+            active = (threshold >= 0 && threshold <= level);
+          pip->SetClass("m-def", active && threshold < 0);
+          pip->SetClass("m-mid", active && threshold == 0);
+          pip->SetClass("m-att", active && threshold > 0);
+          pip->SetClass("m-off", !active);
+        }
+      }
+    };
+    if (Rml::Element* homeBar = scoreboardDoc_->GetElementById("sb-home-mentality")) {
+      SetElementDisplayed(homeBar, snap.showMentality);
+      if (snap.showMentality)
+        applyMentality("sb-hm-", snap.homeMentality);
+    }
+    if (Rml::Element* awayBar = scoreboardDoc_->GetElementById("sb-away-mentality")) {
+      SetElementDisplayed(awayBar, snap.showMentality);
+      if (snap.showMentality)
+        applyMentality("sb-am-", snap.awayMentality);
+    }
   }
 
   if (Rml::Element* telCard = scoreboardDoc_->GetElementById("telemetry-card")) {
@@ -1163,7 +1209,12 @@ void RmlUiManager::SetScoreboardState(const RmlScoreboardState& state) {
         scoreboardState_.netStatus != state.netStatus ||
         scoreboardState_.netStatusLevel != state.netStatusLevel ||
         scoreboardState_.homeGoals != state.homeGoals ||
-        scoreboardState_.awayGoals != state.awayGoals;
+        scoreboardState_.awayGoals != state.awayGoals ||
+        scoreboardState_.homeMentality != state.homeMentality ||
+        scoreboardState_.awayMentality != state.awayMentality ||
+        scoreboardState_.showMentality != state.showMentality ||
+        scoreboardState_.replayBadge != state.replayBadge ||
+        scoreboardState_.shootoutText != state.shootoutText;
     if (changed) {
       const bool prevTel = scoreboardState_.telemetryVisible;
       const auto prevTelLines = scoreboardState_.telemetryLines;

@@ -36,6 +36,10 @@ public:
   bool UpdateRoom(const OnlineUser& user, const OnlineRoom& room, std::string& outError);
   bool DeleteRoom(const OnlineUser& user, const std::string& roomId, std::string& outError);
 
+  bool RecordMatchResult(OnlineUser& inOutUser, bool isWin, bool isDraw, std::string& outError);
+  bool FetchLeaderboard(const OnlineUser& user, std::vector<LeaderboardEntry>& outEntries,
+                        int limit, std::string& outError);
+
 private:
   OnlineConfig config_;
 

@@ -1,6 +1,7 @@
 #include "referee.hpp"
 
 #include "../main.hpp"
+#include "../online/online_session.hpp"
 #include "AIsupport/AIfunctions.hpp"
 #include "gameplaytuning.hpp"
 #include "managers/resourcemanagerpool.hpp"
@@ -161,6 +162,28 @@ void Referee::Process() {
           lastTouchTeam = match->GetTeam(0);
         lastSide = lastTouchTeam->GetSide();
 
+        if (match->IsPenaltyShootoutActive()) {
+          match->RecordPenaltyShootoutOutcome(match->IsGoalScored());
+          match->SetGoalScored(false);
+          if (match->ShouldEndShootout()) {
+            match->GameOver();
+            return;
+          }
+          const int nextTeam = match->AdvanceShootoutTurn();
+          buffer.desiredSetPiece = e_SetPiece_Penalty;
+          buffer.teamID = nextTeam;
+          buffer.restartPos = Vector3((match->GetTeam(nextTeam)->GetSide() > 0)
+                                          ? -(pitchHalfW - 11.0f)
+                                          : (pitchHalfW - 11.0f),
+                                      0.0f, 0.0f);
+          buffer.stopTime = match->GetActualTime_ms();
+          buffer.prepareTime = match->GetActualTime_ms() + 2500;
+          buffer.startTime = buffer.prepareTime + 2000;
+          buffer.endPhase = false;
+          buffer.active = true;
+          return;
+        }
+
         if (match->IsGoalScored()) {
           buffer.desiredSetPiece = e_SetPiece_KickOff;
           buffer.stopTime = match->GetActualTime_ms();
@@ -183,6 +206,7 @@ void Referee::Process() {
           buffer.restartPos = Vector3(pitchHalfW * lastSide, y, 0);
           buffer.teamID = abs(lastTouchTeam->GetID() - 1);
           match->TriggerCommentary(CommentaryEvent::Corner);
+          match->AddExcitementBoost(0.45f, 2200);
 
         } else {
           buffer.desiredSetPiece = e_SetPiece_GoalKick;
@@ -247,17 +271,40 @@ void Referee::Process() {
           } else {
             // game over conditions
             if (match->GetMatchPhase() == e_MatchPhase_1stExtraTime) {
-              // Extra time is opt-in (knockout ties); league, career and
-              // friendly fixtures end level after 90 minutes.
-              if (match->GetScore(0) != match->GetScore(1) ||
-                  !GetConfiguration()->GetBool("match_extra_time", false)) {
+              // Extra time is opt-in (knockout ties) or enabled in online matches.
+              const bool allowET =
+                  GetConfiguration()->GetBool("match_extra_time", false) ||
+                  online::OnlineSession::GetInstance().IsInOnlineMatch();
+              if (match->GetScore(0) != match->GetScore(1) || !allowET) {
                 match->GameOver();
                 return;
               }
             }
             if (match->GetMatchPhase() == e_MatchPhase_Penalties) {
-              match->GameOver();
-              return;
+              if (match->GetScore(0) != match->GetScore(1)) {
+                match->GameOver();
+                return;
+              }
+              if (!match->IsPenaltyShootoutActive()) {
+                match->StartPenaltyShootout();
+                buffer.desiredSetPiece = e_SetPiece_Penalty;
+                buffer.teamID = match->GetShootoutTurnTeam();
+                buffer.restartPos = Vector3((match->GetTeam(buffer.teamID)->GetSide() > 0)
+                                                ? -(pitchHalfW - 11.0f)
+                                                : (pitchHalfW - 11.0f),
+                                            0.0f, 0.0f);
+                buffer.stopTime = match->GetActualTime_ms();
+                buffer.prepareTime = match->GetActualTime_ms();
+                buffer.startTime = buffer.prepareTime + 2000;
+                buffer.active = true;
+                buffer.endPhase = false;
+                PrepareSetPiece(e_SetPiece_Penalty);
+                return;
+              }
+              if (match->ShouldEndShootout()) {
+                match->GameOver();
+                return;
+              }
             }
             match->sig_OnMatchPhaseChange(match);
           }

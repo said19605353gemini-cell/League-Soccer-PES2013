@@ -51,8 +51,29 @@ struct OnlineUser {
   int wins = 0;
   int losses = 0;
   int draws = 0;
+  int elo = 1000;
   bool signedIn = false;
 };
+
+struct LeaderboardEntry {
+  std::string username;
+  int elo = 1000;
+  int wins = 0;
+  int losses = 0;
+  int draws = 0;
+};
+
+inline std::string GetRankBadge(int elo) {
+  if (elo >= 1500)
+    return "Legend";
+  if (elo >= 1300)
+    return "World Class";
+  if (elo >= 1150)
+    return "Pro";
+  if (elo >= 1025)
+    return "Semi-Pro";
+  return "Amateur";
+}
 
 struct SyncedController {
   int deviceType = 0;  // 0 = Keyboard, 1 = Gamepad
