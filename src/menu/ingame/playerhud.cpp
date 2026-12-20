@@ -68,7 +68,7 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
     hudBackingImage[t] =
         new Gui2Image(windowManager, "hud_player" + int_to_str(t) + "_bg", bgX, 91.5f, 25.0f, 6.2f);
     this->AddView(hudBackingImage[t]);
-    hudBackingImage[t]->Show();
+    hudBackingImage[t]->Hide();
 
     boost::intrusive_ptr<Image2D> bgImg = hudBackingImage[t]->GetImage2D();
     if (bgImg) {
@@ -97,28 +97,28 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   roleCaption[0]->SetColor(Vector3(255, 210, 40));
   roleCaption[0]->SetOutlineColor(textOutlineColor);
   this->AddView(roleCaption[0]);
-  roleCaption[0]->Show();
+  roleCaption[0]->Hide();
 
   playerNameCaption[0] =
       new Gui2Caption(windowManager, "hud_player0_name", 6.8f, 92.2f, 15.2f, 2.8f, "");
   playerNameCaption[0]->SetColor(textColor);
   playerNameCaption[0]->SetOutlineColor(textOutlineColor);
   this->AddView(playerNameCaption[0]);
-  playerNameCaption[0]->Show();
+  playerNameCaption[0]->Hide();
 
   conditionCaption[0] =
       new Gui2Caption(windowManager, "hud_player0_cond", 22.0f, 92.2f, 3.8f, 2.8f, "");
   conditionCaption[0]->SetOutlineColor(textOutlineColor);
   this->AddView(conditionCaption[0]);
-  conditionCaption[0]->Show();
+  conditionCaption[0]->Hide();
 
   staminaBgImage[0] = new Gui2Image(windowManager, "hud_player0_stm_bg", 2.2f, 95.3f, 23.6f, 1.6f);
   this->AddView(staminaBgImage[0]);
-  staminaBgImage[0]->Show();
+  staminaBgImage[0]->Hide();
 
   staminaImage[0] = new Gui2Image(windowManager, "hud_player0_stm", 2.2f, 95.3f, 23.6f, 1.6f);
   this->AddView(staminaImage[0]);
-  staminaImage[0]->Show();
+  staminaImage[0]->Hide();
 
   powerGaugeBgImage[0] =
       new Gui2Image(windowManager, "hud_player0_power_bg", 2.2f, 89.2f, 23.6f, 1.5f);
@@ -134,28 +134,28 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   roleCaption[1]->SetColor(Vector3(255, 210, 40));
   roleCaption[1]->SetOutlineColor(textOutlineColor);
   this->AddView(roleCaption[1]);
-  roleCaption[1]->Show();
+  roleCaption[1]->Hide();
 
   playerNameCaption[1] =
       new Gui2Caption(windowManager, "hud_player1_name", 78.8f, 92.2f, 15.2f, 2.8f, "");
   playerNameCaption[1]->SetColor(textColor);
   playerNameCaption[1]->SetOutlineColor(textOutlineColor);
   this->AddView(playerNameCaption[1]);
-  playerNameCaption[1]->Show();
+  playerNameCaption[1]->Hide();
 
   conditionCaption[1] =
       new Gui2Caption(windowManager, "hud_player1_cond", 94.0f, 92.2f, 3.8f, 2.8f, "");
   conditionCaption[1]->SetOutlineColor(textOutlineColor);
   this->AddView(conditionCaption[1]);
-  conditionCaption[1]->Show();
+  conditionCaption[1]->Hide();
 
   staminaBgImage[1] = new Gui2Image(windowManager, "hud_player1_stm_bg", 74.2f, 95.3f, 23.6f, 1.6f);
   this->AddView(staminaBgImage[1]);
-  staminaBgImage[1]->Show();
+  staminaBgImage[1]->Hide();
 
   staminaImage[1] = new Gui2Image(windowManager, "hud_player1_stm", 74.2f, 95.3f, 23.6f, 1.6f);
   this->AddView(staminaImage[1]);
-  staminaImage[1]->Show();
+  staminaImage[1]->Hide();
 
   powerGaugeBgImage[1] =
       new Gui2Image(windowManager, "hud_player1_power_bg", 74.2f, 89.2f, 23.6f, 1.5f);
@@ -424,8 +424,8 @@ void Gui2PlayerHUD::Put() {
         updateGpuScaledBar(pwrImg, gaugeFactor, band, lastPowerColorBand[t], color);
         lastPowerGauge[t] = gaugeFactor;
       }
-      powerGaugeBgImage[t]->Show();
-      powerGaugeImage[t]->Show();
+      powerGaugeBgImage[t]->Hide();
+      powerGaugeImage[t]->Hide();
     } else {
       if (lastPowerGauge[t] > 0.01f || !showPowerBar) {
         powerGaugeBgImage[t]->Hide();
@@ -449,7 +449,7 @@ void Gui2PlayerHUD::Put() {
         }
         const float pHeight = humanSelected->GetPlayerData()->GetHeight();
         const Vector3 worldHead =
-            humanSelected->GetGeomPosition() + Vector3(0.0f, 0.0f, pHeight + 0.42f);
+            humanSelected->GetPosition() + Vector3(0.0f, 0.0f, pHeight + 0.35f);
         const Vector3 screenPos = GetProjectedCoord(worldHead, match->GetCamera());
         if (screenPos.coords[0] >= 2.0f && screenPos.coords[0] <= 98.0f &&
             screenPos.coords[1] >= 4.0f && screenPos.coords[1] <= 96.0f) {
