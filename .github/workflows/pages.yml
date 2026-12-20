@@ -54,7 +54,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           cfg = {
-            "game_version": "0.8.49",
+            "game_version": "0.8.56",
             "firebase_project_id": os.environ.get("FIREBASE_PROJECT_ID", ""),
             "firebase_api_key": os.environ.get("FIREBASE_API_KEY", ""),
             "signaling_worker_url": "wss://league-soccer-signaling.said-1960-53-53-gemini.workers.dev",
